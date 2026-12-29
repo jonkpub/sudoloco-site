@@ -1,0 +1,34 @@
+namespace studio
+
+test "the site offers both real devices without a shot menu" {
+    let page = document()
+    assert page.contains("id=\"handset\"")
+    assert page.contains("id=\"laptop\"")
+    assert !page.contains("id=\"mac\"")
+    assert page.contains("content=\"drawable\"")
+    assert !page.contains("<select")
+    assert page.contains("Go to the desk")
+    assert page.contains("id=\"notes\"")
+    assert page.contains("id=\"signal\" hidden")
+    assert !page.contains("<body data-guide")
+    assert page.contains("id=\"resume\"")
+    assert !page.contains("systemctl")
+}
+
+
+test "the laptop uses Unkernel's lightweight offline desktop workspace" {
+    let plan = guest()
+    assert plan.computer.contains("desktop=unkernel")
+    assert plan.computer.contains("net=0&data=0")
+    assert plan.computer.contains("cpus=1")
+    assert document().contains("id=\"computer\"")
+}
+
+test "the opening shot can load in parallel without preloading guest programs" {
+    let page = document()
+    for name in ["geometry.bin.gz","rig.bin.gz","camera.wasm","skin.wasm","motion-R.bin.gz","motion-L.bin.gz"] {
+        assert page.contains("href=\"$name\" as=\"fetch\" crossorigin")
+    }
+    assert !page.contains("guest/loco")
+    assert !page.contains("phone_bg")
+}

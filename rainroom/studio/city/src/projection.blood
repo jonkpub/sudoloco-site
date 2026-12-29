@@ -1,0 +1,120 @@
+namespace rainroom.city
+
+// The bar projection, its scan lines, pour and projector all sample the same
+// six-second clock. A frame depends only on time, even after culling or pause.
+priv fn gate(t: f64,start: f64,end: f64) -> f64 { smooth((t-start)/(end-start)) }
+priv fn flag(on: bool) -> f64 { if on { 1.0 } else { 0.0 } }
+
+priv const BAND: u64 = 24
+priv const TEAR: u64 = BAND+15
+priv const LASER: u64 = TEAR+11*3
+priv const STREAM: u64 = LASER+3*2
+priv const SPRAY: u64 = STREAM+15*8
+priv const PROJECT: u64 = SPRAY+10*4
+
+@export("projection_len")
+pub fn projection_len() -> u32 { PROJECT.to_u32() }
+
+@export("project")
+pub fn project(mut d: [f64],t: f64) -> bool {
+    if d.len()<PROJECT { return false }
+    let u = t%6.0
+    let distance = std.f64.min((u-2.76).abs(),(u-4.99).abs())
+    let glitch = distance<0.17 || (u>5.47 && u<5.56)
+    let text = (u>=2.76 && u<4.99) != (distance<0.071 && std.f64.floor(t*24.0)%2.0==0.0)
+    let lean = gate(u,0.35,1.19)*(1.0-gate(u,3.0,4.65))
+    let flow = gate(u,1.14,1.37)*(1.0-gate(u,2.25,2.49))
+    let fill = gate(u,1.27,2.54)
+    d[0] = u
+    d[1] = flag(glitch)
+    d[2] = flag(text)
+    d[3] = lean
+    d[4] = flow
+    d[5] = fill
+    d[6] = 0.88*lean
+    d[7] = 0.245+(2.64-0.245)*lean+0.04*std.f64.sin(std.f64.PI*u)*(1.0-lean)
+    d[8] = 0.19+0.24*std.f64.sin(u*std.f64.PI*2.0/3.0)*(1.0-lean)
+    d[9] = lean*2.12
+    d[10] = if text { 0.0001 } else { 1.0-0.342*lean }
+    let uncork = gate(u,0.31,0.63)*(1.0-gate(u,3.0,4.0))
+    d[11] = 1.0-0.9999*uncork
+    d[12] = 2.54+0.2*uncork
+    d[13] = if glitch { 0.05*std.f64.sin(113.0*t) } else { 0.0 }
+    d[14] = 1.85+0.035*std.f64.sin(t*4.0)
+    d[15] = 0.185+6.283185*(gate(u,2.66,3.49)-1.0)+0.4*(u-3.96)+1.35*gate(u,4.66,5.1)
+    d[16] = if text { 0.0001 } else { 0.0001+0.9999*gate(u,0.36,0.95)*(1.0-gate(u,3.0,4.0)) }
+    d[17] = 0.73+0.27*fill
+    d[18] = 0.0001+fill
+    d[19] = if text { 0.02 } else if glitch { 0.22 } else { 1.0+0.25*std.f64.sin(4.0*t) }
+    for k in 20..BAND { d[k] = 0.0 }
+    for i in 0..15 {
+        d[BAND+i] = if glitch { 0.162*std.f64.sin(i.to_f64()*131.0+t*112.0) } else { 0.0 }
+    }
+    for i in 0..11 {
+        let k = i.to_f64()
+        let a = TEAR+3*i
+        d[a] = 0.47*std.f64.cos(71.0*t+k*17.0)
+        d[a+1] = 0.32+((k*19.0+t*8.0)%11.0)*0.24
+        d[a+2] = if glitch { 0.2+std.f64.sin(k+t*27.0).abs() } else { 0.0001 }
+    }
+    for i in 0..3 {
+        let s = (t*0.39+i.to_f64()/3.0)%1.0
+        let a = LASER+2*i
+        d[a] = 0.135+2.98*s
+        d[a+1] = 0.006+std.f64.pow(std.f64.sin(std.f64.PI*s),0.3)*(if text { 0.0001 } else { 1.0-0.76*lean })
+    }
+    // The stream follows a parabola ending at the rising surface. Emit a
+    // center, radial/axial scales and unit tangent for each cylinder.
+    let end = (-0.27+std.f64.sqrt(0.27*0.27+5.08*(1.805-0.29-0.59*fill)))/2.54
+    for i in 0..15 {
+        let k = i.to_f64()
+        let a = STREAM+8*i
+        let v = if text { 0.0001 } else { 0.0001+flow*gate(u,1.12+k*0.009,1.22+k*0.009) }
+        let s = end*k/15.0
+        let e = end*(k+1.0)/15.0
+        let dx = -0.31*(e-s)
+        let dy = -0.27*(e-s)-1.295*(e*e-s*s)
+        let dz = 0.06*(e-s)
+        let len = std.f64.sqrt(dx*dx+dy*dy+dz*dz)
+        d[a] = -0.466-0.31*s+dx*0.5
+        d[a+1] = 1.83-0.27*s-1.295*s*s+dy*0.5
+        d[a+2] = 0.26+0.06*s+dz*0.5
+        d[a+3] = (0.036+0.007*std.f64.sin(t*43.0-k))*v
+        d[a+4] = len*1.075*v
+        d[a+5] = dx/len
+        d[a+6] = dy/len
+        d[a+7] = dz/len
+    }
+    for i in 0..10 {
+        let a = SPRAY+4*i
+        let k = i.to_f64()
+        let q = (t*3.0+k*0.13)%1.0
+        d[a] = std.f64.cos(k*2.4)*0.32*q
+        d[a+1] = 0.13+0.59*fill+0.89*q*(1.0-q)
+        d[a+2] = std.f64.sin(k*2.4)*0.32*q
+        d[a+3] = 0.0001+0.031*(1.0-q)*flow
+    }
+    true
+}
+
+test "bar projection tracks all sixteen boundaries of a continuous pour" {
+    let d = [0.0f64; 238]
+    let short = [0.0f64; 20]
+    assert !project(mut short,1.5)
+    for i in 0..360 {
+        assert project(mut d,i.to_f64()/60.0)
+        assert d[10]>0.0 && d[16]>0.0 && d[19]>0.0
+        for j in 0..15 {
+            let p = STREAM+j*8
+            let norm = d[p+5]*d[p+5]+d[p+6]*d[p+6]+d[p+7]*d[p+7]
+            assert (norm-1.0).abs()<0.0000001
+            if d[4]==1.0 && j>0 {
+                let len = d[p+4]/1.075/1.0001
+                let prev = d[p-4]/1.075/1.0001
+                assert (d[p+1]-len*d[p+6]*0.5-d[p-7]-prev*d[p-2]*0.5).abs()<0.0000001
+            }
+        }
+    }
+    assert project(mut d,3.8) && d[2]==1.0 && d[10]==0.0001
+    assert project(mut d,1.8) && d[4]==1.0 && d[2]==0.0
+}

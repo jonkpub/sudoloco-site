@@ -1,0 +1,57 @@
+namespace prints
+
+// Entry point for the six original Rain Room prints.
+// Run from studio/prints:  blood run prints.main
+// Writes target/left.svg, target/right.svg, target/stitch.svg, target/kettle.svg,
+// target/laundry.svg, target/ferry.svg and target/manifest.json.
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("target")?
+        let l = left_svg()
+        write_out("target/left.svg", l)?
+        let r = right_svg()
+        write_out("target/right.svg", r)?
+        let s = stitch_svg()
+        write_out("target/stitch.svg", s)?
+        let k = kettle_svg()
+        write_out("target/kettle.svg", k)?
+        let w = laundry_svg()
+        write_out("target/laundry.svg", w)?
+        let f = ferry_svg()
+        write_out("target/ferry.svg", f)?
+        let m = manifest_svg([l, r, s, k, w, f])
+        write_out("target/manifest.json", m)?
+    }
+}
+
+fn write_out(path: str, text: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.write_text(path, text)?
+    std.sys.Stdio.write_out("${path} ${text.len()} bytes\n")?
+}
+
+fn manifest_svg(p: [str]) -> str {
+    let l = p[0]
+    let r = p[1]
+    let s = p[2]
+    let k = p[3]
+    let w = p[4]
+    let f = p[5]
+    let m = ""
+    m.push("{\n")
+    m.push("  \"project\": \"rainroom-studio-prints\",\n")
+    m.push("  \"toolchain\": \"blood 0.0.25\",\n")
+    m.push("  \"size\": { \"width\": 880, \"height\": 1200, \"aspect\": \"880:1200\" },\n")
+    m.push("  \"plates\": [\n")
+    m.push("    { \"file\": \"left.svg\", \"plate\": \"I\", \"title\": \"Hold the Line\", \"bytes\": ${l.len()}, \"paths\": ${count_occ(l, "<path ")}, \"dots\": ${count_occ(l, "<circle ")} },\n")
+    m.push("    { \"file\": \"right.svg\", \"plate\": \"II\", \"title\": \"Hanging Moons\", \"bytes\": ${r.len()}, \"paths\": ${count_occ(r, "<path ")}, \"dots\": ${count_occ(r, "<circle ")} },\n")
+    m.push("    { \"file\": \"stitch.svg\", \"plate\": \"III\", \"title\": \"A Stitch in the Dark\", \"bytes\": ${s.len()}, \"paths\": ${count_occ(s, "<path ")}, \"dots\": ${count_occ(s, "<circle ")} },\n")
+    m.push("    { \"file\": \"kettle.svg\", \"plate\": \"IV\", \"title\": \"Storm in a Teacup\", \"bytes\": ${k.len()}, \"paths\": ${count_occ(k, "<path ")}, \"dots\": ${count_occ(k, "<circle ")} },\n")
+    m.push("    { \"file\": \"laundry.svg\", \"plate\": \"V\", \"title\": \"Blue Hour Laundry\", \"bytes\": ${w.len()}, \"paths\": ${count_occ(w, "<path ")}, \"dots\": ${count_occ(w, "<circle ")} },\n")
+    m.push("    { \"file\": \"ferry.svg\", \"plate\": \"VI\", \"title\": \"First Ferry\", \"bytes\": ${f.len()}, \"paths\": ${count_occ(f, "<path ")}, \"dots\": ${count_occ(f, "<circle ")} }\n")
+    m.push("  ],\n")
+    m.push("  \"palette\": { \"ink\": \"${INK}\", \"cream\": \"${CREAM}\", \"paper\": \"${PAPER}\", \"vermilion\": \"${VERM}\", \"vermilion_deep\": \"${VERM_DEEP}\", \"orange\": \"${ORANGE}\", \"yellow\": \"${YELLOW}\", \"yellow_deep\": \"${YELLOW_DEEP}\", \"cyan\": \"${CYAN}\", \"cyan_deep\": \"${CYAN_DEEP}\", \"sage\": \"${SAGE}\", \"sage_deep\": \"${SAGE_DEEP}\", \"night\": \"${NIGHT}\", \"dusk\": \"${DUSK}\" },\n")
+    m.push("  \"raster\": \"rsvg-convert -w 880 -h 1200 target/left.svg -o target/left.png\"\n")
+    m.push("}\n")
+    m
+}

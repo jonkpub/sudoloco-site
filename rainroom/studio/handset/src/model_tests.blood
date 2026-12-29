@@ -1,0 +1,222 @@
+namespace handset
+
+test "the full route cannot be skipped by lifting a finger, opening Safari or copying an address" {
+    let p=empty()
+    for key in [4u32,11,12,15,16,18,42,99] { assert handset_action(mut p,key)==NONE }
+    assert p.page==LOCK
+    handset_down(mut p,0,160.0,743.0)
+    handset_move(mut p,175.0,590.0)
+    handset_cancel(mut p)
+    assert handset_up(mut p,0,174.0,560.0)==0
+    handset_down(mut p,0,155.0,722.0)
+    let tap = handset_up(mut p,0,176.0,650.0)
+    assert tap==1 && handset_action(mut p,tap)==NONE && p.page==HOME
+    assert handset_action(mut p,3)==NONE && p.page==START
+    assert handset_action(mut p,10)==NONE
+    assert handset_action(mut p,96)==NONE && p.guide
+    let s = "sudolo.co"
+    for i in 0..s.len() { let _=handset_action(mut p,1000+s.byte(i).to_u32()) }
+    assert handset_action(mut p,96)==LOAD_SITE && p.page==SITE
+    assert handset_event(mut p,204)==NONE && p.page==SITE
+    for k in [12u32,15,16] { assert handset_action(mut p,k)==NONE }
+    assert p.page==ADD && p.webapp
+    assert handset_action(mut p,18)==NONE && p.icon && p.page==HOME
+    assert handset_action(mut p,4)==OPEN_PWA && p.page==APP
+    assert handset_event(mut p,210)==NONE && !p.authenticated
+    assert handset_event(mut p,204)==NONE && p.page==CAMERA
+    assert handset_action(mut p,40)==READ_CODE && p.page==SCAN
+    assert handset_event(mut p,206)==NONE && p.stage==0
+    let _=handset_event(mut p,201)
+    assert handset_event(mut p,206)==SCANNED && p.page==APP
+    assert handset_event(mut p,208)==NONE && p.page==PASSKEY
+    assert handset_action(mut p,42)==PAIR && p.page==CHECK
+    assert handset_action(mut p,42)==NONE && handset_event(mut p,210)==NONE
+    assert handset_event(mut p,209)==NONE && p.page==COMPARE
+    assert handset_event(mut p,213)==NONE
+    assert handset_event(mut p,210)==LINKED && p.page==PAIR_OK
+    assert handset_action(mut p,44)==NONE && p.page==APP
+    assert handset_event(mut p,212)==NONE && p.page==ALERTS
+    assert handset_action(mut p,46)==LATER && p.page==APP
+    assert handset_event(mut p,213)==CONFIGURED
+    assert handset_event(mut p,213)==NONE
+    handset_init(mut p)
+    assert !p.icon && !p.authenticated && !p.ready && !p.camera
+}
+
+test "bookmark launch returns to Safari and the name is bounded and editable" {
+    let p=empty()
+    for k in [1u32,3,11,12,15,16,17,95] { let _=handset_action(mut p,k) }
+    for _ in 0..65 { let _=handset_action(mut p,1097) }
+    assert p.name_len==24 && !p.webapp
+    let _=handset_action(mut p,1008)
+    assert p.name_len==23
+    let _=handset_action(mut p,18)
+    assert handset_action(mut p,4)==NONE && p.page==SITE && !p.launched
+    assert handset_event(mut p,208)==NONE && handset_action(mut p,42)==NONE
+    for k in [12u32,15,16,18] { let _=handset_action(mut p,k) }
+    assert handset_action(mut p,4)==OPEN_PWA
+}
+
+test "moving a share action scrolls it; leaving the glass or a second contact cancels it" {
+    let p=empty()
+    go(mut p,SHARE)
+    let h=[16.0f64,13.0,670.0,360.0,54.0,0.0,1.0]
+    assert handset_pick(p,h,25.0,681.0)==16
+    handset_down(mut p,16,78.0,697.0)
+    assert handset_up(mut p,16,83.0,590.0)==0
+    assert p.scroll==107.0
+    assert handset_pick(p,h,25.0,681.0)==0
+    assert handset_pick(p,h,45.0,577.0)==16
+    handset_down(mut p,16,45.0,577.0)
+    assert handset_up(mut p,16,-1.0,578.0)==0
+    let _=handset_wheel(mut p,3000.0)
+    assert p.scroll==168.0
+    let channels=[0.0f64;14]
+    assert handset_motion(mut p,5.0,true,mut channels)
+    assert channels[8]==0.0 && channels[4]==0.0
+}
+
+test "camera opened from Lock returns to Lock; a photograph survives print browsing" {
+    let p=empty()
+    assert handset_action(mut p,2)==NONE && p.page==PREVIEW
+    assert handset_action(mut p,90)==NONE && p.page==LOCK
+    let _=handset_action(mut p,2)
+    assert handset_action(mut p,36)==SHUTTER && p.snapshot && p.poster==6
+    assert handset_action(mut p,37)==PRINT && p.poster==0
+    assert handset_action(mut p,73)==NONE && !handset_show(p,50)
+    assert handset_action(mut p,91)==NONE && p.page==LOCK
+    let _=handset_action(mut p,1)
+    assert handset_action(mut p,75)==PRINT && p.poster==5
+    assert handset_action(mut p,73)==HANG && handset_show(p,50)
+    assert handset_action(mut p,37)==PRINT && p.poster==6 && handset_show(p,49)
+    assert handset_action(mut p,73)==NONE
+    assert handset_action(mut p,38)==PRINT && p.poster==5
+    assert handset_action(mut p,72)==PRINT && p.poster==6
+    handset_init(mut p)
+    assert !p.snapshot && !p.from_lock
+}
+
+test "broken URLs stay local; cancelling Add preserves a previous app name" {
+    let p=empty()
+    for k in [1u32,3,10,1097,96] { let _=handset_action(mut p,k) }
+    assert p.page==ADDRESS && p.guide
+    assert handset_action(mut p,74)==NONE && p.page==ADDRESS
+    assert handset_action(mut p,95)==NONE && !p.guide && p.url_len==0
+    for k in [11u32,12,15,32,10] { let _=handset_action(mut p,k) }
+    assert handset_action(mut p,74)==NONE && p.page==SITE
+    assert handset_action(mut p,52)==OVERVIEW
+    for k in [12u32,15,16,95,1081,18,3,12,15,16,95,1080,90] { let _=handset_action(mut p,k) }
+    assert p.page==SHARE && p.name_len==1 && p.name[0]==81
+    assert !p.launched
+    let _=handset_action(mut p,16)
+    let _=handset_action(mut p,96)
+    assert handset_action(mut p,95)==NONE && p.keyboard && p.name_len==0
+    let _=handset_action(mut p,1032)
+    let _=handset_action(mut p,18)
+    assert p.name_len==8
+}
+
+test "late pairing results stay behind the lock screen" {
+    let p=empty()
+    for k in [1u32,3,11,12,15,16,18,4] { let _=handset_action(mut p,k) }
+    p.stage=3
+    let _=handset_action(mut p,92)
+    assert handset_event(mut p,210)==LINKED && p.page==LOCK && p.authenticated
+    let _=handset_action(mut p,1)
+    let _=handset_action(mut p,4)
+    assert p.page==PAIR_OK
+    for k in [44u32,91,4] { let _=handset_action(mut p,k) }
+    assert p.page==APP && p.stage==4
+    let _=handset_action(mut p,91)
+    let _=handset_action(mut p,98)
+    let _=handset_action(mut p,50)
+    assert p.quiet
+    handset_init(mut p)
+    assert !p.quiet && !p.copied
+}
+
+test "expiring or replacing the laptop card retires only the pending paste" {
+    let p=empty()
+    for k in [1u32,3,11,12,15,16,18,4] { let _=handset_action(mut p,k) }
+    assert handset_event(mut p,215)==NONE && !p.pasted
+    for reset in [202u32,201] {
+        assert handset_event(mut p,201)==NONE && p.card
+        assert handset_event(mut p,207)==NONE && p.stage==0
+        let _=handset_event(mut p,205)
+        assert p.page==PASTE && handset_action(mut p,48)==FROM_CLIP
+        assert handset_event(mut p,215)==NONE && p.pasted
+        let _=handset_action(mut p,91)
+        assert handset_event(mut p,reset)==FORGET && !p.pasted && p.page==HOME
+        assert handset_event(mut p,201)==NONE && p.card
+        let _=handset_action(mut p,4)
+        assert handset_event(mut p,207)==NONE && p.stage==0 && p.page==APP
+    }
+    let _=handset_event(mut p,215)
+    assert handset_event(mut p,207)==SCANNED && !p.pasted && p.stage==1
+    assert handset_event(mut p,202)==NONE && p.page==RETRY && !p.card
+}
+
+test "an interrupted lock pull returns from contact and can be caught again" {
+    let p=empty()
+    let a=[0.0f64;14]
+    let b=[0.0f64;14]
+    handset_down(mut p,0,204.0,701.0)
+    handset_move(mut p,203.0,526.0)
+    assert handset_motion(mut p,1000.0,false,mut a)
+    assert a[9]==0.5 && a[10]== -135.0 && a[11]<0.25 && a[13]>0.1
+    handset_cancel(mut p)
+    assert handset_motion(mut p,0.0,false,mut b)
+    for i in 9..14 { assert a[i]==b[i] }
+    assert handset_motion(mut p,61.0,false,mut a) && a[9]>0.0 && a[9]<0.5
+    handset_down(mut p,0,207.0,662.0)
+    assert handset_motion(mut p,90.0,false,mut b)
+    assert (a[9]-b[9]).abs()<0.000001
+    handset_move(mut p,206.0,540.0)
+    assert handset_motion(mut p,122.0,false,mut a)
+    assert handset_up(mut p,0,206.0,540.0)==1
+    let _=handset_action(mut p,1)
+    assert handset_motion(mut p,0.0,false,mut b)
+    for i in 9..14 { assert (a[i]-b[i]).abs()<0.000001 }
+    let last=b[9]
+    for i in 1..=35 {
+        assert handset_motion(mut p,i.to_f64()*10.0,false,mut b)
+        if b[9]>=0.0 { assert b[9]>=last; last=b[9] }
+    }
+    assert b[8]==0.0 && b[9]<0.0 && p.page==HOME
+}
+
+test "a short drag settles on Lock and reduced motion never exposes Home early" {
+    let p=empty()
+    let a=[0.0f64;14]
+    handset_down(mut p,0,150.0,640.0)
+    assert handset_up(mut p,0,163.0,599.0)==0
+    assert handset_motion(mut p,0.0,false,mut a) && a[9]>0.0
+    assert handset_motion(mut p,267.0,false,mut a) && a[9]<0.0 && a[8]==0.0
+    assert p.page==LOCK
+    handset_down(mut p,0,172.0,500.0)
+    handset_move(mut p,176.0,150.0)
+    assert handset_motion(mut p,0.0,true,mut a) && a[9]<0.0 && a[8]==0.0
+    let key=handset_up(mut p,0,176.0,150.0)
+    let _=handset_action(mut p,key)
+    assert handset_motion(mut p,0.0,true,mut a) && p.page==HOME && a[9]<0.0 && a[8]==0.0
+    let _=handset_action(mut p,92)
+    assert handset_motion(mut p,0.0,false,mut a) && a[9]<0.0 && a[0]==1.0
+}
+
+test "leaving enrollment in Rune allows another scan or paste without accepting the former one" {
+    let p=empty()
+    for k in [1u32,3,11,12,15,16,18,4] { let _=handset_action(mut p,k) }
+    let _=handset_event(mut p,201)
+    let _=handset_event(mut p,204)
+    let _=handset_action(mut p,40)
+    assert handset_event(mut p,206)==SCANNED && p.stage==1
+    let _=handset_event(mut p,216)
+    assert handset_event(mut p,208)==NONE && p.page==APP && p.stage==0
+    assert handset_event(mut p,205)==NONE && p.page==PASTE
+    let _=handset_action(mut p,48)
+    let _=handset_event(mut p,215)
+    assert handset_event(mut p,207)==SCANNED && p.stage==1
+    let _=handset_event(mut p,208)
+    let _=handset_action(mut p,42)
+    assert handset_event(mut p,216)==NONE && p.stage==2 && p.page==CHECK
+}

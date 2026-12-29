@@ -1,0 +1,148 @@
+namespace rainroom.portal
+
+// Plane normals point into the view. Test the furthest support corner of
+// each box, so an object crossing a side is never rejected by its centre.
+@derive(Copy)
+priv struct Axis {
+    x: f64
+    y: f64
+    z: f64
+}
+
+priv fn plane(forward: Axis,side: Axis,k: f64,v: f64) -> Axis {
+    Axis { x: k*forward.x+v*side.x, y: k*forward.y+v*side.y, z: k*forward.z+v*side.z }
+}
+
+priv fn frustum(pitch: f64,yaw: f64,fov: f64,aspect: f64) -> [Axis; 5] {
+    let ca = std.f64.cos(yaw)
+    let sa = std.f64.sin(yaw)
+    let cp = std.f64.cos(pitch)
+    let sp = std.f64.sin(pitch)
+    let half = fov*std.f64.PI/360.0
+    let vertical = std.f64.sin(half)/std.f64.cos(half)
+    let horizontal = vertical*aspect
+    let f = Axis { x: -sa*cp, y: sp, z: -ca*cp }
+    let r = Axis { x: ca, y: 0.0, z: -sa }
+    let u = Axis { x: sa*sp, y: cp, z: ca*sp }
+    [f,plane(f,r,horizontal,1.0),plane(f,r,horizontal,-1.0),
+       plane(f,u,vertical,1.0),plane(f,u,vertical,-1.0)]
+}
+
+priv fn in_frame(boxes: [f64],i: u64,x: f64,y: f64,z: f64,planes: [Axis; 5]) -> bool {
+    for p in planes {
+        let dx = boxes[if p.x<0.0 { i } else { i+3 }]-x
+        let dy = boxes[if p.y<0.0 { i+1 } else { i+4 }]-y
+        let dz = boxes[if p.z<0.0 { i+2 } else { i+5 }]-z
+        if p.x*dx+p.y*dy+p.z*dz < -0.025 { return false }
+    }
+    true
+}
+
+@export("view")
+pub fn view(boxes: [f64],mut mask: [u8],x: f64,y: f64,z: f64,pitch: f64,yaw: f64,fov: f64,aspect: f64) -> u32 {
+    if boxes.len()/6 < mask.len() { return 0 }
+    let scale = if z>WINDOW+0.02 { 1.0/(z-WINDOW) } else { 0.0 }
+    let planes = frustum(pitch,yaw,fov,aspect)
+    let count: u32 = 0
+    for i in 0..mask.len() {
+        if visible(boxes,i*6,x,y,scale) && in_frame(boxes,i*6,x,y,z,planes) {
+            mask[i] = 1
+            count += 1
+        } else { mask[i] = 0 }
+    }
+    count
+}
+
+// Envelopes cover full animation cycles. A paused walker is never culled
+// against just the position where the last frame happened to leave it.
+@export("envelope")
+pub fn envelope(kind: u32,mut box: [f64]) -> bool {
+    if box.len()<6 || kind==0 || kind>12 { return false }
+    let b: [f64; 6] = match kind {
+        1 => [-34.0,-12.4,-11.2,34.0,-9.4,-2.35]
+        2 => [4.2,-12.5,-13.0,8.9,-9.8,-9.2]
+        3 => [2.1,-12.4,-10.0,10.2,-9.25,-6.5]
+        4 => [-6.5,-7.7,-11.9,0.3,-5.8,-9.8]
+        5 => [-0.5,-7.2,-11.9,6.4,-5.2,-9.8]
+        6 => [-0.5,-5.6,-11.9,6.4,-3.75,-9.8]
+        7 => [6.4,-8.1,-11.9,12.6,-6.2,-9.8]
+        8 => [-27.0,-12.4,-20.0,27.0,-11.2,0.1]
+        9 => [5.8,1.9,-26.0,13.0,5.9,-20.0]
+        10 => [-8.8,-0.5,-26.0,-1.2,6.4,-19.5]
+        11 => [-9.5,7.8,-40.5,5.5,24.0,-31.0]
+        _ => [-17.5,-5.0,-18.8,-0.8,11.5,-3.0]
+    }
+    for k in 0..6 { box[k] = b[k] }
+    true
+}
+
+test "desk hides the entire lower pavement; looking down restores the walkers" {
+    let box = [0.0f64; 6]
+    let mask = [0u8; 1]
+    assert envelope(1,mut box)
+    assert view(box,mut mask,0.0,0.44,2.26,-0.335,0.0,49.0,4.0/3.0)==0
+    assert view(box,mut mask,0.0,1.3,-1.7,-0.95,0.0,70.0,4.0/3.0)==1
+    assert view(box,mut mask,0.0,1.3,-1.7,0.52,0.0,70.0,4.0/3.0)==0
+}
+
+test "lens planes include the horizontal edge and reject a rear box after orbit" {
+    let b = [-12.0f64,0.0,-12.0,-8.0,1.0,-11.0]
+    let m = [0u8; 1]
+    assert view(b,mut m,0.0,1.0,-1.7,0.0,0.0,70.0,4.0/3.0)==1
+    assert view(b,mut m,0.0,1.0,-1.7,0.0,0.85,45.0,4.0/3.0)==1
+    assert view(b,mut m,0.0,1.0,-1.7,0.0,-0.85,45.0,4.0/3.0)==0
+    assert view(b,mut m,0.0,1.0,-1.7,0.0,std.f64.PI,70.0,4.0/3.0)==0
+}
+
+// Five eight-metre sheets wrap at each depth, yet usually only one or two
+// reach the aperture. Use the same lens planes as the static city. Each
+// record is absolute X/Y and a draw flag for the renderer.
+@export("rain_sheets")
+pub fn rain_sheets(mut result: [f64],t: f64,x: f64,y: f64,z: f64,pitch: f64,yaw: f64,fov: f64,aspect: f64) -> bool {
+    if result.len()<120 { return false }
+    let scale = if z>WINDOW+0.02 { 1.0/(z-WINDOW) } else { 0.0 }
+    let planes = frustum(pitch,yaw,fov,aspect)
+    for i in 0..8 {
+        let layer = i.to_f64()
+        let phase = (t*(10.8+layer*1.17)+layer*0.41)%8.0
+        let sx = -phase*0.36
+        let sz = -2.65-layer*1.25
+        for j in 0..5 {
+            let sy = 8.0*j.to_f64()-20.0-phase
+            let b = [sx-10.65,sy-0.23,sz-1.01,sx+10.85,sy+8.82,sz+0.01]
+            let k = (i*5+j)*3
+            result[k] = sx
+            result[k+1] = sy
+            result[k+2] = if visible(b,0,x,y,scale) && in_frame(b,0,x,y,z,planes) { 1.0 } else { 0.0 }
+        }
+    }
+    true
+}
+
+test "every rain layer covers the central ray through the pane on both sides of a wrap" {
+    let rows = [0.0f64; 120]
+    for frame in 0..180 {
+        let t = frame.to_f64()/30.0
+        assert rain_sheets(mut rows,t,0.0,1.2,2.1,0.0,0.0,46.0,4.0/3.0)
+        let visible_count: u64 = 0
+        for layer in 0..8 {
+            let hit = false
+            for j in 0..5 {
+                let k = (layer*5+j)*3
+                if rows[k+2]>0.0 {
+                    visible_count += 1
+                    if rows[k+1]<=1.2 && rows[k+1]+8.0>=1.2 { hit = true }
+                }
+            }
+            assert hit
+        }
+        assert visible_count<31
+    }
+}
+
+test "a wide gate sees more of the city to the right" {
+    let b = [10.0f64,0.4,-11.6,10.5,1.4,-11.0]
+    let m = [0u8; 1]
+    assert view(b,mut m,0.0,1.0,-1.7,0.0,0.0,65.0,1.33)==0
+    assert view(b,mut m,0.0,1.0,-1.7,0.0,0.0,65.0,1.97)==1
+}

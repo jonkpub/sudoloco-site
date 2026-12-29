@@ -1,0 +1,77 @@
+namespace rainroom.camera
+
+// Compose in the original 4:3 gate. Landscape displays reveal the sides
+// of the room; a narrow display needs extra room at the top and bottom
+// for a complete terminal or an open spread. The forward push remains
+// unchanged at its handoff, when the body is entirely outside the gate.
+@export("frame_gate")
+pub fn frame_gate(mut f: Frame,j: Journey,aspect: f64,height: f64) {
+    let ratio = limit(aspect,0.35,4.0)
+    let lens = f.samples[21]
+    let focus = ease((j.lean-0.76)/0.24)*(1.0-ease(j.phone))
+    // Leave the handset in reach at the right of the keyboard. This is a
+    // property of the composition, so the LCD stays still under the cursor.
+    let room = ease((ratio-1.05)/0.25)*(1.0-ease((ratio-1.34)/0.45))
+    let drift = ease((ratio-0.95)/0.45)
+    f.samples[15] += (0.062*room+0.023*drift)*focus
+    f.samples[16] += 0.016*room*focus
+    f.samples[17] += 0.045*room*focus
+    f.samples[18] -= (0.012*drift+0.005*room)*focus
+    f.samples[19] -= (0.018*room+0.022*drift)*focus
+    let paper = if j.subject==8 || j.subject==9 { ease(j.detail) } else { 0.0 }
+    let narrow = std.f64.max(focus,paper)
+    let free = (1.0-ease(j.lean))*(1.0-ease(j.glass))*ease((j.time-6.5)/1.6)
+    let wider = std.f64.max(std.f64.min(1.26,1.03/ratio),0.55/ratio)
+    let amount = std.f64.max(narrow*limit(1.10/ratio-1.0,0.0,1.57),free*std.f64.max(0.0,wider-1.0))
+    // On portrait screens leave desk space for a receipt below the phone.
+    // Reserve it for the entire visit: a pending answer cannot move the
+    // controls out from under a hand. Give very tall windows side margins.
+    let phone = ease(j.phone)
+    let margin = limit((1.18-ratio)/0.12,0.0,1.0)
+    let fill = limit(1.0-125.0/std.f64.max(height,240.0),0.68,0.928)
+    let note = std.f64.max(0.0,0.928/fill-1.0)*ease(margin)
+    let sides = std.f64.max(0.0,0.452/ratio-1.0)
+    let amount = amount+phone*std.f64.max(note,sides)
+    if amount>0.0 {
+        let tangent = std.f64.tan(lens*std.f64.PI/360.0)*(1.0+amount)
+        f.samples[21] = std.f64.min(105.0,std.f64.atan2(tangent,1.0)*360.0/std.f64.PI)
+    }
+}
+
+// Pixel cost tracks the area of the film gate. Quality recovers between
+// episodes of slow rendering. Device textures keep native resolution.
+@export("frame_pixels")
+pub fn frame_pixels(f: Frame,w: f64,h: f64,device: bool) -> u32 {
+    if w<1.0 || h<1.0 { return 1120 }
+    let a = limit(w/h,0.35,4.0)
+    let budget = if device { 1.63e6 } else { f.width.to_f64()*f.width.to_f64()*0.75 }
+    let scaled = std.f64.sqrt(budget*a)
+    let width = std.f64.min(scaled,std.f64.max(w,640.0))
+    std.f64.round(limit(width,360.0,2240.0)).to_u32()
+}
+
+test "wide shots retain the authored height and the terminal fits in portrait" {
+    let j = initial()
+    begin(mut j,true)
+    let f = Frame { samples:[0.0;22],average:18.0,span:0.0,width:1120 }
+    f.samples[21] = 49.0
+    frame_gate(mut f,j,1.85,900.0)
+    assert f.samples[21]==49.0
+    frame_gate(mut f,j,0.5,900.0)
+    assert f.samples[21]>88.0 && f.samples[21]<96.0
+    assert frame_pixels(f,1280.0,960.0,false)==1120
+    assert frame_pixels(f,1920.0,1080.0,true)>1530
+}
+
+test "portrait receipt leaves glass and the tap target fixed across a decision" {
+    let j = initial()
+    begin(mut j,true)
+    destination(mut j,2,0.0,0.0)
+    settle(mut j)
+    let f = Frame { samples:[0.0;22],average:18.0,span:0.0,width:1120 }
+    f.samples[21]=45.0
+    frame_gate(mut f,j,1.65,820.0)
+    assert f.samples[21]==45.0
+    frame_gate(mut f,j,320.0/568.0,568.0)
+    assert f.samples[21]>51.0 && f.samples[21]<54.0
+}

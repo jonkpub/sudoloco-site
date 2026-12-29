@@ -1,0 +1,56 @@
+namespace rainroom.portal
+
+// Project the four sides of the window into world space. An entire node
+// may be skipped only when its box lies beyond a single side, even at its
+// widest depth. Never clip meshes that straddle the plane (rain and glass).
+priv const WINDOW: f64 = -2.30
+
+priv fn outside(a: f64,b: f64,eye: f64,near: f64,far: f64,lo: f64,hi: f64) -> bool {
+    let l = lo-eye
+    let r = hi-eye
+    let lower = lo+l*(if l < 0.0 { far } else { near })
+    let upper = hi+r*(if r > 0.0 { far } else { near })
+    b < lower || a > upper
+}
+
+priv fn visible(boxes: [f64],i: u64,x: f64,y: f64,scale: f64) -> bool {
+    if boxes[i+5] >= WINDOW || scale <= 0.0 { return true }
+    let near = (WINDOW-boxes[i+5])*scale
+    let far = (WINDOW-boxes[i+2])*scale
+    !outside(boxes[i],boxes[i+3],x,near,far,-2.94,2.94)
+        && !outside(boxes[i+1],boxes[i+4],y,near,far,-0.84,2.67)
+}
+
+@export("cull")
+pub fn cull(boxes: [f64],mut mask: [u8],x: f64,y: f64,z: f64) -> u32 {
+    if boxes.len()/6 < mask.len() { return 0 }
+    let scale = if z>WINDOW+0.02 { 1.0/(z-WINDOW) } else { 0.0 }
+    let count: u32 = 0
+    for i in 0..mask.len() {
+        if visible(boxes,i*6,x,y,scale) {
+            mask[i] = 1
+            count += 1
+        } else { mask[i] = 0 }
+    }
+    count
+}
+
+test "looking through the sill reveals the near street" {
+    let boxes: [f64; 24] = [-2.0,-12.0,-9.0,2.0,-10.0,-6.0,
+        -0.5,-1.0,-50.0,0.5,3.0,-49.0,
+        -15.0,0.0,-8.0,-14.0,1.0,-7.0,
+        0.0,-10.0,-2.4,0.2,-1.0,-2.1]
+    let mask: [u8; 4] = [0; 4]
+    assert cull(boxes,mut mask,0.0,1.0,5.0) == 2
+    assert mask[0] == 0 && mask[1] == 1 && mask[2] == 0 && mask[3] == 1
+    assert cull(boxes,mut mask,0.0,1.0,-1.8) == 4
+}
+
+test "an off-center lens must allow distant geometry beyond the nearer side" {
+    let boxes: [f64; 12] = [-18.0,-1.0,-16.0,-16.0,1.0,-12.0,
+        6.0,0.0,-22.0,9.0,1.0,-19.0]
+    let mask: [u8; 2] = [0; 2]
+    assert cull(boxes,mut mask,5.8,1.1,2.0) == 1
+    assert mask[0] == 1 && mask[1] == 0
+    assert cull(boxes,mut mask,1.0,1.0,-2.3) == 2
+}

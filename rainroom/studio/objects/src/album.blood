@@ -1,0 +1,206 @@
+// Two frames and one four-spread book share a single edition. The first
+// spread is the field guide; reading a pair hangs it in the apartment.
+// A turn is reversible, including when the cover is closed part way.
+@derive(Copy)
+@repr(C)
+priv struct Album {
+    wall: i32
+    requested: i32
+    fade: f64
+    page: i32
+    direction: i32
+    turn: f64
+    queued: i32
+    quick: bool
+}
+
+priv fn first_edition() -> Album {
+    Album { wall:0, requested:0, fade:0.0, page:0, direction:0, turn:0.0, queued:0, quick:false }
+}
+
+priv fn smooth_paper(t: f64) -> f64 { t*t*(3.0-2.0*t) }
+
+priv fn sheet_after(a: Album) -> i32 { (a.page+4+a.direction)%4 }
+
+priv fn album_frame(mut s: Objects,d: f64) {
+    let a = s.album
+    if s.book_target<0.5 { a.queued=0 }
+    if a.direction==0 && a.queued!=0 && s.book_open==1.0 {
+        a.direction=a.queued
+        a.queued=0
+    }
+    if a.direction!=0 {
+        let finish = if s.book_target>0.5 || a.turn>=0.5 { 1.0 } else { 0.0 }
+        a.turn = if a.quick { finish } else { travel(a.turn,finish,d/0.64) }
+        if a.turn==1.0 {
+            a.page=sheet_after(a)
+            if a.page>0 {
+                a.requested=a.page-1
+                if s.art_target==0.0 { s.frame_target= -1.0 }
+            }
+            a.direction=0
+            a.turn=0.0
+        } else if a.turn==0.0 && finish==0.0 { a.direction=0 }
+    }
+    // Halfway through, exchange the prints under the unprinted paper.
+    // The room's illumination and the zoom remain continuous.
+    if a.quick { a.wall=a.requested; a.fade=0.0 }
+    else if a.requested!=a.wall || a.fade>0.0 {
+        a.fade=travel(a.fade,1.0,d/0.46)
+        if a.fade>=0.5 { a.wall=a.requested }
+        if a.fade>=1.0 { a.fade=0.0 }
+    }
+    s.album=a
+    s.out[38]=a.wall.to_f64()
+    s.out[39]=s.frame_target
+    s.out[40]=a.page.to_f64()
+    s.out[41]=a.direction.to_f64()
+    s.out[42]=if a.direction<0 { 1.0-a.turn } else { a.turn }
+    s.out[43]=sheet_after(a).to_f64()
+    s.out[44]=smooth_paper(1.0-(a.fade*2.0-1.0).abs())
+    s.out[45]=a.requested.to_f64()
+}
+
+@export("objects_reduce")
+pub fn objects_reduce(mut s: Objects,quick: bool) { s.album.quick=quick }
+
+// Browsing the full wall replaces the pair. In close-up the same action
+// traverses the individual illustrations in reading order, including wrap.
+@export("objects_browse")
+pub fn objects_browse(mut s: Objects,what: u32,delta: i32) {
+    if delta==0 { return }
+    let direction:i32 = if delta<0 { -1 } else { 1 }
+    if what==9 {
+        s.book_target=1.0
+        if s.album.direction== -direction && s.album.turn>0.0 {
+            // Exchange front/back and reverse in situ. The exposed pixels
+            // and tangent at the spine remain identical on this frame.
+            s.album.page=sheet_after(s.album)
+            s.album.direction=direction
+            s.album.turn=1.0-s.album.turn
+            s.album.queued=0
+        } else { s.album.queued=direction }
+        return
+    }
+    if what!=8 { return }
+    if s.art_target==0.0 {
+        s.album.requested=(s.album.requested+3+direction)%3
+        return
+    }
+    let which:i32 = if s.frame_target<0.0 { 0 } else { 1 }
+    let next=(s.album.requested*2+which+6+direction)%6
+    s.album.requested=next/2
+    s.frame_target=if next%2==0 { -1.0 } else { 1.0 }
+}
+
+// Integrate the tangent along the paper, rather than stretching a plane
+// through an arc. The first column belongs to the gutter. Every following
+// column is exactly 17.25 mm from its neighbour even halfway through a turn.
+// Each sample carries the two edge positions, plus one shade for both faces.
+@export("objects_leaf")
+pub fn objects_leaf(s: Objects,mut dst: [f32]) -> bool {
+    if dst.len()<33*7 || s.album.direction==0 { return false }
+    let t = smooth_paper(s.out[42])
+    let bend = std.f64.sin(PI*t)
+    let x = -0.279
+    let y = 0.0696+0.0131*t
+    for k in 0..33 {
+        let u=k.to_f64()/32.0
+        let angle=PI*t + bend*(0.60-1.16*u)
+        if k!=0 {
+            x+=0.01725*std.f64.cos(angle)
+            y+=0.01725*std.f64.sin(angle)
+        }
+        let p=k*7
+        let curl=0.021*u*u*bend
+        dst[p]=x.to_f32()
+        dst[p+1]=y.to_f32()
+        dst[p+2]= -0.363f32
+        dst[p+3]=x.to_f32()
+        dst[p+4]=(y+curl).to_f32()
+        dst[p+5]=0.363f32
+        dst[p+6]=(1.0-bend*(0.09+0.17*std.f64.sin(PI*u))).to_f32()
+    }
+    true
+}
+
+test "six prints have a stable reading order in both directions" {
+    let s=blank()
+    objects_view_print(mut s,-1,false)
+    for i in 0..12 {
+        for _ in 0..14 { step(mut s,0.1) }
+        assert s.out[38]==((i%6)/2).to_f64()
+        assert s.out[39]==if i%2==0 { -1.0 } else { 1.0 }
+        objects_browse(mut s,8,1)
+    }
+    objects_browse(mut s,8,-1)
+    for _ in 0..16 { step(mut s,0.1) }
+    assert s.out[38]==2.0 && s.out[39]==1.0 && s.out[44]==0.0
+    objects_tap_art(mut s)
+    objects_browse(mut s,8,1)
+    for _ in 0..16 { step(mut s,0.1) }
+    assert s.out[38]==0.0 && s.art_target==0.0
+}
+
+test "a turn keeps the gutter fixed and can reverse before landing" {
+    let s=blank()
+    let leaf=[0.0f32; 231]
+    objects_tap_book(mut s)
+    for _ in 0..11 { step(mut s,0.1) }
+    assert !objects_leaf(s,mut leaf)
+    objects_browse(mut s,9,1)
+    for _ in 0..4 { step(mut s,0.08) }
+    assert objects_leaf(s,mut leaf)
+    assert leaf[0]== -0.279f32 && leaf[225]>0.52f32
+    for k in 1..33 {
+        let p=k*7
+        let dx=(leaf[p]-leaf[p-7]).to_f64()
+        let dy=(leaf[p+1]-leaf[p-6]).to_f64()
+        assert (std.f64.sqrt(dx*dx+dy*dy)-0.01725).abs()<0.000001
+    }
+    objects_browse(mut s,9,-1)
+    step(mut s,0.0)
+    let other=[0.0f32; 231]
+    assert objects_leaf(s,mut other)
+    for k in 0..231 { assert other[k]==leaf[k] }
+    for _ in 0..12 { step(mut s,0.1) }
+    assert s.out[40]==0.0 && s.out[41]==0.0
+}
+
+test "reading a pair also hangs it, even with reduced motion" {
+    let s=blank()
+    objects_reduce(mut s,true)
+    objects_tap_book(mut s)
+    for k in 0..3 {
+        objects_browse(mut s,9,1)
+        step(mut s,0.01)
+        assert s.out[40]==k.to_f64()+1.0
+        assert s.out[38]==k.to_f64()
+        assert s.out[41]==0.0 && s.out[44]==0.0
+    }
+}
+
+// Photos can hang the same pair as the field guide, independently of
+// the book's bookmark. A later page turn still takes precedence.
+@export("objects_hang")
+pub fn objects_hang(mut s: Objects,poster: u32) -> bool {
+    if poster>=6 { return false }
+    s.album.requested=(poster/2).to_i32()
+    if s.art_target==0.0 { s.frame_target=if poster%2==0 { -1.0 } else { 1.0 } }
+    true
+}
+
+test "choosing from Photos hangs a pair without opening the book" {
+    let s=blank()
+    assert !objects_hang(mut s,6) && s.album.requested==0
+    for i in 0..6 {
+        let n=i.to_u32()
+        assert objects_hang(mut s,n)
+        for _ in 0..31 { album_frame(mut s,0.02) }
+        assert s.album.wall==(n/2).to_i32() && s.album.page==0 && s.book_target==0.0
+    }
+    objects_reduce(mut s,true)
+    let _=objects_hang(mut s,2)
+    album_frame(mut s,0.0)
+    assert s.album.wall==1 && s.album.fade==0.0
+}

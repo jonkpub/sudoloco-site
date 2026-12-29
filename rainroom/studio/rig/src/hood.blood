@@ -1,0 +1,265 @@
+namespace rig
+
+// A pair of flat-pattern halves with a sewn centre back. The outer seam lies
+// on the shoulder and the front edges meet in a V below the clavicles. The
+// upper edge returns inside the hood all the way to the sweatshirt neckline.
+// u: nape -> shoulder -> centre front, v: hanging seam -> rolled opening.
+priv fn hood_seam(u: f64) -> Point {
+    if u<0.25 {
+        curve(point(0.0,155.0,1297.0),point(46.0,156.0,1304.0),
+              point(104.0,142.0,1349.0),point(122.0,108.0,1411.0),4.0*u)
+    } else if u<0.5 {
+        curve(point(122.0,108.0,1411.0),point(136.0,87.0,1465.0),
+              point(138.0,19.0,1474.0),point(134.0,-22.0,1474.0),4.0*u-1.0)
+    } else if u<0.75 {
+        curve(point(134.0,-22.0,1474.0),point(134.0,-106.0,1473.0),
+              point(116.0,-136.0,1428.0),point(80.0,-154.0,1392.0),4.0*u-2.0)
+    } else {
+        curve(point(80.0,-154.0,1392.0),point(47.0,-176.0,1369.0),
+              point(20.0,-178.0,1357.0),point(0.0,-177.0,1358.0),4.0*u-3.0)
+    }
+}
+priv fn hood_rim(u: f64) -> Point {
+    if u<0.5 {
+        curve(point(0.0,96.0,1542.0),point(73.0,97.0,1549.0),
+              point(108.0,47.0,1543.0),point(104.0,-24.0,1518.0),2.0*u)
+    } else {
+        curve(point(104.0,-24.0,1518.0),point(101.0,-91.0,1490.0),
+              point(54.0,-139.0,1447.0),point(0.0,-167.0,1390.0),2.0*u-1.0)
+    }
+}
+priv fn hood_axis(u: f64,s: f64) -> Point {
+    let a = PI*u
+    unit(point(s*sin(a),cos(a),0.16+0.38*smoothstep(u,0.47,0.92)))
+}
+priv fn hood(s: f64,u: f64,v: f64) -> Knot {
+    let rear = 1.0-smoothstep(u,0.15,0.5)
+    let centre = sin(PI*u)
+    let shoulder = bell((u-0.5)/0.235)
+    let side = centre*s
+    let fold = sin(v*PI)
+    let drop = hood_seam(u)
+    let rim = hood_rim(u)
+    // Make room for the roll of the hood at the back. Compress towards
+    // the ends. A little bias lets one side gather higher than the other.
+    let p = mix(drop,rim,v)
+    p.x = p.x*s
+    p.z += side*(3.9+3.4*sin(PI*v+u*5.0))
+    p.y += 3.8*side*fold
+    let crease = v-0.75*u*u-0.13*centre-0.024*sin(11.0*u)*side
+    let top = v-0.032*sin(u*9.3-0.81)*side
+    let crimp = bell((crease-0.262)/0.043)+0.84*bell((crease-0.54)/0.048)
+    let pinch = bell((top-0.72)/0.067)
+    let roll = bell((top-0.888)/0.106)
+    let pad = fold*(13.8+29.0*rear+9.7*shoulder)
+    let surplus = -14.2*crimp*rear+6.9*rear*sin(PI*6.0*crease-0.51)
+    let pleat = 2.7*sin(9.0*u+8.0*v-1.44*side)+1.65*sin(20.0*u-6.1*v)
+    let depth = pad+(surplus+pleat)*fold+9.2*roll-3.8*pinch
+    let normal = hood_axis(u,s)
+    p = plus(p,times(normal,depth))
+    p.z += 5.3*fold+rear*fold*(8.0*sin(4.0*PI*crease)+16.0*centre)
+    p.z += 4.1*roll
+    // The sides lie flat on the shoulder. Ease the outer edge over the
+    // collar and tip the opening down a little on the watch side.
+    let tuck = bell((u-0.64)/0.121)*(1.0-smoothstep(v,0.0,0.36))
+    p.x += s*5.7*tuck
+    p.z -= 3.1*tuck+2.74*side*bell((u-0.81)/0.156)
+    p.z += 4.6*bell((u-0.306)/0.128)*(1.0-v)
+    p.y -= 3.9*bell((u-0.746)/0.163)*(1.0-v)
+    let skew = bell((u-1.0)/0.154)
+    p.x += 6.8*skew*(1.0+v*0.53)
+    p.z += 2.6*skew*sin(PI*v)
+    let shade = 0.90+0.125*v+0.1*roll-0.17*pinch+0.013*fold*surplus
+        - 0.34*rear*crimp-0.12*bell(v/0.068)+0.009*pleat*fold
+    knot(p,chest(p,0.0),CHALK,shade,9)
+}
+
+// Round the edge over an eight-millimetre cord, then line the opening.
+// These are real faces, including the underside visible from the doorway.
+priv fn lined(s: f64,u: f64,v: f64) -> Knot {
+    let k = hood(s,u,1.0)
+    let axis = hood_axis(u,s)
+    let n = unit(minus(k.p,hood(s,u,0.94).p))
+    let p = k.p
+    if v<=0.4 {
+        let a = PI*v/0.4
+        p = plus(p,plus(times(axis,7.6*(cos(a)-1.0)),times(n,7.6*sin(a))))
+    } else {
+        let inner = shoulder(HOODIE,s,u>0.5,1.0-2.0*(u-0.5).abs(),1.0)
+        let hi = minus(p,times(axis,15.2))
+        let low = moved(inner,0.0,1.0,-5.0)
+        let t = (v-0.4)/0.6
+        p = mix(hi,low.p,t)
+        p.z -= 7.3*sin(t*PI)
+    }
+    let fade = smoothstep(v,0.06,0.48)
+    let shade = 0.98-0.45*fade-0.25*smoothstep(v,0.57,1.0)
+    knot(p,chest(p,0.0),CHALK,shade,9)
+}
+
+// A single plait with a shaded return. Two nested tubes fight for depth on
+// the outside of the bend when the cord moves away from the chest.
+priv fn plait(mut g: Cut,cord: [Knot]) {
+    let prev = Vec.new<u32>()
+    for i in 0..cord.len() {
+        let row = Vec.new<u32>()
+        let k = cord[i]
+        let from = if i==0 { i } else { i-1 }
+        let to = if i+1<cord.len() { i+1 } else { i }
+        let normal = unit(minus(cord[to].p,cord[from].p))
+        let right = unit(cross(normal,point(0.0,1.0,0.0)))
+        let front = cross(normal,right)
+        let tip = i>=cord.len()-4
+        let radius: f64 = if tip { 4.24 } else { 4.38 }
+        for j in 0..12 {
+            let a = fraction(j,6)*PI
+            let p = plus(k.p,times(plus(times(right,cos(a)),times(front,sin(a))),radius))
+            let rgb = if tip { 0xc19864 } else if j==0 || j==6 { 0x654c3d }
+                else if j<6 { CHALK } else { 0xc3aa85 }
+            row.push(vertex_on(mut g,knot(p,k.bind,rgb,0.93+0.11*sin(a),8)))
+        }
+        join_rows(mut g,prev,row,true,false)
+        prev = move row
+    }
+    // Hem the end of the brass ferrule.
+    let centre = vertex_on(mut g,cord[cord.len()-1])
+    for i in 0..12 { triangle(mut g,prev[i],prev[(i+1)%12],centre) }
+}
+
+priv fn drawstrings(mut g: Cut,s: f64) {
+    let eye = hood(s,0.894,0.55)
+    let center = moved(eye,0.0,-2.5,0.0)
+    let rim = Vec.new<Knot>()
+    let cap_ring = Vec.new<Knot>()
+    for j in 0..24 {
+        let a = PI*fraction(j,12)
+        rim.push(moved(center,7.6*cos(a),-1.6+1.1*s*cos(a),7.6*sin(a)))
+        cap_ring.push(moved(center,5.7*cos(a),-3.3+s*cos(a),5.7*sin(a)))
+    }
+    thread(mut g,rim,2.53,0x40332a,true)
+    thread(mut g,cap_ring,1.88,0xe7bf87,true)
+    let cord = Vec.new<Knot>()
+    let tip = Vec.new<Knot>()
+    let length = 149.0+s*10.0
+    for i in 0..=38 {
+        let v = fraction(i,38)
+        let position = plus(center.p,point(s*(0.87+2.93*sin(5.8*v)-2.3*v)-3.7*v*v,
+            -4.0-9.0*sin(v*PI)+21.0*smoothstep(v,0.24,1.0)-6.1*smoothstep(v,0.0,0.13),-v*length))
+        let q = knot(position,chest(position,0.0),CHALK,0.93,8)
+        cord.push(q)
+        if i>=35 { tip.push(q) }
+    }
+    plait(mut g,cord)
+    thread(mut g,[tip[2],tip[3]],4.64,0xc9a476,false)
+    thread(mut g,[tip[0],tip[1]],4.68,0xefc791,false)
+}
+
+priv fn collar(mut g: Cut) {
+    let prev = Vec.new<u32>()
+    let back = Vec.new<Knot>()
+    let n = 56u64
+    for j in 0..=40 {
+        let row = Vec.new<u32>()
+        let trim = Vec.new<Knot>()
+        for i in 0..2*n {
+            let s: f64 = if i>n { -1.0 } else { 1.0 }
+            let u = fraction(if i>n { 2*n-i } else { i },n)
+            let k = if j<=28 { hood(s,u,fraction(j,28)) } else { lined(s,u,fraction(j-28,12)) }
+            row.push(vertex_on(mut g,k))
+            trim.push(k)
+            if i==0 && j<=28 { back.push(moved(k,0.0,0.86,0.0)) }
+        }
+        join_rows(mut g,prev,row,true,true)
+        prev = move row
+        if j==0 { thread(mut g,trim,1.54,INK,true) }
+        if j==22 { thread(mut g,trim,0.72,0xb69c7e,true) }
+        if j==28 { thread(mut g,trim,0.82,0x897668,true) }
+        if j==32 { thread(mut g,trim,1.07,0x907760,true) }
+    }
+    thread(mut g,back,0.91,0x614c40,false)
+    for s in [-1.0f64,1.0] {
+        drawstrings(mut g,s)
+        for j in 0..3 {
+            let seam = Vec.new<Knot>()
+            for i in 0..=21 {
+                let v = fraction(i,21)
+                let u = 0.014+0.021*j.to_f64()+0.26*v
+                let t = 0.75*u*u+0.13*sin(PI*u)+0.024*sin(11.0*u)*s
+                    + (if j==0 { 0.262 } else { 0.54+0.028*(j-1).to_f64() })
+                let k = hood(s,u,t)
+                seam.push(moved(k,s*0.86,1.11,0.0))
+            }
+            thread(mut g,seam,if j==2 { 0.61 } else { 0.94 },0x91806e,false)
+        }
+    }
+    // The T-shirt shows through the open V, with a rolled crew binding.
+    let last = Vec.new<u32>()
+    for i in 0..=6 {
+        let ring = Vec.new<Knot>()
+        let row = Vec.new<u32>()
+        for j in 0..80 {
+            let a = PI*fraction(j,40)
+            let v = fraction(i,6)
+            let c = cos(a)
+            let p = point((97.0-39.0*v)*sin(a),(101.0-40.0*v)*c-16.0,1447.0+24.0*c+35.0*v+3.8*sin(PI*v))
+            let k = knot(p,chest(p,0.0),JERSEY,0.98-0.15*v,TEE)
+            ring.push(k)
+            row.push(vertex_on(mut g,k))
+        }
+        join_rows(mut g,last,row,true,true)
+        last = move row
+        if i==4 { thread(mut g,ring,0.72,0xa7947e,true) }
+        if i==6 { thread(mut g,ring,1.76,0x453b36,true) }
+    }
+}
+priv fn cut_clothes() -> Cut {
+    let g = pattern()
+    for id in [BODY,TEE,HOODIE,JACKET] {
+        let centre = Vec.new<u32>()
+        let n: u64 = match id { BODY=>11, TEE=>15,HOODIE=>20,_=>25 }
+        for s in [-1.0f64,1.0] { sew_panel(mut g,id,s,n,mut centre) }
+    }
+    for s in [-1.0f64,1.0] {
+        legs(mut g,s)
+        trim(mut g,s)
+    }
+    collar(mut g)
+    g
+}
+
+priv fn write_cut() needs { std.sys.Fs,std.sys.Stdio } fails { std.sys.IoError,std.json.Bad,std.Malformed } {
+    let raw = std.sys.Fs.read("../../art/arrival.json")?
+    let g = import_body(raw)?
+    let cut = cut_clothes()
+    let base = g.knots.len().to_u32()
+    for v in cut.knots { g.knots.push(v) }
+    for i in cut.faces { g.faces.push(i+base) }
+    std.sys.Fs.write("target/weave.rg",canvas_tile())?
+    let data = encode_cut(g)
+    std.sys.Fs.write("target/cut.bin",data)?
+    std.sys.write_text("target/bracelet.json",watch_data())?
+    std.sys.Stdio.write_out("rowan pattern: ${cut.knots.len()} points, ${cut.faces.len()/3} triangles\n")?
+}
+
+test "hood, sleeves and outerwear maintain radial ease over the shoulders and belt" {
+    for s in [-1.0f64,1.0] {
+        for front in [false,true] {
+            for h in [888.0f64,911.0,932.0,950.0,1000.0,1110.0,1160.0,1210.0] {
+                for j in 0..=20 {
+                    let v = fraction(j,20)
+                    let jacket = panel(JACKET,s,front,v,h).p
+                    let u = if front { std.f64.atan2(jacket.x.abs(),14.0-jacket.y)*2.0/PI } else { v }
+                    let mid = panel(HOODIE,s,front,u,h).p
+                    let tee = panel(TEE,s,front,u,h).p
+                    let skin = panel(BODY,s,front,u,h).p
+                    let v1 = minus(jacket,mid)
+                    let v2 = minus(mid,tee)
+                    let v3 = minus(tee,skin)
+                    assert dot(v1,v1)>9.0
+                    assert dot(v2,v2)>1.0
+                    assert dot(v3,v3)>2.0
+                }
+            }
+        }
+    }
+}

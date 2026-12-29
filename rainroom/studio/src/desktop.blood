@@ -1,0 +1,47 @@
+namespace studio
+
+/// Unkernel's desktop theme: retain its own WM, tab strip, panels and Dock.
+priv fn desktop_style() -> str {
+    r##"
+:root[data-desktop=unkernel] {
+ --font-sans: -apple-system,BlinkMacSystemFont,Inter,"Geist Variable",sans-serif;
+ --dock-h:86px;--dock-tile:54px;--tb-h:34px;--wm-title:42px;
+ --wm-border-focus:#ffffffa8;--wm-shadow-focus:0 16px 42px #180d3766,0 2px 7px #1a104144;
+}
+:root[data-desktop=unkernel] #desktop{background:none}
+:root[data-desktop=unkernel] #app {
+ background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1120 700'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='0' y2='1'%3E%3Cstop stop-color='%234249c8'/%3E%3Cstop offset='1' stop-color='%23e2a6e5'/%3E%3C/linearGradient%3E%3ClinearGradient id='b' x2='.9' y2='.3'%3E%3Cstop stop-color='%23ff925e'/%3E%3Cstop offset='.5' stop-color='%23ff405c'/%3E%3Cstop offset='1' stop-color='%23b71774'/%3E%3C/linearGradient%3E%3ClinearGradient id='c' x2='.7' y2='.7'%3E%3Cstop stop-color='%2343dfff'/%3E%3Cstop offset='1' stop-color='%231349e4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23a)' d='M0 0H1120V700H0Z'/%3E%3Cpath fill='%23ffb897' d='M0 14C240 380 410 340 730 99Q884 -18 1120 48V700H0Z'/%3E%3Cpath fill='url(%23b)' d='M0 77C340 442 580 136 792 80Q978 28 1120 178V700H0Z'/%3E%3Cpath fill='%237e165f' d='M0 328C481 8 599 692 1120 210V700H0Z'/%3E%3Cpath fill='%232d258d' d='M0 382C444 100 603 699 1120 237V700H0Z'/%3E%3Cpath fill='url(%23c)' d='M0 440C292 134 636 838 1120 349V700H0Z'/%3E%3Cpath fill='%230c259d' d='M0 588C348 266 676 860 1120 462V700H0Z'/%3E%3C/svg%3E") center/cover;
+}
+#app #topbar{background:#12103a48;color:white;box-shadow:inset 0 -1px #ffffff25;font-size:15px;font-weight:500;padding-inline:13px;backdrop-filter:blur(22px)}
+#topbar .tb-right::before{opacity:0}
+#topbar .tb-btn,.desktop-clock{font-size:15px;letter-spacing:-.02em}
+#topbar .tb-left{gap:6px}
+#topbar .tb-detail{display:none}
+.desktop-clock{margin-left:10px;font-variant-numeric:tabular-nums}
+#workspace .wm-win:not([data-max]){border-radius:16px}
+.wm-win:not([data-max]) .wm-body{border-radius:0 0 15px 15px;overflow:hidden}
+#workspace .wm-body[data-app=terminal]{background:#191922;padding:10px 6px 8px 14px}
+#workspace .wm-title{border-radius:15px 15px 0 0}
+#workspace .wm-win[data-max] .wm-title{border-radius:0}
+.wm-title>div:last-child{order:-1;gap:8px;padding-inline:3px 6px}
+.wm-title>.flex.text-faint{display:none}
+.wm-title .wm-btn{height:15px;width:15px;border-radius:50%;color:#240d0d;box-shadow:inset 0 0 0 1px #0002}
+.wm-title .wm-btn svg{opacity:0;width:11px;height:11px}
+.wm-title>div:last-child:hover svg{opacity:.8}
+.wm-title .wm-btn[aria-label="Close"],.wm-title .wm-btn[aria-label="Hide Console"]{order:-1;background:#ff5f57}
+.wm-title .wm-btn[aria-label="Minimize"]{background:#ffbd2e}
+.wm-title .wm-btn:is([aria-label="Maximize"],[aria-label="Restore"]){background:#28c840}
+.wm-title .wm-name{font-size:15px;font-weight:600;text-align:center;padding-right:80px}
+#dock .dock-pill{padding:9px 11px 3px;gap:7px;border-radius:24px}
+#dock .dock-pill::before{background:linear-gradient(#ffffff70,#ffffff45);border:1px solid #ffffffa1;box-shadow:inset 0 1px 2px #fffa,0 5px 18px #08154355}
+#dock .dock-apps{gap:7px}
+#dock .dock-face{border-radius:14px;box-shadow:inset 0 1px 2px #fffa,0 2px 4px #18102a55;color:white;background:linear-gradient(#68e2fd,#0078ff)}
+#dock .dock-face svg{width:65%;height:65%}
+#dock .dock-tile[id*=terminal] .dock-face{background:linear-gradient(#454750,#101115);border:3px solid #e1e3ea}
+#dock .dock-tile[id*=settings] .dock-face{background:linear-gradient(#e3e7eb,#7b808f);color:#323643}
+#dock .dock-tile[id*=system] .dock-face{background:linear-gradient(#253345,#10141b);color:#50ed8e}
+#dock .dock-tile[id*=docs] .dock-face{background:linear-gradient(#ffbf46,#ff6b08)}
+#dock .dock-tile[id*=tools] .dock-face{background:linear-gradient(#cd8aff,#8742d2)}
+#dock .dock-tile[id*=linux] .dock-face{background:linear-gradient(#ff7f93,#e92f54)}
+"##
+}

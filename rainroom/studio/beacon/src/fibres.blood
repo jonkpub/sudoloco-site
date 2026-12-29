@@ -1,0 +1,107 @@
+namespace beacon
+
+// The two sheets meet at their perimeter. UVs are rounded in the same
+// precision as the GPU, including the source of the shared flow weights.
+// Layout: two adjacent xyz attributes, then interleaved flex and curl.
+priv const COLUMNS: u64 = 241
+priv const ROWS: u64 = 65
+priv const LOCKS: u64 = COLUMNS*ROWS
+priv const SHEET: u64 = 6*(COLUMNS-1)*(ROWS-1)
+
+priv fn lock_shape(mut rest: [f32],k: u64,u: f64,t: f64) {
+    let v0 = 1.0-t
+    let a = (u-0.5)*3.12
+    let f = a.abs()
+    let c = cos(a)
+    let lip = std.f64.exp(-square(square(f/0.41)))
+    let top = -0.88-0.43*lip+0.85*square(f/1.55)
+    let bottom = -2.22+1.19*std.f64.pow(1.0-c,1.35)
+    let roll = std.f64.max(0.0,(v0-0.42)/0.58)*PI
+    let phase = 31.0*a+1.12*sin(9.0*v0+4.0*a)+0.6*sin(13.0*a)
+    let flare = sin(v0*PI)
+    let tuft = (0.036*cos(phase)+0.018*sin(2.0*phase+v0*8.0)+0.012*sin(53.0*a))*flare
+    let radius = 1.0+0.045*flare-0.315*(1.0-cos(roll))+tuft
+    let tip = square(flare)*c*std.f64.min(1.0,v0*1.9)
+    let lock = 0.5+0.5*cos(phase)
+    let p = v(sin(a)*1.27*radius*(1.0-0.12*v0),
+        top+(bottom-top)*sin(v0*2.23)-tuft*sin(roll)-0.132*tip*square(lock),
+        c*(1.47*radius+0.12*flare+0.085*(1.0-lip))+0.045*flare)
+    write_v(mut rest,k*3,p)
+    let q = read_v(rest,k*3)
+    let d = std.f64.pow(sin(PI*t),0.55)*std.f64.pow(sin(PI*u),0.45)
+    write_v(mut rest,(LOCKS+k)*3,v(q.x*(1.0-0.17*d),q.y+0.38*d,q.z*(1.0-0.26*d)))
+    rest[6*LOCKS+2*k] = (tip*(0.68+0.32*lock)).to_f32()
+    rest[6*LOCKS+2*k+1] = (tip*sin(a*6.0+4.0*v0)).to_f32()
+}
+
+// Build both windings once. The masks used in the depth pass and the
+// coloured meshes in the main pass reference exactly the same vertices.
+@export("beacon_brush")
+pub fn beacon_brush(mut rest: [f32],mut uv: [f32],mut sides: [u16]) -> bool {
+    if rest.len()!=8*LOCKS || uv.len()!=2*LOCKS || sides.len()!=2*SHEET { return false }
+    let ix: u64 = 0
+    for y in 0..ROWS {
+        for x in 0..COLUMNS {
+            let k = y*COLUMNS+x
+            uv[2*k] = (x.to_f64()/(COLUMNS-1).to_f64()).to_f32()
+            uv[2*k+1] = (1.0-y.to_f64()/(ROWS-1).to_f64()).to_f32()
+            lock_shape(mut rest,k,uv[2*k].to_f64(),uv[2*k+1].to_f64())
+            if x+1==COLUMNS || y+1==ROWS { continue }
+            for pt in [k,k+COLUMNS,k+1,k+COLUMNS,k+COLUMNS+1,k+1] {
+                sides[ix]=pt.to_u16()
+                ix+=1
+            }
+        }
+    }
+    for i in 0..SHEET/3 {
+        let j = 3*i
+        sides[SHEET+j] = sides[j+1]
+        sides[SHEET+j+1] = sides[j]
+        sides[SHEET+j+2] = sides[j+2]
+    }
+    ix==SHEET
+}
+
+@export("beacon_fibres")
+pub fn beacon_fibres(meta: [f64],rest: [f32],mut dst: [f32]) -> bool {
+    if meta.len()!=64 || rest.len()!=8*LOCKS || dst.len()!=6*LOCKS { return false }
+    let wind=meta[20]
+    let ripple=meta[21]
+    let recoil=meta[22]
+    if !(wind.abs()<=0.07 && ripple.abs()<=0.019 && recoil.abs()<=1.001) { return false }
+    for i in 0..LOCKS {
+        let sweep=rest[6*LOCKS+2*i].to_f64()
+        let curl=rest[6*LOCKS+2*i+1].to_f64()
+        let shift=v(sweep*wind+curl*ripple,sweep*recoil*0.078+curl*wind*0.38,sweep*(ripple+0.064*recoil))
+        let j=3*i
+        let b=3*LOCKS+j
+        write_v(mut dst,j,plus(read_v(rest,j),shift))
+        write_v(mut dst,b,plus(read_v(rest,b),shift))
+    }
+    true
+}
+
+test "closed cheeks stay pinned at the rim and share a single displacement" {
+    let rest = Vec.filled<f32>(8*LOCKS,0.0)
+    let uv = Vec.filled<f32>(2*LOCKS,0.0)
+    let ix = Vec.filled<u16>(2*SHEET,0)
+    let dst = Vec.filled<f32>(6*LOCKS,0.0)
+    let meta = [0.0f64;64]
+    assert beacon_brush(mut rest.items.slice_mut(0,8*LOCKS),mut uv.items.slice_mut(0,2*LOCKS),mut ix.items.slice_mut(0,2*SHEET))
+    meta[20]=0.069
+    meta[21]= -0.018
+    meta[22]=1.0
+    assert beacon_fibres(meta,rest,mut dst.items.slice_mut(0,6*LOCKS))
+    let peak = 0.0
+    for k in 0..LOCKS {
+        let delta=minus(read_v(dst,3*k),read_v(rest,3*k))
+        let j=3*(k+LOCKS)
+        assert norm(minus(delta,minus(read_v(dst,j),read_v(rest,j))))<0.000001
+        if k<COLUMNS || k>=LOCKS-COLUMNS { assert norm(delta)<0.000001 }
+        peak=std.f64.max(peak,norm(delta))
+    }
+    assert peak>0.075 && peak<0.17
+    assert ix[0]==ix[SHEET+1] && ix[1]==ix[SHEET]
+    meta[20]=1.0
+    assert !beacon_fibres(meta,rest,mut dst.items.slice_mut(0,6*LOCKS))
+}

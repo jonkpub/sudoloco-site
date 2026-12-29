@@ -1,0 +1,246 @@
+namespace prints
+
+// Plate III — "A Stitch in the Dark"
+// A sleepy sheet ghost sits up late at a tiny vermilion sewing machine,
+// feeding a long strip of night sky through the needle. The strip rises
+// behind the machine like a swallow-tailed ribbon carrying the stars the
+// ghost has already sewn back on; loose constellations wait in the dark.
+// Palette: ink field, cream sheet, sage floor, vermilion machine, yellow and
+// deep-cyan night cloth. Minimal scene, bold negative space.
+
+priv fn stitch_svg() -> str {
+    let defs = ""
+    let b = ""
+    stitch_sky(mut b)
+    stitch_floor(mut b, mut defs)
+    stitch_shadows(mut b)
+    stitch_ghost(mut b, mut defs)
+    stitch_table(mut b)
+    stitch_cloth(mut b)
+    stitch_machine(mut b)
+    stitch_foot(mut b)
+    stitch_thread(mut b)
+    stitch_hands(mut b)
+    stitch_loose(mut b)
+    chop(mut b, 836.0, 1152.0, -5.0)
+    grain_overlay(mut b, 0x5717C401u64)
+    svg_wrap(defs, b)
+}
+
+priv fn stitch_sky(mut b: str) {
+    b.push("<rect width=\"880\" height=\"1200\" fill=\"${INK}\" stroke=\"none\"/>")
+    // a patient constellation waiting its turn, upper left
+    dashes(mut b, 78.0, 256.0, 142.0, 188.0, 6.0, 8.0, 2.4, CREAM, 0.8)
+    dashes(mut b, 142.0, 188.0, 212.0, 222.0, 6.0, 8.0, 2.4, CREAM, 0.8)
+    dashes(mut b, 212.0, 222.0, 240.0, 142.0, 6.0, 8.0, 2.4, CREAM, 0.8)
+    fill_only(mut b, sparkle_d(142.0, 188.0, 15.0, 0.2, 4, 0.0), YELLOW)
+    fill_only(mut b, sparkle_d(240.0, 142.0, 10.0, 0.22, 4, 6.0), YELLOW)
+    dot(mut b, 78.0, 256.0, 5.4, CREAM)
+    dot(mut b, 212.0, 222.0, 6.2, CREAM)
+    dot(mut b, 102.0, 132.0, 2.4, YELLOW)
+    dot(mut b, 186.0, 98.0, 2.0, CREAM)
+    dot(mut b, 64.0, 196.0, 1.8, YELLOW)
+    dot(mut b, 266.0, 92.0, 2.2, YELLOW)
+    // pin-prick stars scattered in the open dark
+    dot(mut b, 64.0, 60.0, 2.6, CREAM)
+    dot(mut b, 116.0, 410.0, 2.2, YELLOW)
+    dot(mut b, 60.0, 560.0, 2.4, CREAM)
+    dot(mut b, 90.0, 706.0, 2.0, YELLOW)
+    dot(mut b, 838.0, 98.0, 2.8, CREAM)
+    dot(mut b, 800.0, 176.0, 2.0, YELLOW)
+    dot(mut b, 852.0, 300.0, 2.4, CREAM)
+    dot(mut b, 822.0, 392.0, 2.0, YELLOW)
+    fill_only(mut b, sparkle_d(836.0, 216.0, 9.0, 0.22, 4, 0.0), CREAM)
+    fill_only(mut b, sparkle_d(560.0, 96.0, 8.0, 0.22, 4, 0.0), YELLOW)
+    fill_only(mut b, sparkle_d(404.0, 168.0, 11.0, 0.2, 4, 0.0), YELLOW)
+    fill_only(mut b, sparkle_d(404.0, 168.0, 4.0, 0.26, 4, 0.0), ORANGE)
+    dot(mut b, 470.0, 118.0, 2.2, CREAM)
+    dot(mut b, 520.0, 218.0, 2.0, YELLOW)
+    dot(mut b, 358.0, 250.0, 2.0, CREAM)
+    // a tiny star half joined to the next stitch
+    dashes(mut b, 318.0, 106.0, 352.0, 70.0, 5.0, 7.0, 2.2, CREAM, 0.65)
+    fill_only(mut b, sparkle_d(318.0, 106.0, 8.0, 0.22, 4, 0.0), CREAM)
+}
+
+priv fn stitch_floor(mut b: str, mut defs: str) {
+    let floor_d = smooth("-8,994 96,990 210,995 330,989 450,994 570,988 690,993 800,987 888,992 892,1212 -8,1212")
+    fill_only(mut b, floor_d, SAGE)
+    clip_add(mut defs, "sFloor", floor_d)
+    halftone(mut b, "sFloor", 0.0, 986.0, 880.0, 1130.0, 10.0, 24.0, 0.0, 990.0, 0.0, 1110.0, 3.0, 0.14, INK, 0.14)
+}
+
+priv fn stitch_shadows(mut b: str) {
+    fill_op(mut b, blob_d(310.0, 1016.0, 250.0, 24.0, 0.03, 18, 0x5A01u64), INK, 0.16)
+    fill_op(mut b, blob_d(672.0, 1058.0, 168.0, 18.0, 0.03, 16, 0x5A02u64), INK, 0.16)
+}
+
+priv fn stitch_ghost(mut b: str, mut defs: str) {
+    let ghost = smooth("296,296 346,302 390,330 418,380 434,440 446,510 462,580 492,636 518,698 534,764 540,846 538,922 522,974 520,1004 492,984 464,1008 434,988 404,1012 372,990 340,1016 308,994 276,1018 244,996 212,1018 180,994 148,1014 120,992 96,1002 84,978 82,922 88,846 100,770 118,700 136,630 150,560 164,490 184,420 214,356 252,310")
+    shape(mut b, ghost, CREAM)
+    // soft deep-sage screen on the drape, lower right
+    clip_add(mut defs, "sGhost", ghost)
+    halftone(mut b, "sGhost", 60.0, 290.0, 560.0, 1024.0, 12.0, 28.0, 330.0, 420.0, 540.0, 1000.0, 0.1, 2.6, SAGE_DEEP, 0.55)
+    // drape folds
+    stroke_cwo(mut b, stream("148,566 166,622 164,692 150,762"), 2.6, INK, 0.9)
+    stroke_cwo(mut b, stream("474,612 496,674 506,752 508,822"), 2.6, INK, 0.9)
+    stroke_cwo(mut b, stream("402,432 414,480 408,524"), 2.4, INK, 0.9)
+    stroke_cwo(mut b, stream("120,808 140,852 136,914"), 2.4, INK, 0.85)
+    stroke_cwo(mut b, stream("448,860 466,902 466,950"), 2.2, INK, 0.8)
+    stroke_cwo(mut b, stream("196,880 212,914 210,952"), 2.2, INK, 0.75)
+    // cowlick curl at the crown
+    stroke_w(mut b, stream("296,300 286,284 298,266 318,272 316,288 304,290"), 3.0)
+
+    // sleepy half-lidded eyes
+    fill_only(mut b, smooth("238,396 252,399 268,399 277,396 272,409 258,414 244,409"), INK)
+    stroke_w(mut b, stream("233,392 256,399 282,391"), 3.6)
+    stroke_w(mut b, stream("238,392 231,386"), 2.2)
+    stroke_w(mut b, stream("240,398 230,398"), 2.2)
+    fill_only(mut b, smooth("323,392 337,396 353,396 363,392 358,405 344,410 330,405"), INK)
+    stroke_w(mut b, stream("319,388 342,396 366,386"), 3.6)
+    stroke_w(mut b, stream("362,391 369,385"), 2.2)
+    stroke_w(mut b, stream("360,397 370,397"), 2.2)
+    // brows
+    stroke_w(mut b, stream("230,366 254,355 278,361"), 2.8)
+    stroke_w(mut b, stream("318,359 340,352 364,362"), 2.8)
+    // blush
+    fill_op(mut b, blob_d(212.0, 444.0, 19.0, 11.0, 0.05, 12, 0xB1u64), ORANGE, 0.6)
+    fill_op(mut b, blob_d(392.0, 436.0, 18.0, 10.0, 0.05, 12, 0xB2u64), ORANGE, 0.6)
+    // a small sleepy yawn
+    let mouth = blob_d(302.0, 458.0, 10.0, 12.0, 0.04, 12, 0xA1u64)
+    fill_only(mut b, mouth, INK)
+    stroke_w(mut b, mouth, 2.2)
+    fill_only(mut b, ellipse_d(302.0, 463.0, 5.6, 4.0), ORANGE)
+}
+
+priv fn stitch_table(mut b: str) {
+    // legs with little rounded feet
+    shape(mut b, smooth("536,774 558,774 550,1052 526,1052"), CREAM)
+    shape(mut b, smooth("778,774 800,774 814,1052 790,1052"), CREAM)
+    shape(mut b, smooth("510,1048 560,1046 566,1056 556,1063 520,1063 508,1057"), CREAM)
+    shape(mut b, smooth("780,1046 830,1048 832,1057 820,1063 782,1063 774,1056"), CREAM)
+    stroke_cwo(mut b, stream("548,792 542,940 536,1036"), 2.0, SAGE_DEEP, 0.65)
+    stroke_cwo(mut b, stream("790,792 798,940 802,1036"), 2.0, SAGE_DEEP, 0.65)
+    // inset apron drawer with a knob
+    shape(mut b, smooth("584,776 760,776 756,800 738,806 606,806 588,800"), ORANGE)
+    fill_only(mut b, ellipse_d(672.0, 792.0, 6.0, 6.0), YELLOW)
+    stroke_w(mut b, ellipse_d(672.0, 792.0, 6.0, 6.0), 2.0)
+    // yellow slab top
+    let slab = smooth("506,742 518,735 606,732 728,733 816,734 828,741 828,763 818,770 728,773 600,772 518,770 506,764")
+    shape(mut b, slab, YELLOW)
+    stroke_cw(mut b, stream("512,766 610,770 728,771 822,766"), 5.0, YELLOW_DEEP)
+    stroke_cwo(mut b, stream("524,742 602,739 728,739 812,742"), 2.4, CREAM, 0.9)
+}
+
+priv fn stitch_cloth(mut b: str) {
+    // long ribbon of night sky: from the ghost's hands, under the needle in
+    // the throat of the machine, up behind the arch and out into the dark as
+    // an ink-cased, cyan-cored brush ribbon with a swallow-tailed cut end.
+    let flow = stream("470,686 528,698 584,704 640,706 666,690 684,636 692,560 698,472 694,388 680,306 664,228 656,156 660,100")
+    stroke_cw(mut b, flow, 60.0, INK)
+    stroke_cw(mut b, flow, 52.0, CYAN_DEEP)
+    // swallow-tailed cut end
+    shape(mut b, smooth("633,98 636,62 661,88 689,66 687,102"), CYAN_DEEP)
+    // lighter fold along the leading edge of the ribbon
+    stroke_cwo(mut b, stream("482,674 530,686 584,692 640,694 658,680"), 2.4, CYAN, 0.75)
+    stroke_cwo(mut b, stream("674,640 680,606 686,560 692,472 688,390 674,310 660,232 652,160"), 2.4, CYAN, 0.75)
+    // stars already sewn in
+    let stars = "494,684,7.5 524,698,4.5 552,700,6 592,704,7 672,656,6.5 694,492,8.5 696,430,5.5 686,350,9.5 672,276,6 660,204,8.5 656,146,6 660,104,5.5"
+    for tok in stars.split(" ") {
+        let c = tok.split(",")
+        fill_only(mut b, sparkle_d(fnum(c[0]), fnum(c[1]), fnum(c[2]), 0.2, 4, 0.0), YELLOW)
+    }
+    dot(mut b, 512.0, 690.0, 2.4, CREAM)
+    dot(mut b, 568.0, 698.0, 2.2, CREAM)
+    dot(mut b, 618.0, 700.0, 2.4, CREAM)
+    dot(mut b, 670.0, 636.0, 2.2, CREAM)
+    dot(mut b, 684.0, 572.0, 2.2, CREAM)
+    dot(mut b, 696.0, 520.0, 2.2, CREAM)
+    dot(mut b, 700.0, 466.0, 2.4, CREAM)
+    dot(mut b, 690.0, 410.0, 2.2, CREAM)
+    dot(mut b, 682.0, 330.0, 2.2, CREAM)
+    dot(mut b, 666.0, 252.0, 2.2, CREAM)
+    dot(mut b, 654.0, 180.0, 2.2, CREAM)
+    dot(mut b, 656.0, 124.0, 2.2, CREAM)
+    // a little tear already mended with cream cross-stitches
+    stroke_cw(mut b, stream("622,692 636,706"), 2.8, CREAM)
+    stroke_cw(mut b, stream("636,692 622,706"), 2.8, CREAM)
+    stroke_cw(mut b, stream("642,694 654,706"), 2.8, CREAM)
+    stroke_cw(mut b, stream("654,694 642,706"), 2.8, CREAM)
+}
+
+priv fn stitch_machine(mut b: str) {
+    // machine bed
+    shape(mut b, smooth("552,737 556,724 570,718 782,718 796,723 800,737"), INK)
+    stroke_cwo(mut b, stream("590,728 680,724 790,726"), 2.0, CYAN_DEEP, 0.6)
+    // body: head at left, arch arm, column at right in one vermilion silhouette
+    let body = smooth("574,640 560,620 562,590 582,568 700,560 752,564 776,586 784,622 786,692 786,736 742,736 740,668 730,626 652,620 642,630 632,640")
+    shape(mut b, body, VERM)
+    // deep-vermilion shade down the column foot and under the arm
+    fill_only(mut b, smooth("744,734 742,690 748,664 766,654 784,664 786,734"), VERM_DEEP)
+    stroke_cw(mut b, stream("654,619 690,615 728,621"), 5.0, VERM_DEEP)
+    // gloss strokes
+    stroke_cwo(mut b, stream("582,582 640,572 720,572 764,586"), 3.0, CREAM, 0.85)
+    stroke_cwo(mut b, stream("760,612 758,660 760,720"), 2.4, CREAM, 0.6)
+    // crescent decal on the arm
+    fill_only(mut b, crescent_at(690.0, 590.0, 11.0, 0.46, 24.0, 12), YELLOW)
+    dot(mut b, 704.0, 584.0, 1.8, YELLOW)
+    // handwheel
+    shape(mut b, ellipse_d(800.0, 636.0, 20.0, 22.0), ORANGE)
+    fill_only(mut b, ellipse_d(800.0, 636.0, 10.0, 11.0), YELLOW)
+    stroke_w(mut b, stream("800,625 800,647"), 2.2)
+    stroke_w(mut b, stream("790,636 810,636"), 2.2)
+    fill_only(mut b, ellipse_d(800.0, 636.0, 3.8, 4.2), INK)
+    shape(mut b, ellipse_d(814.0, 618.0, 4.8, 4.8), INK)
+    // spool pin and spool of yellow thread
+    stroke_cw(mut b, "M 690 562 V 518", 3.0, CREAM)
+    shape(mut b, smooth("670,518 678,514 702,514 710,518 710,546 702,550 678,550 670,546"), ORANGE)
+    fill_only(mut b, smooth("674,526 690,524 706,526 706,538 690,540 674,538"), YELLOW)
+    stroke_w(mut b, stream("676,530 690,529 704,531"), 1.8)
+    stroke_w(mut b, stream("676,535 690,534 704,536"), 1.8)
+}
+
+priv fn stitch_foot(mut b: str) {
+    // presser foot and needle resting on the night cloth
+    stroke_w(mut b, "M 600 640 V 690", 3.4)
+    shape(mut b, smooth("580,698 584,688 608,686 618,694 616,704 592,706"), INK)
+    stroke_cwo(mut b, stream("588,692 600,690 612,692"), 2.0, CREAM, 0.7)
+    stroke_cw(mut b, "M 600 704 V 722", 2.2, CREAM)
+}
+
+priv fn stitch_thread(mut b: str) {
+    // thread from the spool, over the arm and down the head to the needle
+    let t = stream("672,546 650,566 628,590 612,618 604,650 600,684")
+    stroke_cw(mut b, t, 2.6, INK)
+    stroke_cw(mut b, t, 1.4, YELLOW)
+}
+
+priv fn stitch_hands(mut b: str) {
+    // two sheet-mitt hands feeding the cloth
+    shape(mut b, blob_d(470.0, 664.0, 25.0, 22.0, 0.05, 10, 0xAA01u64), CREAM)
+    stroke_w(mut b, stream("478,648 474,660 476,676"), 2.4)
+    stroke_w(mut b, stream("492,652 488,664 490,678"), 2.4)
+    shape(mut b, blob_d(478.0, 688.0, 10.0, 8.0, 0.05, 10, 0xAA03u64), CREAM)
+    shape(mut b, blob_d(496.0, 704.0, 26.0, 22.0, 0.05, 10, 0xAA02u64), CREAM)
+    stroke_w(mut b, stream("476,694 490,690 506,692"), 2.4)
+    stroke_w(mut b, stream("478,706 492,702 508,704"), 2.4)
+    shape(mut b, blob_d(514.0, 686.0, 10.0, 8.0, 0.05, 10, 0xAA04u64), CREAM)
+}
+
+priv fn stitch_loose(mut b: str) {
+    // a dropped spool and a stray star on the floor
+    fill_op(mut b, blob_d(612.0, 1040.0, 44.0, 8.0, 0.04, 12, 0x5A03u64), INK, 0.2)
+    shape(mut b, smooth("594,1008 604,1002 636,1002 646,1008 646,1032 636,1038 604,1038 594,1032"), YELLOW)
+    shape(mut b, smooth("584,1004 594,998 598,1006 598,1034 594,1042 584,1036"), ORANGE)
+    shape(mut b, smooth("646,1004 654,1010 654,1032 646,1038 642,1034 642,1006"), ORANGE)
+    stroke_w(mut b, stream("604,1012 620,1010 636,1012"), 2.0)
+    stroke_w(mut b, stream("604,1020 620,1018 636,1020"), 2.0)
+    stroke_w(mut b, stream("604,1028 620,1026 636,1028"), 2.0)
+    // stray star
+    fill_op(mut b, blob_d(722.0, 1038.0, 26.0, 7.0, 0.04, 12, 0x5A04u64), INK, 0.2)
+    let s = sparkle_d(722.0, 1030.0, 17.0, 0.2, 4, 10.0)
+    fill_only(mut b, s, YELLOW)
+    stroke_w(mut b, s, 2.6)
+    fill_only(mut b, sparkle_d(722.0, 1030.0, 6.0, 0.26, 4, 10.0), ORANGE)
+    dot(mut b, 176.0, 1040.0, 2.6, CREAM)
+    dot(mut b, 206.0, 1024.0, 2.0, YELLOW)
+}

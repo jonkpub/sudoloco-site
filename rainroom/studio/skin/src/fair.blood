@@ -1,0 +1,120 @@
+namespace skin
+
+// Accelerated membrane relaxation in the phone frame. The web slides over
+// a rounded obstacle covering the case and side buttons. A Cartesian
+// stencil spreads the tension all the way to the knuckle; averaging angles
+// at the rail folds the dorsal surface together on low, wide reaches.
+// Each bank holds one iterate. No geometry searches or dynamic allocations.
+priv fn shell(p: Pin,w: f64) -> Pin {
+    if p.x<=0.0 { return p }
+    let x = p.x-51.6
+    let h = p.z-13.455
+    let z = h.abs()-7.07
+    let r = std.f64.sqrt((x-z)*(x-z)+12.25)
+    let d = 0.5*(x+z+r-3.5)
+    let weight = 0.5+0.5*(x-z)/r
+    let lift = pad(-d,1.7)*w*ramp(p.x,0.0,34.0)
+    let sign = std.num.clamp(h*0.36,-1.0,1.0)
+    pin(p.x+weight*lift,p.y,p.z+(1.0-weight)*sign*lift)
+}
+
+// The regular patch has six neighbours at most interior vertices. Walking
+// that fan directly lets the compiler retain three scalar accumulators and
+// reuse the bank offset. Irregular boundary valences use the same order.
+priv fn packed(p: Pin) -> XYZ {
+    XYZ { x:p.x.to_f32(),y:p.y.to_f32(),z:p.z.to_f32() }
+}
+priv fn unpacked(p: XYZ) -> Pin {
+    pin(p.x.to_f64(),p.y.to_f64(),p.z.to_f64())
+}
+priv fn fan_value(buf: [XYZ],bank: u64,edge: u32) -> Pin {
+    let v = buf[bank+(edge&65535).to_u64()]
+    let w = (edge>>16).to_f64()
+    pin(v.x.to_f64()*w,v.y.to_f64()*w,v.z.to_f64()*w)
+}
+priv fn mean(buf: [XYZ],grid: [u32],bank: u64,at: u64,n: u64) -> Pin {
+    let sum = fan_value(buf,bank,grid[at])
+    if n==6 {
+        sum = add(sum,fan_value(buf,bank,grid[at+1]))
+        sum = add(sum,fan_value(buf,bank,grid[at+2]))
+        sum = add(sum,fan_value(buf,bank,grid[at+3]))
+        sum = add(sum,fan_value(buf,bank,grid[at+4]))
+        sum = add(sum,fan_value(buf,bank,grid[at+5]))
+    } else {
+        for j in 1..n { sum = add(sum,fan_value(buf,bank,grid[at+j])) }
+    }
+    mul(sum,1.0/65535.0)
+}
+
+@export("grip_fair")
+pub fn grip_fair(s: Skin,phase: f64,mut pos: [f32],grid: [u32],mut buf: [XYZ],matrix: [f64]) -> bool {
+    if matrix.len()<16 || grid.len()==0 || pos.len()%3!=0 || !(phase>=0.0 && phase<=1.0) { return false }
+    let count = grid[0].to_u64()
+    if count==0 || buf.len()!=count*2 || count>pos.len()/3 { return false }
+    let strength = ramp(s.thumb.amount*ramp(phase,0.855,1.0),0.02,0.38)
+    if strength==0.0 { return true }
+    let p = world(matrix[12],matrix[13],matrix[14])
+    let axes = Axes {
+        right:mul(pin(matrix[0],-matrix[2],matrix[1]),1.0/0.365)
+        normal:mul(pin(matrix[4],-matrix[6],matrix[5]),1.0/0.365)
+        top:mul(pin(-matrix[8],matrix[10],-matrix[9]),1.0/0.365)
+    }
+    let at: u64 = 1
+    for i in 0..count {
+        if at>=grid.len() { return false }
+        let row = grid[at]
+        let n = ((row>>16)&255).to_u64()
+        let j = 3*(row&65535).to_u64()
+        if j>=pos.len() || at+n>=grid.len() || n>12 { return false }
+        for k in 0..n {
+            if (grid[at+1+k]&65535).to_u64()>=count { return false }
+        }
+        let v = read_pin(pos,j)
+        let d = sub(pin(-1000.0*v.x,-1000.0*v.y,1000.0*v.z),p)
+        let local = pin(project(d,axes.right),project(d,axes.top),project(d,axes.normal))
+        buf[i] = packed(local)
+        if n==0 { buf[i+count] = packed(local) }
+        at += 1+n
+    }
+    if at!=grid.len() { return false }
+    let lens = ramp(contact(s.thumb,phase).slide,0.0,28.0)
+    let bank: u64 = 0
+    for pass in 0..21 {
+        let next = count-bank
+        at = 1
+        for i in 0..count {
+            let row = grid[at]
+            let n = ((row>>16)&255).to_u64()
+            at += 1
+            if n==0 { continue }
+            let w = (row>>24).to_f64()*(strength/255.0)
+            let v = unpacked(buf[bank+i])
+            let target = mean(buf,grid,bank,at,n)
+            let last = if pass==0 { v } else { unpacked(buf[next+i]) }
+            let step = between(v,target,0.63*w)
+            v = add(step,mul(sub(v,last),0.69))
+            if pass%3==2 {
+                v = shell(v,w)
+                // Do not let relaxation across the back seam pull the
+                // palm through the raised lens when the grip is high.
+                if lens>0.0 && v.y>27.0 && v.x<51.7 && v.z<10.0 {
+                    let edge = ramp(v.y,27.0,43.5)*ramp(v.x,-20.0,-5.7)*ramp(v.x,51.7,43.8)
+                    v.z -= lens*edge*w*ramp(v.z,10.0,6.8)*pad(v.z+0.24,0.58)
+                }
+            }
+
+            buf[next+i] = packed(v)
+            at += n
+        }
+        bank = next
+    }
+    at = 1
+    for i in 0..count {
+        let row = grid[at]
+        at += ((row>>16)&255).to_u64()+1
+        if row>>24==0 { continue }
+        let point = add(p,place(axes,unpacked(buf[bank+i])))
+        write_pin(mut pos,3*(row&65535).to_u64(),pin(-point.x*0.001,-point.y*0.001,point.z*0.001))
+    }
+    true
+}

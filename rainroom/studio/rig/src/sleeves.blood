@@ -1,0 +1,270 @@
+namespace rig
+
+priv fn sleeve_kind(id: u8) -> u8 {
+    if id==BODY || id==TEE { 5 } else if id==HOODIE { 6 } else { 7 }
+}
+
+// The left cuff is pushed back over the watch. Both hems lie in the
+// plane perpendicular to the radius; a horizontal cylinder would strike
+// the dial at the back of the wrist when the hand turns over.
+priv fn wrist_height(id: u8,s: f64) -> f64 {
+    let h = if s>0.0 { 916.0 } else { 862.0 }
+    if id==BODY { 917.0 } else if id==HOODIE { h-9.0 } else { h }
+}
+// Alternate the elbow folds around the tube. The long crease on the front
+// breaks at the seam and continues, more gently, across the outside arm.
+priv fn valley(a: f64,s: f64,j: u64) -> f64 {
+    let roots: [f64;5] = [0.088,0.301,0.494,0.696,0.892]
+    let pitch: [f64;5] = [-14.2,19.0,-17.1,19.7,-23.1]
+    let turn = a+0.31*s+0.07*j.to_f64()
+    let edge = wrist_height(JACKET,s)+46.0
+    let wrap = cos(a)*pitch[j]+8.4*sin(turn+1.18*j.to_f64())
+    let ripple = 4.8*cos(2.0*turn-0.44*j.to_f64())-3.1*s*sin(3.0*turn+j.to_f64())
+    lerp(edge,1197.0,roots[j])+(wrap+ripple)*if j==0 { 0.68 } else { 1.0 }
+}
+priv fn crushed(a: f64,s: f64,h: f64) -> [f64;2] {
+    let shadow = 0.0
+    let relief = 0.0
+    for j in 0..5 {
+        let high: f64 = if j==0 { 0.87 } else { 1.0 }
+        let w = 9.4+2.1*cos(a*2.0+3.0*j.to_f64())
+        let u = (h-valley(a,s,j))/w
+        let push = (0.64-0.24*sin(a)+0.24*cos(a*2.0-j.to_f64()*1.69+s*0.47)+0.14*sin(4.0*a+j.to_f64()))*high
+        let crease = bell(u)
+        let lip = bell((u-1.61)/1.57)
+        let press = bell((u+0.08)/0.73)
+        relief += push*(7.1*lip-6.7*crease-0.7*press)
+        shadow += push*(0.39*crease+0.37*press-0.068*lip)
+    }
+    [relief,shadow]
+}
+priv fn lower_sleeve(id: u8,s: f64,t: f64,h: f64) -> Knot {
+    let cuff = wrist_height(id,s)
+    let v = h-cuff
+    let c = cos(t)
+    let w = sin(t)
+    let jacket = id==JACKET
+    let knit: f64 = if jacket { 37.0 } else { 50.0 }
+    let under: f64 = if jacket { 0.0 } else if id==HOODIE { 10.0 } else if id==TEE { 18.0 } else { 25.0 }
+    let arm = smoothstep(h,993.0,1169.0)
+    let base = 264.0+4.0*arm-14.0*smoothstep(h,1132.0,1193.0)
+    let y: f64 = -62.0+0.275*(h-845.0)-18.5*smoothstep(h,1092.0,1193.0)
+    let gather = smoothstep(v,knit,knit+22.0)
+    let sleeve: f64 = if id==BODY || id==TEE { 1.0 } else { gather }
+    let band: f64 = 1.0-sleeve
+    let flex = bell((h-1126.0)/52.0)
+    let press = bell((v-knit-43.0)/34.0)
+    let tucks = crushed(t,s,h)
+    let strength = if jacket { 1.0 } else if id==HOODIE { 0.36 } else { 0.0 }
+    let transition = smoothstep(v,knit,knit+14.0)
+    let puff = (3.4+1.87*sin(t*4.0+0.036*h))*press
+    let folds = strength*transition*(tucks[0]+puff+1.57*sin(t*5.0+v*0.042))
+    let vol: f64 = if id==BODY { 8.0*(1.0-smoothstep(h,929.0,1075.0)) } else { 0.0 }
+    let r = lerp(44.0,53.0+6.2*arm,sleeve)+folds-under-vol
+    let deep = lerp(7.0,11.5,sleeve)+2.5*arm
+    let slant = 0.268*(1.0-smoothstep(h,1009.0,1143.0))
+    let z = h-w*(r+deep)*slant+strength*transition*(2.2*cos(2.0*t+v*0.018)+3.1*flex*sin(t))
+    let p = point(s*(base-r*c),y+w*(r+deep)*std.f64.sqrt(1.0-slant*slant),z)
+    let ink = if jacket && v<=knit+0.1 { BINDING } else { textile(id) }
+    let shade: f64 = 0.98-0.098*band-0.22*bell((v-knit-3.0)/5.2)
+        - 0.086*flex*bell((w+0.86)/0.48)-strength*transition*tucks[1]
+        + 0.024*cos(7.0*t+0.042*v)-0.064*bell((w-0.48)/0.12)
+    let b = limb(s>0.0,1.0-smoothstep(h,1061.0,1193.0),1.0)
+    knot(p,b,ink,shade,sleeve_kind(id))
+}
+
+priv fn cap(id: u8,s: f64,t: f64,v: f64,start: Knot) -> Knot {
+    let end = lower_sleeve(id,s,t,1193.0)
+    let top = 0.5-0.5*cos(t)
+    let deep = sin(t)
+    let open = smoothstep(top,0.0,0.78)
+    let p = start.p
+    let a = plus(p,point(s*(4.5+65.0*open),deep*5.7,-4.0-21.0*deep*deep))
+    let b = plus(end.p,point(-s*(1.0+13.0*open),4.0*deep-4.0*top,13.0+148.0*top))
+    let q = curve(p,a,b,end.p,v)
+    let fold = sin(v*PI)*bell((v-0.37)/0.32)
+    if id==JACKET {
+        q.x += s*4.1*deep*fold*cos(11.0*v+4.0*t)
+        q.y += 4.7*deep*fold*sin(12.0*v-3.5*t)
+    }
+    let a0 = start.bind.weights[3].to_f64()/255.0
+    let b1 = limb(s>0.0,0.0,lerp(a0,1.0,smoothstep(v,0.0,0.76)))
+    // Match the seam shade at the crown. The underarm remains occluded.
+    let shade = lerp(start.shade,end.shade,v)-0.24*(1.0-open)*sin(PI*v)
+    if id==JACKET {
+        let crease = 11.0*v+3.2*deep+5.1*cos(t)
+        let drag = bell((t-4.42)/0.79)*sin(PI*v)
+        let dart = bell((crease-0.043)/0.69)+bell((crease-5.2)/0.53)
+        q.y += 6.8*drag*dart
+        shade -= 0.22*drag*dart+0.23*bell(v/0.058)
+    }
+    knot(q,b1,textile(id),shade,sleeve_kind(id))
+}
+
+priv fn sew_cuff(mut g: Cut,id: u8,s: f64,edge: [u32]) {
+    let h = wrist_height(id,s)
+    let band: f64 = if id==JACKET { 37.0 } else { 50.0 }
+    let lower = Vec.new<Knot>()
+    let upper = Vec.new<Knot>()
+    let inside = Vec.new<u32>()
+    let return_edge = Vec.new<u32>()
+    for i in 0..edge.len() {
+        let a = 2.0*PI*fraction(i,edge.len())
+        let k = g.knots[edge[i].to_u64()]
+        lower.push(k)
+        upper.push(lower_sleeve(id,s,a,h+band))
+        let turn = moved(k,s*cos(a)*4.6,-4.4*sin(a),1.0+1.2*sin(a))
+        inside.push(vertex_on(mut g,knot(turn.p,k.bind,SEAM,0.72,k.kind)))
+        let lip = moved(turn,0.0,2.7,9.6)
+        return_edge.push(vertex_on(mut g,knot(lip.p,k.bind,SEAM,0.63,k.kind)))
+    }
+    join_rows(mut g,edge,inside,true,s<0.0)
+    join_rows(mut g,inside,return_edge,true,s<0.0)
+    thread(mut g,lower,1.63,INK,true)
+    thread(mut g,upper,1.38,SEAM,true)
+    if id!=JACKET { return }
+    for j in 0..32 {
+        let a = PI*fraction(j,16)
+        let path = Vec.new<Knot>()
+        for dz in [1.0f64,7.0,32.0,36.5] {
+            let k = lower_sleeve(id,s,a,h+dz)
+            path.push(moved(k,-0.61*s*cos(a),0.61*sin(a),0.0))
+        }
+        thread(mut g,path,0.91,0x684733,false)
+    }
+}
+
+priv fn cut_sleeve(mut g: Cut,id: u8,s: f64,seam: [u32]) {
+    let n = seam.len()
+    let prev = Vec.with_capacity<u32>(n)
+    let piping = Vec.new<Knot>()
+    for i in 0..n {
+        prev.push(seam[i])
+        let k = g.knots[seam[i].to_u64()]
+        piping.push(k)
+    }
+    let steps = if id==JACKET { 20u64 } else { 7u64 }
+    for j in 1..=steps {
+        let row = Vec.with_capacity<u32>(n)
+        for i in 0..n {
+            let k = cap(id,s,2.0*PI*fraction(i,n),fraction(j,steps),piping[i])
+            row.push(vertex_on(mut g,k))
+        }
+        join_rows(mut g,prev,row,true,s<0.0)
+        prev = move row
+    }
+    if id==TEE { return }
+    if id==JACKET {
+        thread(mut g,piping,1.51,0x46362e,true)
+        let seam2 = Vec.new<Knot>()
+        for i in 0..n {
+            let k = cap(id,s,2.0*PI*fraction(i,n),0.037,piping[i])
+            seam2.push(k)
+        }
+        thread(mut g,seam2,0.72,0x856648,true)
+    }
+    let wrist = wrist_height(id,s)
+    let band: f64 = if id==JACKET { 37.0 } else { 50.0 }
+    let steps2 = if id==JACKET { 47u64 } else if id==HOODIE { 16u64 } else { 10u64 }
+    for i in 1..=(steps2+3) {
+        let h = if i>steps2 {
+            wrist+(if i==steps2+1 { band } else if i==steps2+2 { 4.0 } else { 0.0 })
+        } else { lerp(1193.0,wrist+band+4.0,fraction(i,steps2)) }
+        let row = Vec.new<u32>()
+        for j in 0..n {
+            let a = 2.0*PI*fraction(j,n)
+            let sample = lower_sleeve(id,s,a,h)
+            row.push(vertex_on(mut g,sample))
+        }
+        join_rows(mut g,prev,row,true,s<0.0)
+        prev = move row
+    }
+    if id!=BODY { sew_cuff(mut g,id,s,prev) }
+    if id!=JACKET { return }
+    // Topstitched two-piece sleeve. Follow the seam from the top of the
+    // arm down to the turnback on the cuff, following the same cut even
+    // when the elbow is bent.
+    for pass in 0..2 {
+        let seam = Vec.new<Knot>()
+        let a = 2.64-0.112*pass.to_f64()
+        let k = if pass==0 { (n*42)/100 } else { (n*40)/100 }
+        for i in 0..=steps {
+            let t = fraction(i,steps)
+            let q = cap(id,s,a,t,piping[k])
+            seam.push(moved(q,s*t,0.57,0.69*(1.0-t)))
+        }
+        for i in 1..=steps2 {
+            let h = lerp(1193.0,wrist+band+3.0,fraction(i,steps2))
+            let q = lower_sleeve(id,s,a,h)
+            seam.push(moved(q,s*1.04,0.5,0.0))
+        }
+        thread(mut g,seam,if pass==0 { 1.04 } else { 0.61 },if pass==0 { 0x563522 } else { 0xc29061 },false)
+    }
+    // Pressure marks gather into angular wedges, darkest on the inside
+    // corner. Draw on both halves of the crushed tube, including the side
+    // seen from behind the shoulder.
+    for j in 0..5 {
+        for pass in 0..2 {
+            let prev = Vec.new<u32>()
+            let path = Vec.new<Knot>()
+            let nose = Vec.new<Knot>()
+            let opposite = Vec.new<Knot>()
+            let direction: f64 = if j%2==0 { -1.0 } else { 1.0 }
+            let reach: f64 = 1.51+0.23*sin(1.59*j.to_f64()+s*0.38)
+            let base: f64 = if pass==1 { 1.69 } else { 4.41 }
+            let q = 0.21*s*cos(4.0*j.to_f64())+0.079*s
+            for i in 0..=22 {
+                let u = fraction(i,22)
+                let a = base+direction*(0.88-reach*u)+q
+                let h = valley(a,s,j)
+                let wide = 17.4*sin(PI*u)*(1.14-u*0.52)+1.42
+                let row = Vec.new<u32>()
+                for k in 0..=3 {
+                    let t = fraction(k,3)
+                    let delta = wide*(t*1.34-0.52)
+                    let r = lower_sleeve(id,s,a,h+delta)
+                    let lift = 1.26+0.57*sin(PI*t)
+                    let p = moved(r,-s*cos(a)*lift,sin(a)*lift,0.0)
+                    let stain = lerp(0.934,0.16,sin(PI*u)*bell((t-0.41)/0.38))
+                    row.push(vertex_on(mut g,knot(p.p,p.bind,TWILL,stain,7)))
+                    if k==1 { path.push(moved(p,-s*cos(a)*0.91,sin(a)*0.91,0.0)) }
+                    if k==0 && i>5 { nose.push(moved(p,0.0,0.0,-1.6)) }
+                }
+                join_rows(mut g,prev,row,false,(s>0.0)==(direction<0.0))
+                prev = move row
+                let other = base-direction*(1.03-0.58*u)
+                let k = lower_sleeve(id,s,other,h-11.0+24.0*u)
+                opposite.push(moved(k,-1.47*s*cos(other),1.47*sin(other),0.0))
+            }
+            pencil(mut g,path,1.21,0x502e20,false)
+            pencil(mut g,nose,0.62,0x73442e,false)
+            if j==1 || j==3 { pencil(mut g,opposite,1.04,0x67402b,false) }
+        }
+    }
+    for j in 0..2 {
+        let path = Vec.new<Knot>()
+        let a = 4.34+0.12*j.to_f64()
+        let i = (a*n.to_f64()/(2.0*PI)).to_u64()
+        for k in 0..=18 {
+            let t = fraction(k,18)
+            let p = cap(JACKET,s,a+0.17*t,0.11+0.46*t,piping[i])
+            path.push(moved(p,s*0.5,-1.61,0.46))
+        }
+        pencil(mut g,path,0.82,0x785033,false)
+    }
+}
+
+test "sleeve heads use the same boundary as the torso" {
+    let g = pattern()
+    let centre = Vec.new<u32>()
+    sew_panel(mut g,JACKET,-1.0,12,mut centre)
+    let vertices = g.knots.len()
+    assert vertices>1800
+    assert g.faces.len()%3==0
+    let arm_indices = 0u64
+    for i in g.faces {
+        assert i.to_u64()<vertices
+        if g.knots[i.to_u64()].kind==7 { arm_indices += 1 }
+    }
+    assert arm_indices>300
+}

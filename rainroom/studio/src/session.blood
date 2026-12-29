@@ -1,0 +1,152 @@
+namespace studio
+
+// The guest, application and bridge have independent startup times. Transitions
+// are pure so a restart can throw away the old state with the whole worker.
+priv const PHONE: u32 = 1
+priv const GUEST: u32 = 2
+priv const REVIEW: u32 = 3
+priv const APPLY: u32 = 4
+priv const ENABLED: u32 = 5
+priv const DISABLED: u32 = 6
+priv const ERROR: u32 = 7
+priv const EXPIRED: u32 = 8
+priv const SETUP: u32 = 9
+priv const LINKED: u32 = 10
+
+@export("session")
+pub fn session(state: u32, event: u32) -> u32 {
+    if event == 0 { return 0 }
+    if event == ERROR { return ERROR }
+    if state < REVIEW && (event == PHONE || event == GUEST) {
+        let devices = state | event
+        return if devices==(PHONE | GUEST) { SETUP } else { devices }
+    }
+    if state == SETUP && event == LINKED { return LINKED }
+    if state == LINKED && event == REVIEW { return REVIEW }
+    if state == REVIEW && (event == APPLY || event == EXPIRED) { return event }
+    if state == EXPIRED && event == REVIEW { return REVIEW }
+    if state == APPLY && (event == ENABLED || event == DISABLED) { return event }
+    state
+}
+
+@export("can_input")
+pub fn can_input(state: u32) -> bool {
+    state >= GUEST && state != ERROR && state <= LINKED
+}
+
+@export("can_shell")
+pub fn can_shell(state: u32, approved: bool) -> bool {
+    state == ENABLED && approved
+}
+
+@export("scale")
+pub fn scale(handset: bool, width: f64, height: f64) -> f64 {
+    if handset { std.num.min(width / 430.0, height / 945.0) }
+    else { std.num.min(width / 1030.0, height / 680.0) }
+}
+
+@derive(std.Json)
+priv struct Boot {
+    setup: str
+    on: str
+    off: str
+    status: str
+    computer: str
+    hints: Vec<str>
+}
+
+priv fn guest() -> Boot {
+    let dir = "/usr/local/bin"
+    let setup = "set -e; sudo mkdir -p $dir; sudo cp /mnt/studio/loco /mnt/studio/host /mnt/studio/site_phone $dir; sudo chmod 755 $dir/loco; sudo chmod 700 $dir/host $dir/site_phone; sudo loco toggle --forward false >/dev/null"
+    Boot {
+        setup: setup
+        computer: "./computer/?desktop=unkernel&cpus=1&mem=384&net=0&data=0&worker=1&askleave=0&display=0&sound=0"
+        on: "sudo loco toggle --forward true >/dev/null && sudo loco status | grep 'forward=true'"
+        off: "sudo loco toggle --forward false >/dev/null && sudo loco status | grep 'forward=false'"
+        status: "sudo loco status | grep forward="
+        hints: [
+            "Booting Linux…", "Booting Linux…", "Starting the phone…",
+            "Approve forwarding in Activity.", "Checking the guest…",
+            "Forwarding enabled.", "Forwarding declined.", "Restart Linux to retry.",
+            "Request expired. Open Activity.", "Set up the phone.", "Paired. Finish setup."
+        ]
+    }
+}
+
+test "both devices and a guest receipt are required for shell access" {
+    for start in [PHONE, GUEST] {
+        let waiting = session(0, start)
+        assert session(waiting, ENABLED) == start
+        let ready = session(waiting, REVIEW - start)
+        assert ready == SETUP
+        assert session(ready, REVIEW) == SETUP
+        assert session(ready, APPLY) == SETUP
+        assert !can_shell(ready, true)
+        let paired = session(ready, LINKED)
+        assert paired==LINKED
+        assert session(paired, ENABLED)==LINKED
+        assert !can_shell(paired,true)
+        let review = session(paired, REVIEW)
+        assert review == REVIEW
+        assert !can_shell(review, true)
+        assert !can_shell(session(review, ENABLED), true)
+        let verifying = session(review, APPLY)
+        assert !can_shell(verifying, true)
+        assert !can_shell(session(verifying, DISABLED), true)
+        let linked = session(verifying, ENABLED)
+        assert can_shell(linked, true)
+        assert !can_shell(linked, false)
+        assert session(linked, 0) == 0
+    }
+}
+
+test "cold start, pairing and forwarding are separate capabilities" {
+    for start in [GUEST,PHONE] {
+        assert session(start,start)==start
+        assert session(start,LINKED)==start
+        assert session(start,REVIEW)==start
+    }
+    for step in [SETUP,LINKED,ERROR,EXPIRED,APPLY,DISABLED] {
+        assert session(step,0)==0
+        assert !can_shell(step,true)
+        assert !accept_decision(step,0.0,0.0)
+        assert session(step,ERROR)==ERROR
+    }
+    assert session(ERROR,LINKED)==ERROR
+    assert session(SETUP,ENABLED)==SETUP
+}
+
+// The website transport delivers actions asynchronously. Bind each result
+// to this request and a completed input on the handset. The Rune UI decides
+// which control was used. A timer, a hover or a stale frame cannot do so.
+priv const REVIEW_MS: f64 = 300000.0
+
+@export("review_due")
+pub fn review_due(state: u32,age_ms: f64) -> bool {
+    state==REVIEW && (!std.f64.is_finite(age_ms) || age_ms<0.0 || age_ms>=REVIEW_MS)
+}
+
+@export("accept_decision")
+pub fn accept_decision(state: u32,age_ms: f64,contact_ms: f64) -> bool {
+    state==REVIEW && !review_due(state,age_ms) && contact_ms>=0.0 &&
+        contact_ms<=age_ms && age_ms-contact_ms<=3500.0
+}
+
+test "only input from the active phone request can authorize the guest" {
+    for state in [0u32,PHONE,GUEST,APPLY,ENABLED,DISABLED,ERROR,EXPIRED] {
+        assert !accept_decision(state,240.0,170.0)
+    }
+    assert !accept_decision(REVIEW,240.0,-1.0)
+    assert !accept_decision(REVIEW,240.0,241.0)
+    assert !accept_decision(REVIEW,4200.0,100.0)
+    assert accept_decision(REVIEW,290.0,112.0)
+    assert !accept_decision(REVIEW,300000.0,299990.0)
+    assert review_due(REVIEW,300001.0)
+    let expired = session(REVIEW,EXPIRED)
+    assert expired==EXPIRED
+    assert !can_shell(expired,true)
+    assert session(expired,APPLY)==EXPIRED
+    assert session(expired,REVIEW)==REVIEW
+    assert session(DISABLED,REVIEW)==DISABLED
+    assert session(ENABLED,EXPIRED)==ENABLED
+}

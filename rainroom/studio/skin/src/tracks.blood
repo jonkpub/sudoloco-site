@@ -1,0 +1,77 @@
+namespace skin
+
+// One channel is a frame-major array of XYZ samples. Consecutive positions
+// on a mesh share most of the motion. Predict each sample from the previous
+// frame and the previous vertex, then split residuals into low and high byte
+// planes per axis. Gzip can encode long runs of near-zero changes together.
+@export("pack_track")
+@overflow(wrap)
+pub fn pack_track(values: [i16],stride: u32,mut bytes: [u8]) -> bool {
+    let step = stride.to_u64()
+    if step==0 || step%3!=0 || values.len()%step!=0 || values.len()*2!=bytes.len() { return false }
+    let count = step/3
+    for frame in 0..values.len()/step {
+        let base = frame*step
+        for axis in 0..3 {
+            let output = 2*base+count*axis
+            let previous: i16 = 0
+            for vertex in 0..count {
+                let i = base+vertex*3+axis
+                let v = if frame==0 { values[i] } else { values[i]-values[i-step] }
+                let d = (v-previous).to_i32()
+                previous = v
+                let z = (if d<0 { -2*d-1 } else { 2*d }).to_u32()
+                bytes[output+vertex] = (z & 255).to_u8()
+                bytes[output+vertex+step] = (z >> 8).to_u8()
+            }
+        }
+    }
+    true
+}
+
+// Reuse one row of scratch for all three channels. The output replaces the
+// received data, with no intermediate copies of the entire motion capture.
+@export("unpack_track")
+@overflow(wrap)
+pub fn unpack_track(mut bytes: [u8],stride: u32,mut scratch: [u8]) -> bool {
+    let step = stride.to_u64()
+    if step==0 || step%3!=0 || bytes.len()%(2*step)!=0 || scratch.len()<2*step { return false }
+    let count = step/3
+    for frame in 0..bytes.len()/(2*step) {
+        let base = frame*step*2
+        for k in 0..step*2 { scratch[k] = bytes[base+k] }
+        for axis in 0..3 {
+            let previous: i32 = 0
+            for vertex in 0..count {
+                let input = axis*count+vertex
+                let z = scratch[input].to_i32()+256*scratch[input+step].to_i32()
+                let d = if (z & 1)!=0 { -(z+1)/2 } else { z/2 }
+                previous = (previous+d) & 65535
+                let i = base+2*(vertex*3+axis)
+                let prior = if frame==0 { 0 } else {
+                    let j = i-2*step
+                    bytes[j].to_i32()+256*bytes[j+1].to_i32()
+                }
+                let value = (previous+prior) & 65535
+                bytes[i] = (value & 255).to_u8()
+                bytes[i+1] = (value >> 8).to_u8()
+            }
+        }
+    }
+    true
+}
+
+test "spatial and temporal residuals preserve vertices crossing the signed bounds" {
+    let values: [i16; 12] = [1,-2,3,32767,-32768,9, -32768,32767,0,1,-2,0]
+    let bytes = [0u8; 24]
+    let scratch = [0u8; 12]
+    assert pack_track(values,6,mut bytes)
+    assert bytes[0]==2 && bytes[2]==3 && bytes[4]==6
+    assert unpack_track(mut bytes,6,mut scratch)
+    for i in 0..values.len() {
+        assert bytes[i*2].to_i32()+256*bytes[i*2+1].to_i32()==(values[i].to_i32() & 65535)
+    }
+    assert !pack_track(values,5,mut bytes)
+    assert !unpack_track(mut bytes,12,mut scratch)
+    assert !unpack_track(mut bytes,0,mut scratch)
+}

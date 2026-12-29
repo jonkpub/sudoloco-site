@@ -1,0 +1,50 @@
+namespace policy
+
+priv fn expected_next(current: u32, action: u32) -> u32 {
+    if action == ACTION_RESET {
+        PHASE_IDLE
+    } else if action == ACTION_REQUEST {
+        PHASE_PENDING
+    } else if action == ACTION_ALLOW && current == PHASE_PENDING {
+        PHASE_APPROVED
+    } else if action == ACTION_DENY && current == PHASE_PENDING {
+        PHASE_DENIED
+    } else if action == ACTION_EXPIRE && current == PHASE_PENDING {
+        PHASE_EXPIRED
+    } else {
+        current
+    }
+}
+
+test "fixed guest command is exact and has no guest command parameter" {
+    assert FIXED_COMMAND == "sudo loco toggle --forward true"
+    assert FIXED_COMMAND.starts_with("sudo loco toggle --forward ")
+    assert !FIXED_COMMAND.contains("systemctl")
+    assert PSYCHOSCRIPT_SOURCE_SHA256.len() == 64
+    assert PHASE_COUNT == 5
+    assert ACTION_COUNT == 5
+    assert TRANSITIONS.len() == 25
+    assert CAN_SHELL.len() == 5
+}
+
+test "numeric phase and action ABI is stable" {
+    assert PHASE_IDLE == 0 && PHASE_PENDING == 1 && PHASE_APPROVED == 2
+    assert PHASE_DENIED == 3 && PHASE_EXPIRED == 4
+    assert ACTION_RESET == 0 && ACTION_REQUEST == 1 && ACTION_ALLOW == 2
+    assert ACTION_DENY == 3 && ACTION_EXPIRE == 4
+}
+
+test "generated table covers all 25 phase and action pairs" {
+    for current_raw in 0..5 {
+        let current = current_raw.to_u32()
+        for action_raw in 0..5 {
+            let action = action_raw.to_u32()
+            assert next_phase(current, action) == expected_next(current, action)
+        }
+        assert shell_allowed(current) == (if current == PHASE_APPROVED { 1 } else { 0 })
+    }
+    // Out-of-range inputs fail closed and never unlock a shell.
+    assert next_phase(99, ACTION_ALLOW) == 99
+    assert next_phase(PHASE_PENDING, 5) == PHASE_PENDING
+    assert shell_allowed(99) == 0
+}

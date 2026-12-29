@@ -1,0 +1,75 @@
+namespace skin
+
+// Interleaved XYZ vertices and indexed faces share their native representation
+// with the renderer. Check one vertex index for the whole vector and retain
+// per-face f32 rounding in the exact order of the source triangle list.
+@repr(C) @derive(Copy)
+pub struct XYZ {
+    x: f32
+    y: f32
+    z: f32
+}
+@repr(C) @derive(Copy)
+pub struct Triangle {
+    a: u32
+    b: u32
+    c: u32
+}
+priv fn add_face(mut n: XYZ,x: f64,y: f64,z: f64) {
+    n.x = (n.x.to_f64()+x).to_f32()
+    n.y = (n.y.to_f64()+y).to_f32()
+    n.z = (n.z.to_f64()+z).to_f32()
+}
+
+@export("surface_vectors")
+pub fn surface_vectors(pos: [XYZ],index: [Triangle],mut normal: [XYZ]) -> bool {
+    if pos.len()!=normal.len() { return false }
+    for n in mut normal { n = XYZ { x:0.0,y:0.0,z:0.0 } }
+    for face in index {
+        let a = face.a.to_u64()
+        let b = face.b.to_u64()
+        let c = face.c.to_u64()
+        if a>=pos.len() || b>=pos.len() || c>=pos.len() { return false }
+        let bx = pos[b].x.to_f64()
+        let by = pos[b].y.to_f64()
+        let bz = pos[b].z.to_f64()
+        let u = pos[c].x.to_f64()-bx
+        let v = pos[c].y.to_f64()-by
+        let w = pos[c].z.to_f64()-bz
+        let p = pos[a].x.to_f64()-bx
+        let q = pos[a].y.to_f64()-by
+        let r = pos[a].z.to_f64()-bz
+        let x = v*r-w*q
+        let y = w*p-u*r
+        let z = u*q-v*p
+        add_face(mut normal[a],x,y,z)
+        add_face(mut normal[b],x,y,z)
+        add_face(mut normal[c],x,y,z)
+    }
+    for n in mut normal {
+        let x = n.x.to_f64()
+        let y = n.y.to_f64()
+        let z = n.z.to_f64()
+        let length = std.f64.sqrt(x*x+y*y+z*z)
+        if length>0.0 {
+            let scale = 1.0/length
+            n.x = (x*scale).to_f32()
+            n.y = (y*scale).to_f32()
+            n.z = (z*scale).to_f32()
+        }
+    }
+    true
+}
+
+test "indexed normals share face areas, retain winding and clear orphaned vertices" {
+    let zero = XYZ { x:0.0,y:0.0,z:0.0 }
+    let pos = [zero,XYZ {x:1.0,y:0.0,z:0.0},XYZ {x:0.0,y:1.0,z:0.0},
+        XYZ {x:0.0,y:0.0,z:2.0},XYZ {x:4.0,y:3.0,z:2.0}]
+    let faces = [Triangle {a:0,b:1,c:2},Triangle {a:0,b:3,c:1},Triangle {a:2,b:2,c:2}]
+    let dst = [XYZ {x:2.0,y:2.0,z:2.0};5]
+    assert surface_vectors(pos,faces,mut dst)
+    assert dst[0].x==0.0 && dst[0].y==2.0*dst[0].z && dst[0].y>0.89
+    assert dst[2].z==1.0 && dst[3].y==1.0 && dst[4].x==0.0
+    assert !surface_vectors(pos,[Triangle {a:0,b:5,c:2}],mut dst)
+    assert !surface_vectors(pos[0..4],faces,mut dst)
+}

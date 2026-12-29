@@ -1,0 +1,16 @@
+/// Rowan seated skin vertex solver, exported as a wasm32 C-ABI library.
+///
+/// The browser host (rowan/live.js) owns one Skin allocation
+/// (skin_state_size() bytes from blood_alloc), registers the persistent
+/// buffers once, then each frame calls skin_step() with the two hand
+/// transforms and the current rig frame. The solver writes every animated
+/// part's position (and, where present, its back-face outline) straight into
+/// the host's blood_alloc'd output buffers, which Three.js renders directly.
+Package {
+    name: "skin"
+    toolchain: "0.0.25"
+    src: "src"
+    entry: "main"
+    caps: []
+    ffi: .Some { value: Ffi { symbols: ["*"] } }
+}

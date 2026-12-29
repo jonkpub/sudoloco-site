@@ -1,0 +1,244 @@
+namespace skin
+
+// A reversible take: unweight the wrist, set the fingertips on the rail,
+// lever up the case, slide the fingers under it, then close the thumb.
+// Everything is sampled from the same director time, including put-down.
+priv struct Axes {
+    right: Pin
+    top: Pin
+    normal: Pin
+}
+priv fn place(a: Axes,p: Pin) -> Pin {
+    add(add(mul(a.right,p.x),mul(a.top,p.y)),mul(a.normal,p.z))
+}
+priv fn cover(a: Axes,t: f64) -> Axes {
+    let c = std.f64.cos(t)
+    let s = std.f64.sin(t)
+    Axes { right:add(mul(a.right,c),mul(a.normal,s)),top:a.top,
+        normal:sub(mul(a.normal,c),mul(a.right,s)) }
+}
+
+priv fn display(pitch: f64,yaw: f64,rock: f64,roll: f64) -> Axes {
+    let u = std.f64.cos(yaw)
+    let v = std.f64.sin(yaw)
+    let c = std.f64.cos(pitch)
+    let s = std.f64.sin(pitch)
+    let a = cover(Axes { right:pin(u,v,0.0),top:pin(-v*c,u*c,s),normal:pin(v*s,-u*s,c) },rock)
+    let cr = std.f64.cos(roll)
+    let sr = std.f64.sin(roll)
+    Axes { right:add(mul(a.right,cr),mul(a.top,sr)),top:sub(mul(a.top,cr),mul(a.right,sr)),normal:a.normal }
+}
+
+// Spherical interpolation between a pronated typing palm and the edge
+// pickup. A matrix blend here would collapse the wrist halfway through.
+priv fn rotate_wrist(q: f64) -> Axes {
+    let a = std.f64.acos(0.8366600265340756*std.f64.sin(0.36))
+    let r = std.f64.sin(a*(1.0-q))/std.f64.sin(a)
+    let h = std.f64.sin(a*q)/std.f64.sin(a)
+    let x = 0.5477225575051661*r
+    let y = -0.8366600265340756*r-std.f64.sin(0.36)*h
+    let w = std.f64.cos(0.36)*h
+    Axes {
+        right:pin(1.0-2.0*y*y,2.0*x*y,-2.0*w*y)
+        top:pin(2.0*x*y,1.0-2.0*x*x,2.0*w*x)
+        normal:pin(2.0*w*y,-2.0*w*x,1.0-2.0*(x*x+y*y))
+    }
+}
+
+priv const SCALE_M: f64 = 0.00157
+priv fn world(x: f64,y: f64,z: f64) -> Pin {
+    pin(x/SCALE_M,(2.51-z)/SCALE_M,(1.18+y)/SCALE_M)
+}
+priv fn transform(mut out: [f64],i: u64,a: Pin) {
+    out[i] = a.x
+    out[i+1] = a.z
+    out[i+2] = -a.y
+    out[i+3] = 0.0
+}
+
+priv struct Lift {
+    pivot: Pin
+    axes: Axes
+    wrap: f64
+    fit: f64
+    cross: Pin
+    factor: f64
+    sleeve: f64
+    forearm: Pin
+    twist: f64
+    elbow: Pin
+    bend: Pin
+}
+priv fn heel() -> Pin { pin(91.0,-83.0,-6.0) }
+
+// Samples of the measured support curve for the open finger pads against
+// the lower right edge. Coordinates are relative to the moving case.
+priv const SCOOP_X: [f64;26] = [98.98,100.97,102.18,102.29,101.74,100.61,
+    98.45,94.90,92.98,89.99,86.20,82.06,77.64,72.94,67.97,62.76,57.33,51.68,
+    45.84,39.81,33.59,27.21,20.65,13.93,7.04,0.0]
+priv const SCOOP_Z: [f64;26] = [49.42,45.11,40.30,35.50,30.55,25.52,21.24,
+    19.00,14.37,11.09,9.14,7.87,6.81,5.85,5.00,4.22,3.53,2.93,0.97,
+    -0.26,-0.34,-0.30,-0.22,-0.15,-0.12,0.0]
+priv fn interval(v: f64,lo: f64,hi: f64) -> f64 {
+    let k = std.num.clamp((v-lo)/(hi-lo),0.0,1.0)
+    (1.0-std.f64.cos(k*std.f64.PI))*0.5
+}
+priv fn lifted(t: f64,shift: f64,mut out: [f64]) -> Lift {
+    let roll = interval(t,0.0,0.40)
+    let advance = interval(t,0.40,0.73)
+    let pick = interval(t,0.52,0.965)
+    let turn = interval(t,0.575,0.985)
+    let rock = 0.43*std.f64.sin(advance*2.86)*(1.0-turn)
+    let follow = interval(t,0.745,0.895)-interval(t,0.895,1.0)
+    let phone = display(1.115*turn+0.025*follow,-0.19*pick,rock,0.018*turn-0.038*follow)
+    let slide = interval(t,0.43,0.71)*(1.0-pick)
+    let raise = interval(t,0.55,0.672)*(1.0-interval(t,0.672,0.78))
+    let floor = std.f64.max(0.0,49.0*std.f64.sin(rock)-6.4*std.f64.cos(rock))
+    let centre = world(0.496-0.253*pick+0.009*slide-0.004*follow,
+        0.001+floor*SCALE_M+0.341*pick+0.006*follow+0.012*raise,1.793+0.123*pick+0.046*slide)
+    // Column-major, right handed. Mesh-local Y points at the reader.
+    transform(mut out,0,mul(phone.right,0.365))
+    transform(mut out,4,mul(phone.normal,0.365))
+    transform(mut out,8,mul(phone.top,-0.365))
+    transform(mut out,12,mul(centre,SCALE_M))
+    out[13] -= 1.18
+    out[14] += 2.51
+    out[15] = 1.0
+    out[16] = 1.0-interval(t,0.395,0.555)
+    let section = advance*25.0
+    let i = std.num.min(24u64,std.f64.floor(section).to_u64())
+    let w = section-i.to_f64()
+    let dx = tween(SCOOP_X[i],SCOOP_X[i+1],w)+0.29*(1.0-interval(advance,0.0,0.08))
+    let seat = interval(section,16.93,17.28)*(1.0-interval(section,17.28,18.05))
+    let dz = tween(SCOOP_Z[i],SCOOP_Z[i+1],w)+0.34*seat
+    let tip = 0.72*std.f64.pow(1.0-advance,2.4)
+    let grasp = cover(phone,tip)
+    let axes = if t<0.40 { rotate_wrist(interval(t,0.038,0.389)) } else { grasp }
+    let b = heel()
+    let neutral = pin(-0.4*(b.x-450.0)-SPLAY*(b.y+124.0),-SPLAY*(b.x-450.0)+0.4*(b.y+124.0),818.0-b.z)
+    let target = add(add(centre,place(phone,pin(dx,-12.0*(1.0-interval(advance,0.73,1.0)),dz))),place(grasp,b))
+    let crest = std.f64.sin(roll*std.f64.PI)
+    let lead = interval(t,0.16,0.293)*(1.0-interval(t,0.293,0.40))
+    let pivot = add(between(neutral,target,roll),pin(17.0*crest+24.0*lead,-24.0*crest,76.0*crest+14.0*lead))
+    // Keep the elbow towards the chair while the palm rotates. Parallel
+    // transport the ribbing with the forearm, bending only at the wrist.
+    let axis = place(axes,unit(pin(0.637,-0.758,0.157)))
+    let aim = unit(between(pin(-0.14,-0.976,-0.16-0.31*crest),pin(0.329,-0.825,-0.467),turn))
+    let cross = ortho(axis,aim)
+    // Transfer the turn through the forearm. The upper arm pivots at the
+    // elbow toward the seated shoulder, independently of the pronation of
+    // the hand. Preserve segment lengths, even when the reach is reversed.
+    let bend = interval(t,0.01,0.215)
+    let shoulder = world(0.282+0.221*roll-0.112*turn,0.492,2.427+0.093*roll+0.049*turn)
+    let l = Lift { pivot:pivot,axes:axes,wrap:interval(t,0.721,0.826),fit:interval(t,0.04,0.377),
+        forearm:aim,twist:3.0*interval(t,0.066,0.344)+0.226*interval(t,0.4,0.68)-0.366*turn,
+        cross:cross,factor:1.0/(1.0+project(axis,aim)),sleeve:interval(t,0.015,0.307),
+        elbow:pin(0.0,0.0,0.0),bend:pin(0.0,0.0,0.0) }
+    if shift!=0.0 { l.pivot = add(l.pivot,mul(l.axes.top,shift)) }
+    let lower = pin(221.0,95.0,775.0)
+    let upper = pin(180.0,76.0,1060.0)
+    let a = flat_hand(lower)
+    let b2 = flat_hand(upper)
+    l.elbow = transport(l,between(a,closed_hand(lower,a),l.fit),1.0,1.0)
+    let high = transport(l,between(b2,closed_hand(upper,b2),l.fit),1.0,1.0)
+    let origin = unit(sub(high,l.elbow))
+    let lead_axis = unit(sub(shoulder,l.elbow))
+    l.bend = mul(ortho(origin,lead_axis),bend/(1.0+project(origin,lead_axis)))
+    l
+}
+
+priv fn transport(l: Lift,p: Pin,weight: f64,turn: f64) -> Pin {
+    let r = place(l.axes,sub(p,heel()))
+    let cuff = weight*l.sleeve
+    if cuff>0.0 {
+        let a = ortho(l.cross,r)
+        let v = add(a,mul(ortho(l.cross,a),l.factor))
+        r = add(r,mul(v,cuff))
+    }
+    // A supinated wrist must not carry the entire upper arm upside down.
+    // Take up the turn through the gathers between the cuff and elbow.
+    let twist = turn*l.twist
+    if twist!=0.0 {
+        let radial = sub(r,mul(l.forearm,project(r,l.forearm)))
+        r = add(r,add(mul(radial,std.f64.cos(twist)-1.0),mul(ortho(l.forearm,radial),std.f64.sin(twist))))
+    }
+    add(l.pivot,r)
+}
+
+priv fn carry(l: Lift,sample: [f32],i: u64,aim: Pad,reading: bool,frames: [f64]) -> Pin {
+    let tag = sample[i+15].to_f64()
+    let a = l.pivot
+    if reading && tag<0.0 {
+        a = add(a,read_pin(sample,i+12))
+    } else {
+        let p = read_pin(sample,i+6)
+        if l.wrap!=1.0 {
+            p = between(read_pin(sample,i),between(read_pin(sample,i+3),p,l.wrap),l.fit)
+        }
+        if aim.flex>0.0 && tag>=0.0 { p = reach(aim,read_pin(sample,i+12),p,tag>0.0,frames) }
+        a = transport(l,p,sample[i+9].to_f64(),sample[i+10].to_f64())
+    }
+    let weight = sample[i+11].to_f64()
+    if weight==0.0 { return a }
+    let q = mul(l.bend,weight)
+    let v = ortho(q,sub(a,l.elbow))
+    add(a,mul(add(v,ortho(q,v)),2.0/(1.0+project(q,q))))
+}
+
+@export("grip_pose")
+pub fn grip_pose(mut s: Skin,sample: [f32],phase: f64,mut out: [f64]) -> bool {
+    if s.pos==0 || out.len()<17 || !(phase>=0.0 && phase<=1.0) || sample.len()!=grip_floats(s).to_u64() { return false }
+    let aim = contact(s.thumb,phase)
+    let l = lifted(phase,aim.slide,mut out)
+    s.holding = phase>0.0
+    if !s.holding {
+        s.thumb = relaxed()
+        s.finger = relaxed()
+        s.bound = false
+        return true
+    }
+    let frames = [0.0f64;4050]
+    if aim.flex>0.0 { thumb_frames(aim,mut frames) }
+    let k: u64 = 0
+    provide { std.Unsafe } {
+        let dst = std.ffi.MutPtr.from_raw<f32>(s.pos)
+        for i in 0..s.count.to_u64() {
+            let part = s.parts[i]
+            if part.side!=SIDE_R { continue }
+            for j in 0..part.n.to_u64() {
+                let p = carry(l,sample,k,aim,phase==1.0,frames)
+                let v = part.k.to_u64()+3*j
+                dst.write_at(v,(-0.001*p.x).to_f32())
+                dst.write_at(v+1,(-0.001*p.y).to_f32())
+                dst.write_at(v+2,(0.001*p.z).to_f32())
+                k += FIT_SIZE
+            }
+        }
+    }
+    true
+}
+
+@export("grip_line")
+pub fn grip_line(verts: [f32],normals: [f32],mut edge: [f32],width: f64) -> bool {
+    if verts.len()!=edge.len() || verts.len()!=normals.len() { return false }
+    for i in 0..verts.len() { edge[i] = (verts[i].to_f64()+width*normals[i].to_f64()).to_f32() }
+    true
+}
+
+test "carrier starts in the typing frame and ends with the display facing the reader" {
+    let out = [0.0f64;17]
+    let l = lifted(0.0,0.0,mut out)
+    let p = pin(79.0,477.0,818.0)
+    let wrist = add(l.pivot,place(l.axes,sub(flat_hand(p),heel())))
+    assert project(sub(wrist,p),sub(wrist,p))<0.00000001
+    assert (out[12]-0.496).abs()<1e-10 && out[16]==1.0
+    let h = lifted(1.0,0.0,mut out)
+    assert (out[14]-1.916).abs()<1e-10 && out[16]==0.0
+    assert h.wrap==1.0 && h.fit==1.0
+    assert out[6]>0.32 && out[5]>0.15
+    for i in 0..181 {
+        let f = lifted(i.to_f64()/180.0,0.0,mut out)
+        assert f.factor<3.0 && f.factor>=0.5
+        assert (project(f.axes.right,f.axes.right)-1.0).abs()<1e-9
+    }
+}

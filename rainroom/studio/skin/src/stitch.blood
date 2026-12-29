@@ -1,0 +1,67 @@
+namespace skin
+
+// A pin is three local vertex indices and three IEEE-754 f32 coefficients.
+// Buffers are persistent Three.js views into this module's memory. The host
+// invokes this only on the channels touched by a given stroke.
+@export("skin_stitch")
+pub fn skin_stitch(src: [f32],pins: [u32],mut dst: [f32],dx: f64,dz: f64) -> bool {
+    if src.len()%3!=0 || pins.len()%6!=0 || dst.len()*2!=pins.len() { return false }
+    for i in 0..pins.len()/6 {
+        let j = i*6
+        let a = pins[j].to_u64()*3
+        let b = pins[j+1].to_u64()*3
+        let c = pins[j+2].to_u64()*3
+        if a>=src.len() || b>=src.len() || c>=src.len() { return false }
+        let x = std.f32.from_bits(pins[j+3]).to_f64()
+        let y = std.f32.from_bits(pins[j+4]).to_f64()
+        let z = std.f32.from_bits(pins[j+5]).to_f64()
+        if !(x>=0.0 && y>=0.0 && z>=0.0 && (x+y+z-1.0).abs()<0.00001) { return false }
+        for k in 0..3 {
+            let offset = if k==0 { dx } else if k==2 { dz } else { 0.0 }
+            let v = x*src[a+k].to_f64()+y*src[b+k].to_f64()+z*src[c+k].to_f64()
+            dst[3*i+k] = (v+offset).to_f32()
+        }
+    }
+    true
+}
+
+test "surface bindings preserve translation and reject a stale index or weight" {
+    let p = [1.0f32,0.0,0.0, 0.0,1.0,0.0, 0.0,0.0,1.0]
+    let pins = [0u32,1,2,std.f32.to_bits(0.25),std.f32.to_bits(0.25),std.f32.to_bits(0.5)]
+    let v = [0.0f32;3]
+    assert skin_stitch(p,pins,mut v,1.0,0.25)
+    assert v[0]==1.25 && v[1]==0.25 && v[2]==0.75
+    pins[1] = 3
+    assert !skin_stitch(p,pins,mut v,0.0,0.0)
+    pins[1] = 1
+    pins[5] = 0
+    assert !skin_stitch(p,pins,mut v,0.0,0.0)
+    assert !skin_stitch(p,pins[0..5],mut v,0.0,0.0)
+}
+
+// A pencil line follows the same three points as the skin below it. Lift
+// along their current normals: the palm turns over during pickup, so a
+// fixed offset would sink the stroke or make it stand off the silhouette.
+@export("skin_etch")
+pub fn skin_etch(src: [f32],normals: [f32],pins: [u32],mut dst: [f32]) -> bool {
+    if normals.len()!=src.len() || !skin_stitch(src,pins,mut dst,0.0,0.0) { return false }
+    for i in 0..pins.len()/6 {
+        let j = 6*i
+        for k in 0..3 {
+            let at = 3*pins[j+k].to_u64()
+            let w = std.f32.from_bits(pins[j+k+3])*0.000165f32
+            for d in 0..3 { dst[3*i+d] += w*normals[at+d] }
+        }
+    }
+    true
+}
+
+test "the pen follows the surface normal when the wrist rolls over" {
+    let p = [0.0f32;9]
+    let n = [0.0f32,1.0,0.0,0.0,1.0,0.0,0.0,1.0,0.0]
+    let pins = [0u32,1,2,std.f32.to_bits(0.25),std.f32.to_bits(0.25),std.f32.to_bits(0.5)]
+    let v = [0.0f32;3]
+    assert skin_etch(p,n,pins,mut v)
+    assert v[0]==0.0 && v[1]==0.000165f32 && v[2]==0.0
+    assert !skin_etch(p,n[0..7],pins,mut v)
+}

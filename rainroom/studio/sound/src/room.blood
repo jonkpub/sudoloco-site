@@ -1,0 +1,183 @@
+namespace sound
+
+// The room is a stereo field of filtered noise. Nothing is sampled, looped,
+// or read from a microphone. Each side has its own rain and window impacts;
+// low street noise and nearby objects have a common position.
+@repr(C)
+@derive(Copy)
+priv struct Air {
+    seed: u32
+    glass: f64
+    street: f64
+    floor: f64
+    drop: f64
+    spatter: f64
+}
+
+priv fn air(seed: u32) -> Air {
+    Air { seed,glass:0.0,street:0.0,floor:0.0,drop:0.0,spatter:0.0 }
+}
+
+priv fn noise(mut seed: u32) -> f64 {
+    seed ^= seed<<13
+    seed ^= seed>>17
+    seed ^= seed<<5
+    seed.to_f64()/2147483648.0-1.0
+}
+
+priv fn low(a: f64,target: f64,k: f64) -> f64 { a+k*(target-a) }
+priv fn smooth(v: f64) -> f64 {
+    let t=std.num.clamp(v,0.0,1.0)
+    t*t*(3.0-2.0*t)
+}
+
+@repr(C)
+priv struct Rates {
+    gain: f64
+    air: f64
+    lane: f64
+    sub: f64
+    glass: f64
+    release: f64
+    wear: f64
+    fade: f64
+    rain: f64
+    tap: f64
+    thud: f64
+    lever: f64
+    flick: f64
+}
+
+priv fn rates(hz: f64) -> Rates {
+    let dt=1.0/hz
+    Rates {
+        // Band-limited noise loses energy at higher sample rates.
+        gain:std.f64.sqrt(hz/48000.0)
+        air:1.0-std.f64.exp(-27000.0*dt)
+        lane:1.0-std.f64.exp(-1570.0*dt)
+        sub:1.0-std.f64.exp(-220.0*dt)
+        glass:1.0-std.f64.exp(-6480.0*dt)
+        release:std.f64.exp(-62.0*dt)
+        wear:std.f64.exp(-10.0*dt)
+        fade:1.0-std.f64.exp(-8.0*dt)
+        rain:1.0-14.0*dt
+        tap:1.0-std.f64.exp(-11700.0*dt)
+        thud:std.f64.exp(-24.0*dt)
+        lever:std.f64.exp(-127.0*dt)
+        flick:std.f64.exp(-357.0*dt)
+    }
+}
+
+// Narrower bandwidth behind the closed apartment door. The hiss opens up
+// near the window, with occasional larger drops on the outside of the pane.
+priv fn outside(mut a: Air,r: Rates,near: f64,weather: f64) -> f64 {
+    let x=noise(mut a.seed)
+    a.glass=low(a.glass,x,r.glass)
+    a.street=low(a.street,x,r.lane)
+    a.floor=low(a.floor,a.street,r.sub)
+    a.spatter=low(a.spatter,x,r.air)
+    a.drop*=r.release
+    if x>r.rain {
+        a.drop=std.f64.max(a.drop,(x-r.rain)/(1.0-r.rain))
+    }
+    let fine=(a.spatter-a.glass)*(0.008+0.014*near+0.11*a.drop)
+    let wet=(a.glass-a.street)*0.056+(a.street-a.floor)*0.093
+    (wet+fine)*weather*r.gain
+}
+
+@repr(C)
+@derive(Copy)
+priv struct Impact {
+    foot: f64
+    paper: f64
+    key: f64
+    edge: f64
+    key_pan: f64
+    step_pan: f64
+    paper_pan: f64
+}
+
+priv fn quiet() -> Impact {
+    Impact { foot:0.0,paper:0.0,key:0.0,edge:0.0,key_pan:0.0,step_pan:0.0,paper_pan:0.0 }
+}
+
+@repr(C)
+@derive(Copy)
+priv struct Mix {
+    pane: f64
+    rain: f64
+    valve: f64
+    pan: f64
+}
+
+priv fn muted() -> Mix { Mix { pane:0.0,rain:0.0,valve:0.0,pan:0.0 } }
+
+priv fn track(mut m: Mix,goal: Mix,k: f64){
+    m.pane=low(m.pane,goal.pane,k)
+    m.rain=low(m.rain,goal.rain,k)
+    m.valve=low(m.valve,goal.valve,k)
+    m.pan=low(m.pan,goal.pan,k)
+}
+
+@repr(C)
+pub struct Room {
+    left: Air
+    right: Air
+    common: Air
+    filter: Rates
+    near: Mix
+    goal: Mix
+    fx: Impact
+    previous: [f64; 16]
+    started: bool
+}
+
+priv fn silent(hz: f64) -> Room {
+    Room { left:air(741587),right:air(9817263),common:air(6981259),filter:rates(hz),
+        near:muted(),goal:muted(),fx:quiet(),previous:[0.0; 16],started:false }
+}
+
+@export("room_size")
+pub fn room_size() -> u32 { std.mem.size_of<Room>().to_u32() }
+
+@export("room_init")
+pub fn room_init(mut r: Room,hz: f64) -> bool {
+    if !std.f64.is_finite(hz) || hz<8000.0 || hz>384000.0 { return false }
+    r=silent(hz)
+    true
+}
+
+// No heap allocation or transcendental functions in the sample loop.
+// The two planar spans match AudioWorklet's output order.
+@export("room_render")
+pub fn room_render(mut r: Room,mut l: [f32],mut h: [f32]) -> bool {
+    if l.len()!=h.len() || l.len()>4096 { return false }
+    let k=r.filter
+    for i in 0..l.len() {
+        track(mut r.near,r.goal,k.fade)
+        let m=r.near
+        let rain_l=outside(mut r.left,k,m.pane,m.rain)
+        let rain_r=outside(mut r.right,k,m.pane,m.rain)
+        let v=noise(mut r.common.seed)
+        r.common.spatter=low(r.common.spatter,v,k.tap)
+        r.common.glass=low(r.common.glass,v,k.glass)
+        r.common.street=low(r.common.street,v,k.lane)
+        r.common.floor=low(r.common.floor,r.common.street,k.sub)
+        let rumble=(r.common.street-r.common.floor)*k.gain
+        let city=rumble*0.068*m.rain
+        let spray=(r.common.spatter-r.common.street)*m.valve*0.119*k.gain
+        let felt=(r.common.glass-r.common.street)*k.gain
+        let wood=(rumble*0.51+felt*0.035)*r.fx.foot
+        let pages=(felt*0.119+(v-r.common.spatter)*0.029)*r.fx.paper
+        let click=(r.common.spatter*0.20*k.gain+rumble*0.16)*r.fx.key+v*0.135*r.fx.edge
+        let mid=city+spray+wood+pages+click
+        let side=spray*m.pan+wood*r.fx.step_pan+pages*r.fx.paper_pan+click*r.fx.key_pan
+        l[i]=std.num.clamp(mid+rain_l-side,-0.82,0.82).to_f32()
+        h[i]=std.num.clamp(mid+rain_r+side,-0.82,0.82).to_f32()
+        r.fx.key*=k.lever
+        r.fx.edge*=k.flick
+        r.fx.foot*=k.thud
+        r.fx.paper*=k.wear
+    }
+    true
+}

@@ -1,0 +1,7 @@
+Package {
+    name: "prints"
+    toolchain: "0.0.25"
+    src: "src"
+    entry: "prints.main"
+    caps: [.Fs, .Stdio]
+}

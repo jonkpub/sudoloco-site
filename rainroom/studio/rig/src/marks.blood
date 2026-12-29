@@ -1,0 +1,53 @@
+namespace rig
+
+// Short broken marks in the troughs of the folds, with the thread direction
+// changing at the yoke and at the pocket facings. Coordinates are fractions
+// across the flat panel and millimetres up from the floor.
+priv fn panel_mark(mut g: Cut,id: u8,s: f64,front: bool,a: f64,b: f64,low: f64,high: f64,bow: f64,thickness: f64) {
+    let shell = id==JACKET
+    let shade = if shell { 0x86502e } else { 0xb6a28a }
+    let light = if shell { 0xcea075 } else { 0xf5e7d2 }
+    let ink = if shell { 0x5b3927 } else { 0x816f59 }
+    let v = Vec.new<Knot>()
+    let t = Vec.new<Knot>()
+    let nose = Vec.new<Knot>()
+    let rise = Vec.new<Knot>()
+    for i in 0..=20 {
+        let u = fraction(i,20)
+        let w = sin(PI*u)
+        let p = lerp(a,b,u)
+        let h = lerp(low,high,u)+bow*w
+        let k = panel(id,s,front,p,h)
+        let r = if shell { 1.38 } else { 1.35+4.2*bell((h-960.0)/62.0) }
+        let q = moved(k,k.p.x*r/180.0,k.p.y*r/150.0,0.0)
+        v.push(q)
+        if i>2 && i<18 { t.push(moved(q,0.24*s,if front { -0.75 } else { 0.75 },-1.3*w)) }
+        if i>4 { nose.push(moved(q,0.2*s,if front { -0.39 } else { 0.39 },-3.7*w-0.4)) }
+        if i<18 { rise.push(moved(q,0.0,0.0,-6.5*w)) }
+    }
+    let steep = (high-low).abs()>(a-b).abs()*280.0
+    pencil(mut g,v,thickness,shade,steep)
+    pencil(mut g,t,0.82,ink,steep)
+    pencil(mut g,nose,0.53,ink,steep)
+    pencil(mut g,rise,1.21,light,steep)
+}
+priv fn tailoring_lines(mut g: Cut,s: f64) {
+    let bias = s*6.1
+    panel_mark(mut g,JACKET,s,true,0.43,0.092,951.0+bias,941.0,3.4,3.06)
+    panel_mark(mut g,JACKET,s,true,0.41,0.26,1031.0,1084.0+bias,-4.1,2.04)
+    panel_mark(mut g,JACKET,s,true,0.72,0.58,1286.0,1184.0+bias,5.6,3.48)
+    panel_mark(mut g,JACKET,s,true,0.27,0.14,1390.0,1314.0+bias,7.1,3.5)
+    panel_mark(mut g,JACKET,s,false,0.45,0.03,993.0+bias,964.0,-4.5,6.5)
+    panel_mark(mut g,JACKET,s,false,0.58,0.39,984.0,941.0+bias,-4.0,3.38)
+    panel_mark(mut g,JACKET,s,false,0.68,0.17,1120.0,1054.0+bias,-6.4,7.9)
+    panel_mark(mut g,JACKET,s,false,0.80,0.73,1308.0,1198.0+bias,3.0,4.0)
+    panel_mark(mut g,HOODIE,s,true,0.198,0.031,928.0+bias,906.0,-2.7,3.4)
+    if s<0.0 {
+        panel_mark(mut g,HOODIE,s,true,0.021,0.22,979.0,944.0,-4.1,2.5)
+        panel_mark(mut g,HOODIE,s,true,0.235,0.10,1298.0,1174.0,-3.7,5.2)
+        panel_mark(mut g,JACKET,s,false,0.066,0.1,1265.0,1144.0,1.0,3.2)
+    } else {
+        panel_mark(mut g,HOODIE,s,true,0.218,0.118,1289.0,1248.0,0.6,2.9)
+        panel_mark(mut g,JACKET,s,true,0.028,0.213,1002.0,966.0,-3.3,4.4)
+    }
+}

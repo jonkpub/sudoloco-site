@@ -1,0 +1,109 @@
+namespace skin
+
+// Each half of the bracelet is a centripetal Catmull-Rom curve. Arc length
+// determines the spacing, so both fits close precisely at the underside and
+// the links stay equally wide as they go around the wrist.
+@repr(C) @derive(Copy)
+pub struct Section { z:f64, y:f64 }
+
+priv fn section_at(points: [Section],i: u64) -> Pin { pin(0.0,points[i].y,points[i].z) }
+priv fn span_length(a: Pin,b: Pin) -> f64 {
+    let d=sub(b,a)
+    std.f64.sqrt(project(d,d))
+}
+priv fn tangent(a: Pin,b: Pin,c: Pin,u: f64,v: f64) -> Pin {
+    add(sub(mul(sub(b,a),1.0/u),mul(sub(c,a),1.0/(u+v))),mul(sub(c,b),1.0/v))
+}
+priv fn section(points: [Section],phase: f64) -> Pin {
+    let n=points.len()
+    let t=(n-1).to_f64()*phase
+    let i=std.num.min(n-2,std.f64.floor(t).to_u64())
+    let u=t-i.to_f64()
+    let b=section_at(points,i)
+    let c=section_at(points,i+1)
+    let a=if i==0 { sub(mul(b,2.0),c) } else { section_at(points,i-1) }
+    let d=if i+2==n { sub(mul(c,2.0),b) } else { section_at(points,i+2) }
+    let l=std.f64.sqrt(span_length(a,b))
+    let m=std.f64.sqrt(span_length(b,c))
+    let r=std.f64.sqrt(span_length(c,d))
+    let v=mul(tangent(a,b,c,l,m),m)
+    let w=mul(tangent(b,c,d,m,r),m)
+    // Cubic Hermite span.
+    add(between(b,c,u*u*(3.0-2.0*u)),mul(sub(mul(v,1.0-u),mul(w,u)),u*(1.0-u)))
+}
+priv fn chain(points: [Section],mut centers: [Pin]) -> bool {
+    if points.len()<3 || points.len()>32 || centers.len()<2 { return false }
+    for i in 0..points.len() {
+        if !(points[i].y.abs()<=64.0 && points[i].z.abs()<=64.0) { return false }
+        if i>0 && span_length(section_at(points,i),section_at(points,i-1))<0.1 { return false }
+    }
+    let arc=[0.0f64;201]
+    let previous=section_at(points,0)
+    for i in 1..=200 {
+        let p=section(points,i.to_f64()/200.0)
+        arc[i]=arc[i-1]+span_length(p,previous)
+        previous=p
+    }
+    let k=1u64
+    let n=centers.len()-1
+    centers[0]=section_at(points,0)
+    centers[n]=section_at(points,points.len()-1)
+    for i in 1..n {
+        let d=arc[200]*i.to_f64()/n.to_f64()
+        while k<200 && arc[k]<d { k+=1 }
+        if arc[k]<=arc[k-1] { return false }
+        let u=(k-1).to_f64()+(d-arc[k-1])/(arc[k]-arc[k-1])
+        centers[i]=section(points,u/200.0)
+    }
+    true
+}
+
+priv fn make_link(mut list: Vec<Solid>,a: Die,i: u64,d: f64) {
+    let w=18.1+8.1*std.f64.pow(std.f64.max(0.0,1.0-i.to_f64()/8.0),1.52)
+    let gleam=[GOLD,0xe9b551,0xf3c567,0xe9b551]
+    slab(mut list,a,0.0,w,2.14,d+0.14,0.36,ONYX)
+    slab(mut list,a,0.0,w+0.11,1.58,d-0.32,0.30,COPPER)
+    slab(mut list,a,-1.0,w-0.64,0.49,d-0.38,0.25,0xc08d40)
+    slab(mut list,a,0.94,w-0.48,0.57,d-0.37,0.25,gleam[i%4])
+    let gleaming=if i%4==2 { FLASH } else { SHINE }
+    slab(mut list,shift(a,0.0,0.0,-d*0.5+0.56),1.231,w-0.86,0.01,0.39,0.10,gleaming)
+    slab(mut list,shift(a,0.0,0.0,d*0.5-0.34),1.231,w-0.88,0.01,0.24,0.08,0xd0973c)
+    slab(mut list,shift(a,0.0,0.0,-d*0.5+0.37),1.24,w-0.9,0.04,0.16,0.065,SHINE)
+    for side in [-1.0f64,1.0] {
+        if i>=5 {
+            slab(mut list,shift(a,side*(w*0.5-3.2),0.0,0.0),1.257,0.29,0.044,d-0.38,0.07,ONYX)
+            slab(mut list,shift(a,side*(w*0.5-2.9),0.0,0.0),1.259,0.25,0.04,d-0.58,0.08,SHINE)
+        }
+        rivet(mut list,a,side*(w*0.5+0.09),0.0,0.0,0.63,0.12,ONYX)
+        rivet(mut list,a,side*(w*0.5+0.17),0.0,0.0,0.39,0.14,SHINE)
+    }
+}
+priv fn half_band(mut list: Vec<Solid>,profile: [Section],count: u64,side: f64) -> bool {
+    let points=[pin(0.0,0.0,0.0);27]
+    if !chain(profile,mut points[0..count+1]) { return false }
+    for i in 0..count {
+        let a=points[i]
+        let b=points[i+1]
+        let d=span_length(a,b)
+        if !(d>=1.4 && d<=9.0) { return false }
+        let c=(b.z-a.z)/d
+        let s=(a.y-b.y)/d
+        let center=between(a,b,0.5)
+        let axes=Die { o:pin(0.0,center.y,side*center.z),x:pin(side,0.0,0.0),
+            y:pin(0.0,c,side*s),z:pin(0.0,-s,side*c) }
+        make_link(mut list,axes,i,d)
+    }
+    rivet(mut list,level(0.0,0.0),0.0,24.0,side*22.7,1.4,27.0,COPPER)
+    true
+}
+
+test "closed band uses even arc length and rejects repeated knots" {
+    let a=Section {z:0.0,y:2.0}
+    let b=Section {z:0.0,y:4.0}
+    let c=Section {z:0.0,y:14.0}
+    let line=[pin(0.0,0.0,0.0);7]
+    assert chain([a,b,c],mut line)
+    assert line[0].y==2.0 && line[6].y==14.0
+    for i in 0..6 { assert (span_length(line[i],line[i+1])-2.0).abs()<0.001 }
+    assert !chain([a,b,b],mut line)
+}

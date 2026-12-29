@@ -1,0 +1,37 @@
+namespace rainroom.city
+
+/// Shared result arena. The host allocates one CityState (city_state_size()
+/// bytes, 8-byte aligned) and reads the three batched arrays as one flat f64
+/// view over the exported memory:
+///
+///   [ fleet: 24x6 | lights: 8 | drops: 42x2 ]  ==  236 f64
+///
+/// fleet[k*6 .. k*6+5] = x, z, yaw, brake, scale, active (1.0 / 0.0)
+/// lights[0..6]        = tokyo flicker(t, i); lights[7] = spill(t)
+/// drops[i*2]          = glass drop y;        drops[i*2+1] = glass drop x
+pub const FLEET_CARS: u64 = 24u64
+pub const FLEET_STRIDE: u64 = 6u64
+pub const LIGHTS_COUNT: u64 = 8u64
+pub const DROPS_COUNT: u64 = 42u64
+
+@repr(C)
+pub struct CityState {
+    fleet: [f64; 144]
+    lights: [f64; 8]
+    drops: [f64; 84]
+}
+
+@export("city_state_size")
+pub fn city_state_size() -> u32 { std.mem.size_of<CityState>().to_u32() }
+
+@export("city_state_len")
+pub fn city_state_len() -> u32 {
+    (FLEET_CARS * FLEET_STRIDE + LIGHTS_COUNT + DROPS_COUNT * 2u64).to_u32()
+}
+
+@export("city_init")
+pub fn city_init(mut s: CityState) {
+    for i in 0..144u64 { s.fleet[i] = 0.0 }
+    for i in 0..8u64 { s.lights[i] = 0.0 }
+    for i in 0..84u64 { s.drops[i] = 0.0 }
+}

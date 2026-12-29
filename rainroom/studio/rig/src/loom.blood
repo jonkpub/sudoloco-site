@@ -1,0 +1,246 @@
+namespace rig
+
+// The pattern and every dart are measured in millimetres in the neutral
+// armature. The only conversion to metres is at the file boundary.
+priv const PI: f64 = std.f64.PI
+priv const INK: u32 = 0x30272a
+priv const TWILL: u32 = 0xdfa06b
+priv const BINDING: u32 = 0x9b6c49
+priv const SEAM: u32 = 0x624c3b
+priv const CHALK: u32 = 0xfff1d6
+priv const JERSEY: u32 = 0xfffcf4
+priv const SKIN: u32 = 0xffefd9
+
+priv fn point(x: f64,y: f64,z: f64) -> Point { Point { x,y,z } }
+priv fn plus(p: Point,q: Point) -> Point { point(p.x+q.x,p.y+q.y,p.z+q.z) }
+priv fn minus(p: Point,q: Point) -> Point { point(p.x-q.x,p.y-q.y,p.z-q.z) }
+priv fn times(p: Point,u: f64) -> Point { point(p.x*u,p.y*u,p.z*u) }
+priv fn dot(p: Point,q: Point) -> f64 { p.x*q.x+p.y*q.y+p.z*q.z }
+priv fn cross(p: Point,q: Point) -> Point { point(p.y*q.z-p.z*q.y,p.z*q.x-p.x*q.z,p.x*q.y-p.y*q.x) }
+priv fn unit(p: Point) -> Point { times(p,1.0/std.f64.sqrt(std.f64.max(0.000000001,dot(p,p)))) }
+priv fn lerp(a: f64,b: f64,t: f64) -> f64 { a+(b-a)*t }
+priv fn mix(p: Point,q: Point,t: f64) -> Point { plus(p,times(minus(q,p),t)) }
+priv fn curve(a: Point,b: Point,c: Point,d: Point,t: f64) -> Point {
+    let ab = mix(a,b,t)
+    let bc = mix(b,c,t)
+    let cd = mix(c,d,t)
+    mix(mix(ab,bc,t),mix(bc,cd,t),t)
+}
+priv fn bell(x: f64) -> f64 { std.f64.exp(-x*x) }
+priv fn fraction(i: u64,n: u64) -> f64 { i.to_f64()/n.to_f64() }
+priv fn sin(x: f64) -> f64 { std.f64.sin(x) }
+priv fn cos(x: f64) -> f64 { std.f64.cos(x) }
+priv fn byte(s: f64) -> u8 { std.f64.round(255.0*std.num.clamp(s,0.0,1.0)).to_u8() }
+
+@derive(Copy)
+priv struct Bind {
+    bones: [u8; 4]
+    weights: [u8; 4]
+}
+
+// Quantise cumulative weights, preserving a sum of 255 even at the
+// three-way blend between spine, shoulder and arm.
+priv fn binding(a: u8,b: u8,c: u8,d: u8,x: f64,y: f64,z: f64) -> Bind {
+    let u = byte(x)
+    let v = byte(x+y)
+    let w = byte(x+y+z)
+    Bind { bones:[a,b,c,d],weights:[u,v-u,w-v,255-w] }
+}
+
+priv fn chest(p: Point,arm: f64) -> Bind {
+    let a = smoothstep(p.z,932.0,1154.0)
+    let b = smoothstep(p.z,1162.0,1328.0)
+    let side: u8 = if p.x>0.0 { 6u8 } else { 25u8 }
+    let k = 1.0-arm
+    binding(0,1,2,side,(1.0-a)*k,(a-b)*k,b*k)
+}
+priv fn limb(left: bool,fore: f64,arm: f64) -> Bind {
+    let n = if left { 6u8 } else { 25u8 }
+    binding(n,n+1,2,0,arm*(1.0-fore),arm*fore,1.0-arm)
+}
+
+@derive(Copy)
+priv struct Knot {
+    p: Point
+    bind: Bind
+    rgb: u32
+    shade: f64
+    kind: u8
+}
+
+priv fn knot(p: Point,b: Bind,rgb: u32,shade: f64,kind: u8) -> Knot {
+    Knot { p,bind:b,rgb,shade,kind }
+}
+priv fn moved(k: Knot,dx: f64,dy: f64,dz: f64) -> Knot {
+    knot(plus(k.p,point(dx,dy,dz)),k.bind,k.rgb,k.shade,k.kind)
+}
+
+priv struct Cut {
+    knots: Vec<Knot>
+    faces: Vec<u32>
+}
+priv fn pattern() -> Cut { Cut { knots:Vec.new<Knot>(),faces:Vec.new<u32>() } }
+priv fn vertex_on(mut g: Cut,v: Knot) -> u32 {
+    let n = g.knots.len().to_u32()
+    g.knots.push(v)
+    n
+}
+priv fn triangle(mut g: Cut,a: u32,b: u32,c: u32) {
+    if a==b || b==c || c==a { return }
+    g.faces.push(a)
+    g.faces.push(b)
+    g.faces.push(c)
+}
+priv fn quad(mut g: Cut,a: u32,b: u32,c: u32,d: u32,flip: bool) {
+    if flip {
+        triangle(mut g,a,d,c)
+        triangle(mut g,a,c,b)
+    } else {
+        triangle(mut g,a,b,c)
+        triangle(mut g,a,c,d)
+    }
+}
+priv fn join_rows(mut g: Cut,a: [u32],b: [u32],looped: bool,flip: bool) {
+    if a.len()==0 || a.len()!=b.len() { return }
+    let start = if looped { 0u64 } else { 1u64 }
+    for i in start..a.len() {
+        let k = (i+a.len()-1)%a.len()
+        quad(mut g,a[k],a[i],b[i],b[k],flip)
+    }
+}
+
+// Transport the section normal along the stitch so the tube has no flips.
+// Take the bindings from the actual seam; the ink, teeth and cloth move as one.
+priv fn thread(mut g: Cut,path: [Knot],radius: f64,color: u32,wrap: bool) {
+    let n = path.len()
+    if n<2 { return }
+    let count = if radius>1.9 { 7u64 } else { 4u64 }
+    let right = point(1.0,0.0,0.0)
+    let start = g.knots.len()
+    for i in 0..n {
+        let a = if i>0 { i-1 } else if wrap { n-1 } else { 0u64 }
+        let b = if i+1<n { i+1 } else if wrap { 0u64 } else { n-1 }
+        let d = unit(minus(path[b].p,path[a].p))
+        let k = path[i]
+        if dot(d,right).abs()>0.95 {
+            right = if d.y.abs()<0.82 { point(0.0,1.0,0.0) } else { point(0.0,0.0,1.0) }
+        }
+        right = unit(minus(right,times(d,dot(right,d))))
+        let up = cross(d,right)
+        let r: f64 = if (i==0 || i+1==n) && !wrap && radius<1.5 { radius*0.28 } else { radius }
+        for j in 0..count {
+            let theta = fraction(j,count)*PI*2.0
+            let v = plus(k.p,plus(times(right,r*cos(theta)),times(up,r*sin(theta))))
+            g.knots.push(knot(v,k.bind,color,1.0,k.kind))
+        }
+        if i>0 || wrap {
+            let l = start+(i+n-1)%n*count
+            let h = start+i*count
+            for j in 0..count {
+                let f = (j+1)%count
+                quad(mut g,(l+j).to_u32(),(l+f).to_u32(),(h+f).to_u32(),(h+j).to_u32(),false)
+            }
+        }
+    }
+}
+
+// Interpolate the dry edge of a pencil stroke against its own fabric colour.
+priv fn wash_ink(a: u32,b: u32,t: f64) -> u32 {
+    let out = 0u32
+    for shift in [0u32,8,16] {
+        let x = ((a>>shift)&255).to_f64()
+        let y = ((b>>shift)&255).to_f64()
+        out = out | (lerp(x,y,t).to_u32()<<shift)
+    }
+    out
+}
+
+// Strokes made with the side of a pencil have a wide belly and fine ends.
+// Share the cloth's joint binding at every station, including the points.
+priv fn pencil(mut g: Cut,path: [Knot],radius: f64,color: u32,vertical: bool) {
+    let n = path.len()
+    if n<2 { return }
+    let prev = Vec.new<u32>()
+    for i in 0..n {
+        let t = fraction(i,n-1)
+        let w = radius*(0.08+1.27*sin(PI*t)*(1.35-t))
+        let k = path[i]
+        let row = Vec.new<u32>()
+        let direction = if vertical { point(0.86,0.42,0.0) } else { point(0.0,0.0,1.0) }
+        // Blend graphite and cloth over the width of a stroke. Keep the
+        // point fine: the darkest material is near one edge of the wedge.
+        for j in 0..=3 {
+            let f = fraction(j,3)
+            let v = plus(k.p,times(direction,(2.0*f-1.0)*w))
+            let cloth = if k.kind==JACKET || k.kind==7 { TWILL } else { CHALK }
+            let tint = wash_ink(cloth,color,if j==1 { 0.82 } else if j==2 { 0.47 } else { 0.22 })
+            row.push(vertex_on(mut g,knot(v,k.bind,tint,0.96,k.kind)))
+        }
+        join_rows(mut g,prev,row,false,false)
+        prev = move row
+    }
+}
+
+priv fn cloth_vectors(k: Knot) -> [u8; 4] {
+    let p = k.p
+    let id = k.kind
+    let side: f64 = if p.x<0.0 { -1.0 } else { 1.0 }
+    let y = p.y
+    let x = p.x
+    let r: f64 = 0.0
+    let lift: f64 = 0.0
+    if id>=2 && id<=4 {
+        let free = 1.0-smoothstep(p.z,990.0,1255.0)
+        let wave = sin(p.z*0.052+p.x*0.013+side*0.9*smoothstep(p.x.abs(),0.0,80.0))
+        let amplitude: f64 = if id==4 { 2.9 } else if id==3 { 1.9 } else { 0.98 }
+        r = amplitude*wave*free
+        lift = free*(1.0-smoothstep(p.y,-93.0,9.0))
+    } else if id==6 || id==7 {
+        x -= side*264.0
+        y += 45.0-0.23*(p.z-930.0)
+        let swing = smoothstep(p.z,935.0,1015.0)*(1.0-smoothstep(p.z,1180.0,1320.0))
+        r = swing*sin(0.087*p.z+0.018*y+side)*if id==7 { 4.4 } else { 2.1 }
+        lift = swing
+    } else if id==8 {
+        lift = smoothstep(1395.0-p.z,0.0,156.0)
+    } else if id==9 {
+        lift = smoothstep(p.y,68.0,178.0)
+    } else if id==10 {
+        x -= side*111.0
+        let amp = smoothstep(p.z,172.0,274.0)*(1.0-smoothstep(p.z,496.0,715.0))
+        r = amp*sin(p.z*0.071-side*p.x*0.027)*3.6
+        lift = amp
+    }
+    let scale = r/std.f64.max(0.1,std.f64.sqrt(x*x+y*y))
+    [id,byte(0.5+scale*x/12.0),byte(0.5+scale*y/12.0),byte(lift)]
+}
+
+// 28 bytes per point: position, sRGB and occlusion, joints, weights,
+// precomputed drape coefficients. Indices remain local to the pattern.
+priv fn encode_cut(g: Cut) -> Vec<u8> {
+    let data = std.bytes.Bytes.with_capacity(8+g.knots.len()*28+g.faces.len()*4)
+    data.push_u32_le(g.knots.len().to_u32())
+    data.push_u32_le(g.faces.len().to_u32())
+    for k in g.knots {
+        for x in [k.p.x,k.p.y,k.p.z] { data.push_u32_le(std.f32.to_bits((x*0.001).to_f32())) }
+        data.push_byte((k.rgb>>16).to_u8())
+        data.push_byte(((k.rgb>>8)&255).to_u8())
+        data.push_byte((k.rgb&255).to_u8())
+        data.push_byte(byte(k.shade))
+        data.push_bytes(k.bind.bones)
+        data.push_bytes(k.bind.weights)
+        data.push_bytes(cloth_vectors(k))
+    }
+    for i in g.faces { data.push_u32_le(i) }
+    std.bytes.Bytes.into_vec(move data)
+}
+
+test "quantisation does not shorten mixed joints" {
+    for i in 0..201 {
+        let x = fraction(i,200)
+        let b = chest(point(146.0,-71.0,843.0+622.0*x),0.35*x)
+        let w = 0u64
+        for t in b.weights { w += t.to_u64() }
+        assert w==255
+    }
+}

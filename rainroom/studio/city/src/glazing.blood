@@ -1,0 +1,72 @@
+namespace rainroom.city
+
+// ImageData stores unassociated alpha in a Uint8ClampedArray. At .5 its
+// assignment rounds to even. Match those conversions between blur passes.
+priv fn pixel(value: f64) -> u8 {
+    if value<=0.0 { return 0 }
+    if value>=255.0 { return 255 }
+    let lower = std.f64.floor(value)
+    let n = lower.to_u32()
+    let t = value-lower
+    if t>0.5 || (t==0.5 && (n & 1)!=0) { (n+1).to_u8() } else { n.to_u8() }
+}
+
+// Defocus the second apartment in the glazing. Each row and column uses a
+// sliding sum with edge replication; the cost per pixel is radius independent.
+@export("glazing")
+pub fn glazing(mut rgba: [u8],mut temp: [f32],width: u32,height: u32,radius: u32) -> bool {
+    let w = width.to_u64()
+    let h = height.to_u64()
+    let r = radius.to_u64()
+    if w==0 || h==0 || w>8192 || h>8192 || r>64 || 4*w*h!=rgba.len() || temp.len()<rgba.len() { return false }
+    if r==0 { return true }
+    let row = 4*w
+    let span = (2*r+1).to_f64()
+    for p in 0..w*h {
+        let a = rgba[4*p+3].to_f64()/255.0
+        for k in 0..3 { rgba[p*4+k] = pixel(rgba[p*4+k].to_f64()*a) }
+    }
+    for _ in 0..3 {
+        for y in 0..h {
+            for k in 0..4 {
+                let base = y*row+k
+                let sum = rgba[base].to_f64()*(r+1).to_f64()
+                for j in 1..=r { sum += rgba[base+4*std.num.min(j,w-1)].to_f64() }
+                for x in 0..w {
+                    temp[base+4*x] = (sum/span).to_f32()
+                    let left = if x>r { x-r } else { 0 }
+                    let right = std.num.min(x+r+1,w-1)
+                    sum += rgba[base+4*right].to_f64()-rgba[base+4*left].to_f64()
+                }
+            }
+        }
+        for x in 0..row {
+            let sum = temp[x].to_f64()*(r+1).to_f64()
+            for j in 1..=r { sum += temp[x+row*std.num.min(j,h-1)].to_f64() }
+            for y in 0..h {
+                rgba[x+row*y] = pixel(sum/span)
+                let first = if y>r { y-r } else { 0 }
+                let last = std.num.min(y+r+1,h-1)
+                sum += temp[x+row*last].to_f64()-temp[x+row*first].to_f64()
+            }
+        }
+    }
+    for p in 0..w*h {
+        let a = rgba[4*p+3]
+        if a==0 { continue }
+        let scale = 255.0/a.to_f64()
+        for k in 0..3 { rgba[4*p+k] = pixel(rgba[4*p+k].to_f64()*scale) }
+    }
+    true
+}
+
+test "reflection blur keeps opaque constants and ignores hidden colour" {
+    let src: [u8; 8] = [255,0,0,255,0,255,0,0]
+    let tmp = [0.0f32; 8]
+    assert glazing(mut src,mut tmp,2,1,1)
+    assert src[0]==255 && src[4]==255 && src[1]==0 && src[5]==0
+    assert src[3]>src[7] && src[3]+src[7]==255
+    assert !glazing(mut src,mut tmp,2,2,1)
+    assert !glazing(mut src,mut tmp,2,1,65)
+    assert pixel(12.5)==12 && pixel(13.5)==14 && pixel(320.0)==255
+}

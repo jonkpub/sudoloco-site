@@ -1,0 +1,127 @@
+namespace handset
+
+priv fn tab_bar(mut p: Panel,site: bool) {
+    let y=762.0
+    glaze(mut p,31.0,y-23.5,47.0,47.0,23.5,"#39393f94")
+    icon(mut p,"back",54.5,y,21.0,INK)
+    tap(mut p,90,if site { "Back to Start Page" } else { "Leave Safari" },25.0,y-29.0,58.0,58.0)
+    box(mut p,86.0,y-23.0,218.0,46.0,23.0,"#050507f5")
+    border(mut p,86.5,y-22.5,217.0,45.0,22.5,"#ffffff18",0.6)
+    if site {
+        icon(mut p,"page",111.0,y,22.0,"#e0e0e4")
+        tap(mut p,12,"Page Menu",86.0,y-28.0,50.0,56.0)
+        mid(mut p,"sudolo.co",195.0,y,15.0,540.0,INK)
+        tap(mut p,10,"Edit address",136.0,y-28.0,118.0,56.0)
+        icon(mut p,"reload",278.0,y,21.0,INK)
+        tap(mut p,52,"Reload page",254.0,y-28.0,50.0,56.0)
+    } else {
+        icon(mut p,"search",116.0,y,18.0,"#b5b5bb")
+        mid(mut p,"Search or enter URL",204.0,y,14.8,480.0,"#b5b5bb")
+        tap(mut p,10,"Search or enter URL",86.0,y-28.0,218.0,56.0)
+    }
+    glaze(mut p,312.0,y-23.5,47.0,47.0,23.5,"#39393f94")
+    icon(mut p,"tab",335.5,y,22.0,INK)
+    tap(mut p,13,"Tabs",307.0,y-29.0,58.0,58.0)
+    home_bar(mut p)
+}
+
+priv fn safari_start() -> Panel {
+    let p=panel(START,"Safari","start","Tap the address bar and enter sudolo.co",10)
+    status(mut p,false)
+    line(mut p,"Favorites",24.0,107.0,24.0,700.0,INK)
+    icon(mut p,"next",147.0,108.0,15.0,"#ffffff99")
+    tap(mut p,33,"Show bookmarks",18.0,85.0,150.0,47.0)
+    tile(mut p,"sudoloco",11,62.0,175.0,true)
+    line(mut p,"Shared with You",24.0,279.0,23.0,700.0,INK)
+    glaze(mut p,23.0,309.0,344.0,129.0,19.0,"#1a1b2d95")
+    sprite(mut p,"icon",39.0,327.0,53.0,53.0,12.5)
+    line(mut p,"SudoLoco",106.0,343.0,17.0,640.0,INK)
+    line(mut p,"sudolo.co",106.0,366.0,14.8,430.0,"#cfcfd8")
+    rule(mut p,39.0,394.0,311.0)
+    icon(mut p,"message",49.0,414.0,18.0,INK)
+    line(mut p,"From Rowan",69.0,414.0,14.3,520.0,"#e6e6ea")
+    tap(mut p,11,"Open Rowan’s link",23.0,309.0,344.0,129.0)
+    line(mut p,"Privacy Report",24.0,490.0,23.0,700.0,INK)
+    glaze(mut p,23.0,519.0,344.0,91.0,19.0,"#1a1b2d95")
+    icon(mut p,"shield",60.0,565.0,27.0,INK)
+    line(mut p,"This Safari session stays in the",91.0,554.0,15.3,470.0,INK)
+    line(mut p,"Rain Room. No external browsing.",91.0,576.0,15.3,470.0,INK)
+    tab_bar(mut p,false)
+    p
+}
+
+priv fn website() -> Panel {
+    let p=panel(SITE,"sudolo.co · Safari","browser","Tap the Page Menu beside sudolo.co",12)
+    status(mut p,false)
+    mask(mut p,11)
+    // The installed window owns Rune after the first launch. Match Safari's
+    // hand-off banner without masking a second live copy of the same app.
+    box(mut p,0.0,54.0,390.0,76.0,0.0,"#27272a")
+    sprite(mut p,"icon",20.0,66.0,52.0,52.0,12.0)
+    line(mut p,"sudoloco",84.0,82.0,16.0,600.0,INK)
+    line(mut p,"Installed on this phone",84.0,103.0,13.0,430.0,SUB)
+    action(mut p,4,"Open",283.0,72.0,87.0,40.0,"#137ef5")
+    mask(mut p,0)
+    tab_bar(mut p,true)
+    p
+}
+
+priv fn menu_row(mut p: Panel,id: u32,symbol: str,title: str,y: f64,next: bool) {
+    icon(mut p,symbol,122.0,y,18.0,if symbol=="light" { BLUE } else { INK })
+    label(mut p,title,145.0,y,16.2,480.0,INK,0.0,if next { 146.0 } else { 168.0 })
+    if next { icon(mut p,"next",304.0,y,13.0,INK) }
+    tap(mut p,id,title,92.0,y-19.0,234.0,38.0)
+}
+
+priv fn page_menu() -> Panel {
+    let p=panel(MENU,"Page Menu","site-dim","Choose Share",15)
+    tap(mut p,90,"Dismiss menu",0.0,0.0,390.0,827.0)
+    shadow(mut p,30.0,5.0,"#0009")
+    box(mut p,85.0,291.0,246.0,500.0,32.0,"#2b2b2c4f")
+    plain(mut p)
+    glaze(mut p,85.0,291.0,246.0,500.0,32.0,"#242429be")
+    tap(mut p,0,"",85.0,291.0,246.0,500.0)
+    box(mut p,323.5,325.0,2.5,148.0,1.2,"#ffffff26")
+    menu_row(mut p,15,"share","Share",321.0,false)
+    mask(mut p,20)
+    menu_row(mut p,30,"bookmark","Add to Bookmarks",360.0,false)
+    mask(mut p,19)
+    menu_row(mut p,33,"tick","Show Bookmarks",360.0,false)
+    mask(mut p,0)
+    menu_row(mut p,30,"book","Add Bookmark to…",399.0,false)
+    rule(mut p,107.0,428.0,201.0)
+    menu_row(mut p,31,"find","Find on Page",457.0,false)
+    menu_row(mut p,69,"scale","Page Zoom",496.0,false)
+    menu_row(mut p,70,"hide","Hide Distractions",535.0,false)
+    rule(mut p,107.0,563.0,201.0)
+    menu_row(mut p,35,"bulb","Installation Help",591.0,false)
+    menu_row(mut p,33,"reading","Reading List",630.0,false)
+    rule(mut p,107.0,658.0,201.0)
+    menu_row(mut p,34,"tab","Tab Actions",685.0,true)
+    menu_row(mut p,71,"shield","Privacy & Security",724.0,true)
+    menu_row(mut p,14,"plus","New Tab",763.0,false)
+    home_bar(mut p)
+    p
+}
+
+priv fn tabs(bookmarks: bool) -> Panel {
+    let p=panel(if bookmarks { LIBRARY } else { TABS },if bookmarks { "Bookmarks" } else { "Tabs" },"dark","Return to sudolo.co",11)
+    status(mut p,false)
+    close_button(mut p,342.0,84.0)
+    line(mut p,if bookmarks { "Bookmarks" } else { "Tabs" },24.0,131.0,31.0,730.0,INK)
+    glaze(mut p,20.0,184.0,350.0,83.0,19.0,"#37373cc7")
+    sprite(mut p,"icon",36.0,200.0,50.0,50.0,13.0)
+    line(mut p,"sudoloco",101.0,213.0,17.2,620.0,INK)
+    line(mut p,"sudolo.co",101.0,237.0,14.3,440.0,SUB)
+    icon(mut p,"next",343.0,225.0,16.0,SUB)
+    tap(mut p,11,"Open sudolo.co",20.0,184.0,350.0,83.0)
+    if !bookmarks {
+        action(mut p,53,"New Tab",90.0,718.0,210.0,50.0,"#333339")
+    } else {
+        mask(mut p,19)
+        line(mut p,"Saved on this phone",29.0,295.0,15.3,460.0,SUB)
+        mask(mut p,0)
+    }
+    home_bar(mut p)
+    p
+}

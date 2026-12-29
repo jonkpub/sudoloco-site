@@ -1,0 +1,270 @@
+namespace rainroom.camera
+
+// pan is the visitor's reference for walking. The lens may track a turn
+// without feeding its own rotation back into a held direction key.
+@repr(C)
+priv struct Follow {
+    swing: f64
+    rate: f64
+    side: f64
+    forward: f64
+    speed: f64
+    run: f64
+    rest: f64
+    grace: f64
+    aspect: f64
+    held: bool
+    keys: bool
+    reduced: bool
+}
+
+priv fn steady(aspect: f64,reduced: bool) -> Follow {
+    Follow { swing:0.0,rate:0.0,side:0.0,forward:0.0,speed:0.0,run:0.0,
+        rest:0.0,grace:0.0,aspect,held:false,keys:false,reduced }
+}
+
+@export("framing")
+pub fn framing(mut j: Journey,aspect: f64,reduced: bool) {
+    j.follow.aspect = limit(aspect,0.35,4.0)
+    if j.follow.reduced != reduced {
+        rebase(mut j)
+        j.follow = steady(j.follow.aspect,reduced)
+    }
+}
+
+// Capture lasts until release, even when a finger stops sending moves.
+// Preserve the exact framing under the pointer, then leave a short pause
+// to compose a second gesture before resuming automatic travel.
+@export("orbit_grab")
+pub fn orbit_grab(mut j: Journey,held: bool) {
+    if j.follow.held == held { return }
+    j.follow.held = held
+    j.follow.rate = 0.0
+    j.follow.grace = 0.62
+}
+
+priv fn directing(j: Journey) -> bool {
+    !j.follow.held && j.follow.grace<=0.0
+}
+
+priv fn rebase(mut j: Journey) {
+    let angle = j.pan+j.follow.swing*walk_mix(j)
+    j.pan = std.f64.atan2(std.f64.sin(angle),std.f64.cos(angle))
+    j.follow.swing = 0.0
+    j.follow.rate = 0.0
+}
+
+priv fn walk_mix(j: Journey) -> f64 {
+    ease((j.time-6.5)/1.74)*(1.0-ease(j.detail))*(1.0-ease(j.couch))
+}
+
+// Turn the end of the boom around the exposed edge of the cupboards.
+// Shifting depth alone can put the lens in front of Rowan at the door.
+priv fn back_wall(x: f64,subject: f64,depth: f64) -> f64 {
+    let flank = 0.55*ease((subject+0.58)/1.75)
+    let door = ease((depth-7.46)/1.02)*ease((subject+2.17)/1.94)
+    let corner = 0.95*door*ease((x-0.46)/3.26)
+    8.62-std.f64.max(flank,1.05*ease((x+0.31)/1.46)+corner)
+}
+
+priv fn back_edge(x: f64,z: f64) -> f64 {
+    // Let lateral velocity fall to zero as the lens clears the corner.
+    let u = limit(x+0.23,0.0,1.48)
+    let end = std.f64.max(0.0,u-0.88)
+    let shift = 0.67*(u-end*end/1.20)
+    x-shift*ease((z-5.32)/2.25)*limit((6.10-x)/5.30,0.0,1.0)
+}
+
+// Keep the optical path above the paper palm. As Rowan rounds the pot,
+// move the limit from the edge of the wall to the side of the window.
+priv fn fronds(x: f64,z: f64,a: f64,b: f64) -> [f64;2] {
+    if a>= -2.2 || b>=3.76 { return [a,b] }
+    // On the window side the tallest blade crosses the line to the cap
+    // before the boom itself reaches the pot. Follow its outer edge.
+    let under = ease((0.17-z)/1.18)
+    let u = std.f64.max(0.0,x+5.46)
+    let v = std.f64.max(0.0,z+0.60)
+    let len = std.f64.max(0.54,distance(u,v))
+    let edge = ((a+5.46)*u+(b+0.60)*v)/len
+    let amount = std.f64.max(0.0,0.42+0.61*under-edge)/len
+    amount *= ease((-2.2-a)/1.85)*ease((2.66+1.10*under-b)/1.95)
+    [a+u*amount,b+v*amount]
+}
+
+// A long boom can be physically clear while looking through the bough
+// on the counter. Penalize a line of sight behind those leaves just as
+// we penalize a wall behind a shoulder. Ignore the far side of the lens.
+priv fn bough(x: f64,z: f64,dx: f64,dz: f64) -> f64 {
+    if x< -0.74 || z<1.91 { return 0.0 }
+    let len = std.f64.max(0.01,distance(dx,dz))
+    let along = ((3.57-x)*dx+(6.12-z)*dz)/len
+    if along<=0.0 || along>=len+0.55 { return 0.0 }
+    let cross = ((3.57-x)*dz-(6.12-z)*dx)/len
+    ease((1.12-cross.abs())/0.81)*ease((len+0.55-along)/1.16)*ease(along/0.65)
+}
+
+// Use the same endpoint for a prospective shoulder and the final lens.
+// An authored object view has its own offset from the standing point.
+priv fn boom_tip(x: f64,z: f64,dx: f64,dz: f64,detail: f64) -> [f64;2] {
+    let a = limit(x+dx,-6.18,6.15)
+    let b = limit(z+dz,-1.91,8.62)
+    let rim = back_wall(a,x,z)
+    fronds(x,z,mix(back_edge(a,b),a,detail),std.f64.min(b,rim))
+}
+
+// How much room would the boom have at the next step? The same walls
+// constrain the final shot. Test both shoulders before a tight corner;
+// a small preference for the current side prevents oscillating on a tie.
+priv fn reach(x: f64,z: f64,angle: f64,automatic: bool) -> f64 {
+    let s = std.f64.sin(angle)
+    let c = std.f64.cos(angle)
+    let tip = boom_tip(x,z,3.54*s,3.54*c,0.0)
+    let dx = tip[0]-x
+    let dz = tip[1]-z
+    let axial = dx*s+dz*c
+    let length = 0.52*distance(dx,dz)+0.48*axial
+    if automatic { length-2.62*bough(x,z,dx,dz) } else { length }
+}
+
+priv fn clear_angle(j: Journey,vx: f64,vz: f64,want: f64) -> f64 {
+    let x = limit(j.x+vx*0.72,-6.04,6.04)
+    let z = limit(j.z+vz*0.72,-1.8,8.48)
+    let room = reach(x,z,j.pan+want,true)
+    if room>=2.98 { return want }
+    let left = reach(x,z,j.pan-1.07,true)
+    let right = reach(x,z,j.pan+1.07,true)
+    let turn = if left-right>0.54*want+0.93*j.follow.swing { -1.07 } else { 1.07 }
+    mix(want,turn,ease((2.98-room)/1.45))
+}
+
+// Settle on the nearer open side. Picking a fixed shoulder at rest can
+// send the lens back through a branch it just cleared on the last step.
+priv fn settle_angle(j: Journey) -> f64 {
+    let a = j.pan+j.follow.swing
+    let left = reach(j.x,j.z,a-0.49,true)
+    let right = reach(j.x,j.z,a+0.49,true)
+    let sign = if left-right>0.19*j.follow.rate+0.05*j.follow.swing { -1.0 } else { 1.0 }
+    j.follow.swing+sign*0.49
+}
+
+// A small displacement around a compressed boom can turn the picture
+// much further than the same drag in open space. Ease the horizontal
+// gain only near a wall. Looking through the window remains one-to-one.
+priv fn orbit_gain(j: Journey) -> f64 {
+    if j.glass>0.0 || j.sit>0.0 { return 1.0 }
+    let sofa = ease(j.couch)
+    let angle = j.pan+j.follow.swing*walk_mix(j)+1.12*sofa
+    let room = reach(mix(j.x,-4.89,sofa),mix(j.z,5.805,sofa),angle,false)
+    0.44+0.56*ease((room-0.38)/1.93)
+}
+
+// Exact critically damped response between samples. Limit the boom's
+// angular speed separately from the quicker pan of the optical axis.
+priv fn swing(mut f: Follow,target: f64,dt: f64,max_rate: f64) {
+    let omega = 5.8
+    let damp = std.f64.exp(-omega*dt)
+    let err = f.swing-target
+    let v = f.rate+omega*err
+    let next = target+(err+v*dt)*damp
+    f.rate = limit((f.rate-omega*v*dt)*damp,-max_rate,max_rate)
+    f.swing = approach(f.swing,next,max_rate*dt)
+    if (target-f.swing).abs()<0.00001 && f.rate.abs()<0.0001 {
+        f.swing = target
+        f.rate = 0.0
+    }
+}
+
+priv fn soften(a: f64,b: f64,gain: f64) -> f64 {
+    let x = mix(a,b,gain)
+    if (x-b).abs()<0.00015 { b } else { x }
+}
+
+// Measure real displacement after swept collision and wall sliding. Near
+// a bend, borrow the next *visible* leg from the cached route; looking at
+// the final destination directly would cut across a table or the sofa.
+priv fn follow_step(mut j: Journey,x: f64,z: f64,dt: f64) {
+    if dt<=0.0 || j.time<=6.5 { return }
+    if j.follow.held { return }
+    j.follow.grace = std.f64.max(0.0,j.follow.grace-dt)
+    if j.follow.reduced { return }
+    let dx = j.x-x
+    let dz = j.z-z
+    let d = distance(dx,dz)
+    if d>0.000001 {
+        j.follow.run = std.f64.min(1.0,j.follow.run+d)
+        j.follow.rest = 0.0
+    } else {
+        j.follow.rest = std.f64.min(2.0,j.follow.rest+dt)
+        if j.follow.rest>0.75 || j.follow.grace>0.0 { j.follow.run = 0.0 }
+        if j.follow.speed==0.0 && j.follow.side==0.0 && j.follow.forward==0.0 &&
+            j.follow.rate==0.0 && j.follow.run==0.0 && (j.goal==0 || j.follow.swing==0.0) { return }
+    }
+    if j.follow.grace>0.0 && d>0.000001 { return }
+    let free = j.goal==0
+    let gain = 1.0-std.f64.exp(-dt*6.5)
+    let vx = dx/dt
+    let vz = dz/dt
+    let pace = std.f64.min(1.0,d/(dt*2.05))
+    let ahead = distance(j.wx-j.x,j.wz-j.z)
+    if j.manual==0 && j.tail>0.0 {
+        let a = j.next_x-j.wx
+        let b = j.next_z-j.wz
+        let len = distance(a,b)
+        if len>0.00001 {
+            let k = 0.76*ease((1.12-ahead)/1.04)
+            vx = mix(vx,a/len*d/dt,k)
+            vz = mix(vz,b/len*d/dt,k)
+        }
+    }
+    let weight = ease((j.follow.run-0.045)/0.53)
+    let mobile = if free { 1.0 } else { ease((ahead+j.tail-0.10)/1.93) }
+    let scale = weight*mobile/std.f64.max(2.05,d/dt)
+    let side = vx*std.f64.cos(j.pan)-vz*std.f64.sin(j.pan)
+    let forward = -vx*std.f64.sin(j.pan)-vz*std.f64.cos(j.pan)
+    if d>0.000001 {
+        if free {
+            let relax = std.f64.min(0.31,j.tilt.abs()*1.30)
+            j.tilt = approach(j.tilt,0.0,dt*weight*relax)
+        }
+        let arc = if j.manual==1 { 0.63 } else if free { 0.93 } else { 0.34 }
+        let bias = if j.manual==1 { 0.0 } else { 0.14*forward/2.28 }
+        let angle = -side*(arc+0.15*forward/2.28)/2.28+bias
+        let target = if free { clear_angle(j,vx,vz,angle) } else { angle*mobile }
+        let turn = mix(j.follow.swing,target,weight)
+        let room = reach(j.x,j.z,j.pan+j.follow.swing,true)
+        let rate = 0.46+0.32*ease((room-0.4)/1.92)
+        swing(mut j.follow,turn,dt,if free { rate } else { 0.21 })
+    } else if free && j.follow.rest<0.72 && j.follow.run>0.10 && j.follow.grace==0.0 && reach(j.x,j.z,j.pan+j.follow.swing,true)<1.88 {
+        swing(mut j.follow,settle_angle(j),dt,0.64)
+    } else if free {
+        // Let the last fraction of a turn settle without a return sweep.
+        let decay = std.f64.exp(-dt*14.0)
+        j.follow.swing += j.follow.rate*(1.0-decay)/14.0
+        j.follow.rate *= decay
+        if j.follow.rate.abs()<0.001 { j.follow.rate = 0.0 }
+    } else { swing(mut j.follow,0.0,dt,0.76) }
+    let a = j.follow.swing
+    let lateral = side*std.f64.cos(a)+forward*std.f64.sin(a)
+    let depth = forward*std.f64.cos(a)-side*std.f64.sin(a)
+    j.follow.side = soften(j.follow.side,lateral*scale,gain)
+    j.follow.forward = soften(j.follow.forward,depth*scale,gain)
+    j.follow.speed = soften(j.follow.speed,pace*weight*mobile,gain)
+}
+
+// Fit the cap and front shoe between two rays. A shortened boom sees much
+// more of the floor, so aiming at the pelvis alone would crop the cap.
+// Compute this from the walking envelope, never the bob of a single foot.
+priv fn compose_walk(mut c: Camera,f: Follow,amount: f64,boom: f64,height: f64) {
+    if amount<=0.0 { return }
+    let space = ease((boom-0.95)/2.10)
+    let width = 0.33+0.67*ease((f.aspect-0.35)/0.92)
+    c.pose[4] -= amount*space*width*f.side*0.205
+    let far = mix(-0.24,0.27,ease((height-1.57)/0.24))
+    let upper = std.f64.atan2(1.69-height,std.f64.max(0.05,boom+far))
+    let lower = std.f64.atan2(-1.215-height,std.f64.max(0.035,boom-0.46))
+    let angle = c.pose[6]+2.65*f.speed+3.25*(1.0-ease((boom-1.2)/1.9))
+    let room = std.f64.max(angle*std.f64.PI*0.421/180.0,(upper-lower)*0.5)
+    let pitch = mix((upper+lower)*0.5,c.pose[3]+f.forward*0.083,ease((boom-1.38)/1.5))
+    c.pose[3] = mix(c.pose[3],limit(pitch,upper-room,lower+room),amount)
+    c.pose[6] = mix(c.pose[6],angle,amount)
+}

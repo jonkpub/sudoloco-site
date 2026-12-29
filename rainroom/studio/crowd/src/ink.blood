@@ -1,0 +1,146 @@
+namespace crowd
+
+// All street actors share an immutable painted bind pose. The helper below
+// decodes a cast member once; instances only need their own live positions
+// and an independent copy of the colours for the venue's palette swaps.
+@repr(C) @derive(Copy)
+pub struct Vertex {
+    x: f32
+    y: f32
+    z: f32
+}
+
+priv fn sq(x: f64) -> f64 { x*x }
+priv fn clamp01(x: f64) -> f64 { std.num.clamp(x,0.0,1.0) }
+priv fn byte(value: f64) -> u8 { std.f64.floor(value+0.5).to_u8() }
+
+priv fn strand(x: f64,y: f64,z: f64,chin: bool,id: f64) -> u8 {
+    let theta=std.f64.atan2(x,-y-0.03)
+    let flow=std.f64.sin(21.0*theta+z*57.0+1.3*std.f64.sin(4.0*theta))
+    let arc=(if chin { 1.506 } else { 1.696 })+0.023*std.f64.cos(3.0*theta+id)+0.007*flow
+    let gloss=std.f64.exp(-sq((z-arc)/0.018))*(0.62+0.38*flow)
+    let a=std.f64.max(0.0,std.f64.sin(theta+id*1.7))
+    byte(29.0*gloss+14.0*sq(sq(a))*a)
+}
+
+// Lengths are for packed XYZ elements, not vertices. Fringe pairs are
+// (float offset, sway weight); on failure no partial count is returned.
+@export("cast_ink")
+pub fn cast_ink(id: u32,packed: [i16],weights: [u8],mut rgb: [u8],mut xyz: [f32],mut fringe: [f32]) -> i32 {
+    let n=packed.len()
+    if n==0 || n%3!=0 || weights.len()!=n || rgb.len()!=n || xyz.len()!=n || n>196608 { return -1 }
+    let beard=id==3 || id==8
+    let stubble=id==1 || id==11 || id==13
+    let loose=id==5 || id==6 || id==7 || id==9 || id==10
+    let used=0u64
+    for k in 0..n { xyz[k]=packed[k].to_f32()*(1.0/8192.0) }
+    for i in 0..n/3 {
+        let k=3*i
+        if weights[k]!=4 { continue }
+        let x=xyz[k].to_f64()
+        let u=x.abs()
+        let y=xyz[k+1].to_f64()
+        let z=xyz[k+2].to_f64()
+        if rgb[k]==225 && rgb[k+1]==199 {
+            let blush=std.f64.exp(-(sq(u-0.055)/0.0007+sq(z-1.586)/0.00036))*clamp01(-y*12.0)
+            let shade=clamp01((1.55-z)*23.0)*(if stubble { 0.31 } else { 0.14 })
+            rgb[k]-=byte(125.0*shade)
+            rgb[k+1]-=byte(93.0*shade+25.0*blush)
+            rgb[k+2]-=std.num.min(rgb[k+2],byte(47.0*shade+12.0*blush))
+            continue
+        }
+        let chin=beard && z<1.56 && y < -0.02
+        let hair=z>1.667 || y>0.015 || (u>0.078 && z>1.584)
+        if !chin && !hair { continue }
+        if rgb[k]==17 && rgb[k+1]==18 {
+            let value=strand(x,y,z,chin,id.to_f64())
+            rgb[k]+=value
+            rgb[k+1]+=value
+            rgb[k+2]+=std.num.min(255-rgb[k+2],byte(1.22*value.to_f64()))
+        }
+        if loose && (rgb[k]==255 || rgb[k]<85) {
+            let weight=if id==9 { clamp01((1.67-z)*7.0) } else { clamp01((z-1.65)*9.0) }
+            if weight>0.0 {
+                if used+2>fringe.len() { return -1 }
+                fringe[used]=k.to_f32()
+                fringe[used+1]=weight.to_f32()
+                used+=2
+            }
+        }
+    }
+    used.to_i32()
+}
+
+priv fn accumulate(mut n: Vertex,x: f64,y: f64,z: f64) {
+    n.x=(n.x.to_f64()+x).to_f32()
+    n.y=(n.y.to_f64()+y).to_f32()
+    n.z=(n.z.to_f64()+z).to_f32()
+}
+
+// The normal scratch becomes linear RGB in place. Match how the original
+// indexed mesh accumulates area-weighted normals including degenerate faces.
+@export("cast_light")
+pub fn cast_light(pos: [Vertex],faces: [u16],rgb: [u8],mut out: [Vertex]) -> bool {
+    let n=pos.len()
+    if n==0 || faces.len()%3!=0 || out.len()!=n || rgb.len()!=3*n { return false }
+    for v in mut out { v=Vertex { x:0.0,y:0.0,z:0.0 } }
+    for i in 0..faces.len()/3 {
+        let a=faces[i*3].to_u64()
+        let b=faces[i*3+1].to_u64()
+        let c=faces[i*3+2].to_u64()
+        if a>=n || b>=n || c>=n { return false }
+        let u=pos[c].x.to_f64()-pos[b].x.to_f64()
+        let v=pos[c].y.to_f64()-pos[b].y.to_f64()
+        let w=pos[c].z.to_f64()-pos[b].z.to_f64()
+        let p=pos[a].x.to_f64()-pos[b].x.to_f64()
+        let q=pos[a].y.to_f64()-pos[b].y.to_f64()
+        let r=pos[a].z.to_f64()-pos[b].z.to_f64()
+        let x=v*r-w*q
+        let y=w*p-u*r
+        let z=u*q-v*p
+        accumulate(mut out[a],x,y,z)
+        accumulate(mut out[b],x,y,z)
+        accumulate(mut out[c],x,y,z)
+    }
+    let linear=[0.0f32;256]
+    for i in 0..256 {
+        let v=i.to_f64()/255.0
+        let l=if v<0.04045 { v*0.0773993808 } else { std.f64.pow(v*0.9478672986+0.0521327014,2.4) }
+        linear[i]=l.to_f32()
+    }
+    for i in 0..n {
+        let x=out[i].x.to_f64()
+        let y=out[i].y.to_f64()
+        let z=out[i].z.to_f64()
+        let d=std.f64.sqrt(x*x+y*y+z*z)
+        let inv=if d>0.0 { 1.0/d } else { 0.0 }
+        let light=0.735+0.26*(y*inv).to_f32().to_f64()-0.075*(z*inv).to_f32().to_f64()
+        out[i].x=(light*linear[rgb[3*i].to_u64()].to_f64()).to_f32()
+        out[i].y=(light*linear[rgb[3*i+1].to_u64()].to_f64()).to_f32()
+        out[i].z=(light*linear[rgb[3*i+2].to_u64()].to_f64()).to_f32()
+    }
+    true
+}
+
+test "a cut fringe obeys head weights and checks its destination" {
+    let src=[512i16,0,14200,512,0,14200]
+    let weights=[4u8,4,255,3,3,255]
+    let rgb=[17u8,18,23,17,18,23]
+    let xyz=[0.0f32;6]
+    let fringe=[0.0f32;2]
+    assert cast_ink(7,src,weights,mut rgb,mut xyz,mut fringe)==2
+    assert fringe[0]==0.0 && fringe[1]>0.0 && xyz[0]==0.0625 && rgb[3]==17
+    assert cast_ink(7,src,weights,mut rgb,mut xyz,mut fringe[0..1])<0
+    assert cast_ink(7,src[0..4],weights,mut rgb,mut xyz,mut fringe)<0
+}
+
+test "street lamp follows face winding and handles a collapsed face" {
+    let zero=Vertex { x:0.0,y:0.0,z:0.0 }
+    let pos=[zero,Vertex { x:0.0,y:0.0,z:1.0 },Vertex { x:1.0,y:0.0,z:0.0 },zero]
+    let rgb=[255u8;12]
+    let out=[zero;4]
+    assert cast_light(pos,[0u16,1,2,3,3,3],rgb,mut out)
+    assert out[0].x==0.995f32 && out[1].x==out[0].y && out[3].x==0.735f32
+    assert !cast_light(pos,[0u16,2,4],rgb,mut out)
+    assert !cast_light(pos,[0u16,2],rgb,mut out)
+}

@@ -1,0 +1,154 @@
+namespace beacon
+
+priv fn burst(t:f64,delay:f64) -> f64 {
+    let times:[[f64;2];9]=[
+        [12.18,0.34],[12.68,0.30],[13.09,0.27],[13.46,0.22],[13.78,0.18],
+        [14.42,0.33],[14.89,0.27],[15.26,0.23],[15.60,0.29]
+    ]
+    let value:f64=0.0
+    for b in times {
+        let s=b[0]+delay
+        let peak=s+b[1]*0.34
+        value+=beat(t,s,peak,peak,s+b[1])
+    }
+    value
+}
+priv fn speck(x:f64) -> f64 {
+    let a=sin(x*76.17+13.3)*15731.8
+    a-std.f64.floor(a)
+}
+
+priv fn light(mut meta:[f64],now:f64,t:f64) {
+    let k=std.f64.floor(now*2.7)
+    let on=now*2.7-k<0.34 && speck(k)>0.27
+    let high=speck(k+73.0)>0.56
+    meta[14]=(speck(k+121.0)-0.5)*(if high { 2.0 } else { 5.6 })
+    meta[15]=if high { 3.9+speck(k+7.0)*2.8 } else { 0.45+speck(k+7.0)*3.0 }
+    meta[16]=if on { 0.94 } else { 0.0 }
+    meta[17]=k
+    let palette:[u32;4]=[0x5deeff,0xb18aff,0xff9954,0x63ffe0]
+    meta[18]=palette[std.f64.floor(speck(k+31.0)*4.0).to_u64()].to_f64()
+    let flash:[[f64;2];12]=[
+        [1.33,1.43],[3.32,3.51],[3.61,3.69],[6.7,6.83],[7.31,7.46],[7.57,7.67],
+        [8.47,8.58],[8.66,8.75],[9.47,9.63],[10.03,10.12],[10.6,10.74],[11.12,11.22]
+    ]
+    let blue=std.f64.max(beat(t,7.22,8.38,10.3,11.26),beat(t,11.12,11.8,16.0,17.35))
+    for f in flash {
+        if t>=f[0] && t<f[1] { blue=1.0-blue }
+    }
+    meta[13]=blue
+    let wind=t*PI/9.0
+    meta[20]=0.046*sin(7.0*wind)+0.023*sin(17.0*wind)
+    meta[21]=0.018*cos(13.0*wind)
+    meta[23]=0.975+0.025*sin(4.0*now)
+    meta[24]=1.7*(0.94+0.05*cos(now*4.5))
+    for i in 0..9 {
+        let x=(i.to_f64()-4.0)*0.139
+        meta[25+i]= -x*0.62+0.052*sin(1.8*now+i.to_f64()*3.0)
+    }
+    for i in 0..10 {
+        let u=(now*0.173+i.to_f64()*0.379)%1.0
+        let k=34+3*i
+        meta[k]= -1.5+1.7*sin(9.0*u+i.to_f64())
+        meta[k+1]= -3.0+11.12*u
+        meta[k+2]=(5.0+(i%4).to_f64())*square(sin(PI*u))+0.001
+    }
+}
+
+priv fn store(mut dst:[f64],k:u64,p:V) {
+    dst[k]=p.x
+    dst[k+1]=p.y
+    dst[k+2]=p.z
+}
+
+// The shafts and rooftop hardware have a larger visibility envelope than
+// the figure. Sampling them alone avoids running a hidden skeletal solve.
+@export("beacon_light")
+pub fn beacon_light(mut meta: [f64],now: f64) -> bool {
+    if meta.len()!=64 || !(now>=0.0 && now<=1.0e9) { return false }
+    light(mut meta,now,now%18.0)
+    true
+}
+
+// An 18-second movement. Every output derives from the director's time,
+// without an accumulated phase or a dependency on the previous shot.
+@export("beacon_frame")
+pub fn beacon_frame(mut meta:[f64],mut dst:[f32],now:f64) -> bool {
+    if meta.len()!=64 || dst.len()!=ATTRS || !std.f64.is_finite(now) || now<0.0 || now>1.0e9 { return false }
+    let t=now%18.0
+    let rise=beat(t,10.05,12.48,15.78,17.9)
+    let laugh=beat(t,11.62,12.56,15.58,16.56)
+    let inhale=beat(t,10.06,11.28,11.28,12.1)
+    let reach=beat(t,0.55,2.7,4.2,6.45)
+    let rest=beat(t,4.25,7.1,10.0,11.94)
+    let fold=beat(t,4.45,5.85,10.32,11.72)
+    let recoil=burst(t,0.085)
+    let pulse=burst(t,0.0)
+    let phase=(t+2.0*ease(t,16.0,18.0))*PI/2.0
+    let breath=0.052*sin(phase)
+    let shift= -0.65+0.53*reach+0.63*rest+0.13*sin(now*PI/3.0)
+    let pose=Acting { t,breath,shift,reach,rest,fold,rise,recoil }
+    let chest=v(shift+rise*(0.55+0.14*sin(4.0*t)),
+        1.05+breath-0.26*rest+0.18*inhale+0.28*rise+0.14*recoil,
+        0.34*reach+0.36*rest-0.93*rise-0.12*recoil)
+    let ribs=v(-0.06+0.12*rest-0.28*rise-0.055*recoil,0.38*(1.0-reach-rest)-0.3*rise,-0.07*rest)
+    let head=v(shift+0.14+0.86*rest,5.88+breath-0.36*reach-1.05*rest,0.56+1.06*reach+1.03*rest)
+    head=mix(head,plus(chest,v(0.08+0.17*sin(3.0*t),4.58+0.14*recoil,-0.64-0.22*recoil)),rise)
+    head.y-=0.32*inhale
+    let gaze=v(0.14+0.11*reach+0.035*sin(now*PI)+0.18*inhale-0.8*laugh-0.105*recoil,
+        0.46*(1.0-reach-rest)-0.075*rest+rise*(0.115+0.095*cos(t*2.8)),
+        -0.18*rest+0.032*cos(phase)+laugh*0.11*sin(4.0*t))
+    store(mut meta,0,chest)
+    store(mut meta,3,ribs)
+    store(mut meta,6,head)
+    store(mut meta,9,gaze)
+    meta[12]=1.0+0.056*pulse*laugh
+    light(mut meta,now,t)
+    meta[19]=face(mut dst,t,laugh,pulse,inhale)
+    meta[22]=recoil
+    mantle(mut dst,chest,ribs,head,gaze)
+    gesture(mut dst,false,chest,head,pose)
+    gesture(mut dst,true,chest,head,pose)
+    normals(mut dst)
+    true
+}
+
+test "the sculpture is seekable and closes the entire 18 second gesture" {
+    let meta=[0.0f64;64]
+    let dst=[0.0f32;38568]
+    assert beacon_frame(mut meta,mut dst,0.0)
+    let p=read_v(dst,3*NECK)
+    for t in [3.09f64,5.32,9.4,12.28,15.57,86.0,0.0,18.0] {
+        assert beacon_frame(mut meta,mut dst,t)
+        assert meta[19]>=0.0 && meta[19]<=1.0
+        for v in dst { assert v.abs()<15.0 }
+    }
+    assert norm(minus(p,read_v(dst,3*NECK)))<0.000001
+    let short=[0.0f64;63]
+    assert !beacon_frame(mut short,mut dst,2.0)
+    assert !beacon_frame(mut meta,mut dst,-1.0)
+}
+
+// Three sorts translucent draws around the centre of the local bounds.
+// Keep that centre exact and the sphere conservative. The window portal
+// handles frustum rejection for the entire animated group.
+@export("beacon_bounds")
+pub fn beacon_bounds(dst: [f32],layout: [u32],mut out: [f64]) -> bool {
+    if dst.len()!=ATTRS || layout.len()!=4*COUNT || out.len()!=4*COUNT { return false }
+    for id in 0..COUNT {
+        let k = id*4
+        let start = layout[k].to_u64()+(if id<13 { 0 } else { VERTS })
+        let n = layout[k+1].to_u64()
+        if n==0 || start+n>ATTRS/3 { return false }
+        let lo=read_v(dst,3*start)
+        let hi=lo
+        for j in 1..n {
+            let p=read_v(dst,3*(start+j))
+            lo=v(std.f64.min(p.x,lo.x),std.f64.min(p.y,lo.y),std.f64.min(p.z,lo.z))
+            hi=v(std.f64.max(p.x,hi.x),std.f64.max(p.y,hi.y),std.f64.max(p.z,hi.z))
+        }
+        store(mut out,k,mul(plus(lo,hi),0.5))
+        out[k+3]=norm(minus(hi,lo))*0.5
+    }
+    true
+}

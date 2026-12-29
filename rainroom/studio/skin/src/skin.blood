@@ -1,0 +1,339 @@
+// Rowan seated skin vertex solver.
+//
+// The browser host (rowan/live.js) owns one Skin allocation
+// (skin_state_size() bytes from blood_alloc), registers the persistent
+// buffers once, then each frame calls skin_step() with the two hand
+// transforms and the current rig frame. The solver writes every animated
+// part's position (and, where present, its back-face outline) straight into
+// the host's blood_alloc'd output buffers, which Three.js renders directly.
+//
+// The arithmetic is f64 with the exact operation order of the JavaScript
+// loop in rowan/live.js, so results are bit-identical to the JS reference.
+
+namespace skin
+
+/// Number of animated rig parts (135 today); fixed upper bound.
+priv const MAX_PARTS: u64 = 192u64
+
+/// Rig playback is a 72-frame loop.
+priv const FRAMES: u64 = 72u64
+
+/// Int16 delta is scaled into metres.
+priv const SCALE: f64 = 0.00001
+
+/// Part side codes (match hands.L / hands.R, 0 = unhanded baked idle).
+priv const SIDE_NONE: u32 = 0u32
+priv const SIDE_L: u32 = 1u32
+priv const SIDE_R: u32 = 2u32
+
+/// Part capability flags.
+priv const F_OUTER: u32 = 1u32
+priv const F_WEIGHTS: u32 = 2u32
+priv const F_ELBOW: u32 = 4u32
+
+@derive(Copy)
+@repr(C)
+pub struct Part {
+    side: u32
+    flags: u32
+    n: u32
+    k: u32
+    mask: u32
+    base: u32
+    pitch: u32
+    frames: u32
+}
+
+@repr(C)
+pub struct Skin {
+    parts: [Part; 192]
+    count: u32
+    stride: u32
+    rest: u64
+    shift: u64
+    weights: u64
+    elbow: u64
+    gather: u64
+    delta: u64
+    pos: u64
+    outer: u64
+    flex: [f64; 2]
+    previous: u32
+    bound: bool
+    holding: bool
+    thumb: Thumb
+    finger: Thumb
+    pointing: bool
+    use_left: bool
+    visible: bool
+    last: [f64; 40]
+}
+
+priv fn blank() -> Skin {
+    Skin {
+        parts: [Part { side: 0u32, flags: 0u32, n: 0u32, k: 0u32, mask: 0u32, base: 0, pitch: 0, frames: 72 }; 192],
+        count: 0u32,
+        stride: 0u32,
+        rest: 0u64,
+        shift: 0u64,
+        weights: 0u64,
+        elbow: 0u64,
+        gather: 0u64,
+        delta: 0u64,
+        pos: 0u64,
+        outer: 0u64,
+        flex: [1.0; 2],
+        previous: 0, bound: false, holding: false, thumb:relaxed(), finger:relaxed(), pointing:false, use_left:false, visible: false, last: [0.0; 40],
+    }
+}
+
+/// One hand-driven vertex. All inputs f64 in the JavaScript operation order;
+/// returns the base position triple before the elbow pass is applied.
+priv fn hand_vertex(
+    r0: f64, r1: f64, r2: f64,
+    d0: f64, d1: f64, d2: f64,
+    c: f64, sn: f64, x: f64, y: f64, z: f64,
+    w: f64,
+) -> (f64, f64, f64) {
+    let u = r0 + d0 * SCALE
+    let v = r1 + d1 * SCALE
+    (
+        u + w * ((c - 1.0) * u - sn * v + x),
+        v + w * (sn * u + (c - 1.0) * v + y),
+        r2 + d2 * SCALE + w * z,
+    )
+}
+
+/// Outline triple derived from a hand-driven position and the rest-space shift.
+priv fn hand_outline(
+    a0: f64, a1: f64, a2: f64,
+    sh0: f64, sh1: f64, sh2: f64,
+    c: f64, sn: f64, w: f64,
+) -> (f64, f64, f64) {
+    (
+        a0 + sh0 + w * ((c - 1.0) * sh0 - sn * sh1),
+        a1 + sh1 + w * (sn * sh0 + (c - 1.0) * sh1),
+        a2 + sh2,
+    )
+}
+
+/// Update one hand-driven part (side L or R, hand transform present).
+priv fn step_hand(s: Skin, part: Part, hand_frame: i32, c: f64, sn: f64, x: f64, y: f64, z: f64, dx: f64, dy: f64, dz: f64, roll: f64) needs { std.Unsafe } {
+    let rest = std.ffi.Ptr.from_raw<f32>(s.rest)
+    let shift = std.ffi.Ptr.from_raw<f32>(s.shift)
+    let weights = std.ffi.Ptr.from_raw<f32>(s.weights)
+    let elbow = std.ffi.Ptr.from_raw<f32>(s.elbow)
+    let gather = std.ffi.Ptr.from_raw<f32>(s.gather)
+    let delta = std.ffi.Ptr.from_raw<i16>(s.delta)
+    let pos = std.ffi.MutPtr.from_raw<f32>(s.pos)
+    let outer = std.ffi.MutPtr.from_raw<f32>(s.outer)
+    let n = part.n.to_u64()
+    let k = part.k.to_u64()
+    let kv = k / 3u64
+    let stride = if part.pitch==0 { s.stride.to_u64() } else { part.pitch.to_u64() }
+    let neutral = part.base.to_u64()
+    let base = (hand_frame.to_u64()%part.frames.to_u64())*stride+neutral
+    let flex = s.flex[if part.side==SIDE_L { 0 } else { 1 }]
+    let has_outer = (part.flags & F_OUTER) != 0u32
+    let has_weights = (part.flags & F_WEIGHTS) != 0u32
+    let has_elbow = (part.flags & F_ELBOW) != 0u32
+    for i in 0..n {
+        let vi = i * 3u64
+        let gi = k + vi
+        let wi = kv + i
+        let w = if has_weights { weights.read_at(wi).to_f64() } else { 1.0 }
+        let e = if has_elbow { elbow.read_at(wi).to_f64() } else { 0.0 }
+        let g0 = if has_elbow { gather.read_at(gi).to_f64() } else { 0.0 }
+        let g1 = if has_elbow { gather.read_at(gi + 1u64).to_f64() } else { 0.0 }
+        let g2 = if has_elbow { gather.read_at(gi + 2u64).to_f64() } else { 0.0 }
+        let d0 = delta.read_at(base+vi).to_f64()
+        let d1 = delta.read_at(base+vi+1).to_f64()
+        let d2 = delta.read_at(base+vi+2).to_f64()
+        if flex<1.0 && base!=neutral {
+            d0 = tween(delta.read_at(neutral+vi).to_f64(),d0,flex)
+            d1 = tween(delta.read_at(neutral+vi+1).to_f64(),d1,flex)
+            d2 = tween(delta.read_at(neutral+vi+2).to_f64(),d2,flex)
+        }
+        let (b0, b1, b2) = hand_vertex(
+            rest.read_at(gi).to_f64(),
+            rest.read_at(gi + 1u64).to_f64(),
+            rest.read_at(gi + 2u64).to_f64(),
+            d0,d1,d2,
+            c, sn, x, y, z,
+            w,
+        )
+        // Match live.js exactly: position.array is a Float32Array, so the
+        // elbow pass and the outline pass both read back the f32 value.
+        let a0 = b0.to_f32()
+        let a1 = b1.to_f32()
+        let a2 = b2.to_f32()
+        pos.write_at(gi, a0)
+        pos.write_at(gi + 1u64, a1)
+        pos.write_at(gi + 2u64, a2)
+        if has_elbow {
+            a0 = (a0.to_f64() + (dx * e + roll * g0)).to_f32()
+            a1 = (a1.to_f64() + (dy * e + roll * g1)).to_f32()
+            a2 = (a2.to_f64() + (dz * e + roll * g2)).to_f32()
+            pos.write_at(gi, a0)
+            pos.write_at(gi + 1u64, a1)
+            pos.write_at(gi + 2u64, a2)
+        }
+        if has_outer {
+            let sh0 = shift.read_at(gi).to_f64()
+            let sh1 = shift.read_at(gi + 1u64).to_f64()
+            let sh2 = shift.read_at(gi + 2u64).to_f64()
+            let (o0, o1, o2) = hand_outline(a0.to_f64(), a1.to_f64(), a2.to_f64(), sh0, sh1, sh2, c, sn, w)
+            outer.write_at(gi, o0.to_f32())
+            outer.write_at(gi + 1u64, o1.to_f32())
+            outer.write_at(gi + 2u64, o2.to_f32())
+        }
+    }
+}
+
+/// Update one unhanded part: rest-space delta playback with an outline pass.
+priv fn step_rest(s: Skin, part: Part, frame: u32) needs { std.Unsafe } {
+    let rest = std.ffi.Ptr.from_raw<f32>(s.rest)
+    let shift = std.ffi.Ptr.from_raw<f32>(s.shift)
+    let delta = std.ffi.Ptr.from_raw<i16>(s.delta)
+    let pos = std.ffi.MutPtr.from_raw<f32>(s.pos)
+    let outer = std.ffi.MutPtr.from_raw<f32>(s.outer)
+    let k = part.k.to_u64()
+    let stride = if part.pitch==0 { s.stride.to_u64() } else { part.pitch.to_u64() }
+    let base = (frame.to_u64() % FRAMES)*stride+part.base.to_u64()
+    let has_outer = (part.flags & F_OUTER) != 0u32
+    let total = part.n.to_u64() * 3u64
+    for i in 0..total {
+        let gi = k + i
+        let v = rest.read_at(gi).to_f64() + delta.read_at(base + i).to_f64() * SCALE
+        pos.write_at(gi, v.to_f32())
+        if has_outer {
+            outer.write_at(gi, (v + shift.read_at(gi).to_f64()).to_f32())
+        }
+    }
+}
+
+/// Write one rig frame across every registered part.
+priv fn step_all(s: Skin, frame: u32, has_l: i32, frame_l: i32, c_l: f64, s_l: f64, x_l: f64, y_l: f64, z_l: f64, dx_l: f64, dy_l: f64, dz_l: f64, roll_l: f64, has_r: i32, frame_r: i32, c_r: f64, s_r: f64, x_r: f64, y_r: f64, z_r: f64, dx_r: f64, dy_r: f64, dz_r: f64, roll_r: f64) needs { std.Unsafe } {
+    let count = s.count.to_u64()
+    for p in 0..count {
+        let part = s.parts[p]
+        if part.side == SIDE_L {
+            if has_l != 0 {
+                step_hand(s, part, frame_l, c_l, s_l, x_l, y_l, z_l, dx_l, dy_l, dz_l, roll_l)
+            } else {
+                step_rest(s, part, frame)
+            }
+        } else if part.side == SIDE_R {
+            if has_r != 0 {
+                step_hand(s, part, frame_r, c_r, s_r, x_r, y_r, z_r, dx_r, dy_r, dz_r, roll_r)
+            } else {
+                step_rest(s, part, frame)
+            }
+        } else {
+            step_rest(s, part, frame)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// wasm32 C ABI exports.
+
+@export("skin_state_size")
+pub fn skin_state_size() -> u32 { std.mem.size_of<Skin>().to_u32() }
+
+@export("skin_init")
+pub fn skin_init(mut s: Skin) {
+    s = blank()
+}
+
+@export("skin_set_buffers")
+pub fn skin_set_buffers(mut s: Skin, rest: u32, shift: u32, weights: u32, elbow: u32, gather: u32, delta: u32, pos: u32, outer: u32, stride: u32) {
+    s.rest = rest.to_u64()
+    s.shift = shift.to_u64()
+    s.weights = weights.to_u64()
+    s.elbow = elbow.to_u64()
+    s.gather = gather.to_u64()
+    s.delta = delta.to_u64()
+    s.pos = pos.to_u64()
+    s.outer = outer.to_u64()
+    s.stride = stride
+}
+
+@export("skin_add_part")
+pub fn skin_add_part(mut s: Skin, side: u32, flags: u32, n: u32, k: u32) -> u32 {
+    if s.count < 192u32 && side<=SIDE_R {
+        let mask = part_mask(side,flags)
+        s.parts[s.count.to_u64()] = Part { side, flags, n, k, mask, base: k, pitch: 0, frames: 72 }
+        s.count += 1u32
+        return mask
+    }
+    0
+}
+
+@export("skin_flex")
+pub fn skin_flex(mut s: Skin,left: f64,right: f64) {
+    s.flex[0] = std.num.clamp(left,0.0,1.0)
+    s.flex[1] = std.num.clamp(right,0.0,1.0)
+}
+
+@export("skin_step")
+pub fn skin_step(s: Skin, frame: u32, has_l: i32, frame_l: i32, c_l: f64, s_l: f64, x_l: f64, y_l: f64, z_l: f64, dx_l: f64, dy_l: f64, dz_l: f64, roll_l: f64, has_r: i32, frame_r: i32, c_r: f64, s_r: f64, x_r: f64, y_r: f64, z_r: f64, dx_r: f64, dy_r: f64, dz_r: f64, roll_r: f64) {
+    provide { std.Unsafe } {
+        step_all(s, frame, has_l, frame_l, c_l, s_l, x_l, y_l, z_l, dx_l, dy_l, dz_l, roll_l, has_r, frame_r, c_r, s_r, x_r, y_r, z_r, dx_r, dy_r, dz_r, roll_r)
+    }
+}
+
+pub fn main() -> u8 { 0 }
+
+// ---------------------------------------------------------------------------
+// Tests. Reference values are computed by the same JavaScript float64
+// arithmetic order as rowan/live.js (skin/test/verify.mjs cross-checks the
+// compiled wasm against the live JS reference on synthetic and real rig data).
+
+test "blank state is zeroed" {
+    let s = blank()
+    assert s.count == 0u32
+    assert s.stride == 0u32
+    assert s.rest == 0u64 && s.pos == 0u64 && s.outer == 0u64
+    assert s.parts[0u64].n == 0u32
+}
+
+test "hand vertex matches the JS reference (rigid, no elbow)" {
+    let (a0, a1, a2) = hand_vertex(0.5, -0.25, 0.125, 100.0, -50.0, 200.0, 0.9, 0.4358898943540673, 0.01, -0.02, 0.03, 1.0)
+    assert (a0 - 0.5700904185356939).abs() < 1.0e-15
+    assert (a1 - (-0.027069162928612306)).abs() < 1.0e-15
+    assert (a2 - 0.157).abs() < 1.0e-15
+}
+
+test "hand weights and elbow pass match the JS reference" {
+    let (b0, b1, b2) = hand_vertex(0.1, 0.2, 0.3, 10.0, 20.0, 30.0, 0.8, 0.6, 0.01, 0.02, 0.03, 0.25)
+    assert (b0 - 0.067565).abs() < 1.0e-15
+    assert (b1 - 0.210205).abs() < 1.0e-15
+    assert (b2 - 0.3078).abs() < 1.0e-15
+    let a0 = b0.to_f32().to_f64() + (0.1 * 0.4 + 0.5 * (-0.4))
+    let a1 = b1.to_f32().to_f64() + (0.2 * 0.4 + 0.5 * 0.7)
+    let a2 = b2.to_f32().to_f64() + (0.3 * 0.4 + 0.5 * 0.3)
+    assert (a0 - (-0.092435)).abs() < 1.0e-6
+    assert (a1 - 0.640205).abs() < 1.0e-6
+    assert (a2 - 0.5778).abs() < 1.0e-6
+}
+
+test "hand outline derives from position and shift" {
+    let (o0, o1, o2) = hand_outline(0.1, 0.2, 0.3, 0.01, 0.02, 0.03, 0.9, 0.4, 1.0)
+    assert (o0 - 0.101).abs() < 1.0e-15
+    assert (o1 - 0.222).abs() < 1.0e-15
+    assert (o2 - 0.32999999999999996).abs() < 1.0e-15
+}
+
+test "part table respects capacity and count" {
+    let s = blank()
+    for i in 0..192u64 {
+        skin_add_part(mut s, SIDE_L, F_OUTER, 3u32, (i * 9u64).to_u32())
+    }
+    assert s.count == 192u32
+    skin_add_part(mut s, SIDE_R, 0u32, 1u32, 0u32)
+    assert s.count == 192u32
+    assert s.parts[0u64].side == SIDE_L
+    assert s.parts[0u64].flags == F_OUTER
+    assert s.parts[191u64].k == (191u64 * 9u64).to_u32()
+}

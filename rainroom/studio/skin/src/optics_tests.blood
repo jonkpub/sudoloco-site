@@ -1,0 +1,59 @@
+namespace skin
+
+test "the luminous plane travels with the face of the glass through pickup" {
+    let s=blank()
+    s.holding=true
+    let m=[0.0f64;17]
+    let q=[0.0f32;26]
+    for i in 1..=120 {
+        let t=i.to_f64()/120.0
+        let _=lifted(t,0.0,mut m)
+        assert grip_optics(s,t,m,mut q)
+        for x in [-0.191f64,0.191] {
+            for y in [-0.405f64,0.405] {
+                let p=world(m[12]+m[0]*x+m[8]*y+m[4]*0.0873,
+                    m[13]+m[1]*x+m[9]*y+m[5]*0.0873,m[14]+m[2]*x+m[10]*y+m[6]*0.0873)
+                let target=[x*0.365/SCALE_M,y*0.365/SCALE_M,0.0]
+                for j in 0..3 {
+                    let a=(-q[j].to_f64()*p.x-q[j+4].to_f64()*p.y+q[j+8].to_f64()*p.z)*0.001+q[j+12].to_f64()
+                    assert (a-target[j]).abs()<0.0002
+                }
+            }
+        }
+        assert q[24]==0.0 && q[25]==0.0
+    }
+}
+
+test "both shadows land on the actual pads and withdraw on cancellation" {
+    let s=blank()
+    s.holding=true
+    let m=[0.0f64;17]
+    let q=[0.0f32;26]
+    let _=lifted(1.0,0.0,mut m)
+    for x in [0.06f64,0.45,0.58,0.98] {
+        for y in [0.05f64,0.55,0.98] {
+            assert grip_touch(mut s,1,x,y)
+            let index=x<0.5
+            let k: u64=if index { 20 } else { 16 }
+            let j: u64=if index { 25 } else { 24 }
+            let density=0.0
+            for _ in 0..24 {
+                let _=grip_tick(mut s,1.0/60.0,true)
+                assert grip_optics(s,1.0,m,mut q)
+                assert q[j].to_f64()>=density && q[j]<=1.0
+                density=q[j].to_f64()
+            }
+            assert density==1.0 && q[49-j]==0.0
+            assert (q[k].to_f64()-(x-0.5)*88.81).abs()<0.001
+            assert (q[k+1].to_f64()-(y-0.5)*188.31).abs()<0.001
+            assert grip_touch(mut s,4,x,y)
+            for _ in 0..24 { let _=grip_tick(mut s,1.0/60.0,true) }
+            assert grip_optics(s,1.0,m,mut q)
+            for n in 16..26 { assert q[n]==0.0 }
+        }
+    }
+    assert !grip_optics(s,1.0,m[0..15],mut q)
+    assert !grip_optics(s,1.01,m,mut q)
+    assert grip_optics(s,0.0,m,mut q)
+    for i in 0..26 { assert q[i]==0.0 }
+}

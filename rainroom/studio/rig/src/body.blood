@@ -1,0 +1,154 @@
+namespace rig
+
+// Imported components are contiguous in this Blender export. Keep the
+// author’s portrait, cap, hands, shoes, jeans and embroidered details.
+// The old flat coat, arms, extra pocket and ear shapes have no faces in
+// this cut. Refuse a changed layout instead of removing unrelated faces.
+priv const IMPORT_POINTS: u64 = 267477
+priv const IMPORT_TRIS: u64 = 513108
+
+priv fn gone(i: u64) -> bool {
+    (i>=1058 && i<65700) || (i>=81852 && i<82596)
+        || (i>=83812 && i<84556) || (i>=190918 && i<195116)
+}
+
+priv fn packed(data: [u8],name: str) -> Vec<u8> fails { std.json.Bad,std.Malformed } {
+    let text = std.json.Cursor.new(data).field(name)?.as_str()?
+    std.enc.base64_decode_vec(text,.Standard)?
+}
+priv fn millimetres(data: [u8],k: u64) -> f64 {
+    let v = data[2*k].to_i64()+256*data[2*k+1].to_i64()
+    (if v>=32768 { v-65536 } else { v }).to_f64()/16.0
+}
+
+// Local x follows the ulna, local y is the outward dial normal, z follows
+// the links. The band fits the existing hand at a point 38 mm above its pin.
+priv const ORIGIN: [f64; 3] = [263.72,-50.93,882.0]
+priv const WRIST: f64 = 0.268
+priv const SIZE: f64 = 1.16
+priv fn watch_space(p: Point) -> Point {
+    let q = minus(p,point(ORIGIN[0],ORIGIN[1],ORIGIN[2]))
+    let c = std.f64.sqrt(1.0-WRIST*WRIST)
+    times(point(q.y*WRIST+c*q.z,q.x,c*q.y-WRIST*q.z),1.0/SIZE)
+}
+priv fn watch_data() -> str {
+    let c = std.f64.sqrt(1.0-WRIST*WRIST)
+    let basis = [0.0f64,WRIST,c,0.0,1.0,0.0,0.0,0.0,0.0,c,-WRIST,0.0,
+        ORIGIN[0]*0.001,ORIGIN[1]*0.001,ORIGIN[2]*0.001,1.0]
+    let strap = [[22.6f64,24.0],[25.2,18.5],[28.8,12.1],[30.7,5.1],[31.2,0.0],
+        [30.0,-6.3],[26.8,-12.7],[21.0,-18.6],[13.0,-22.5],[0.0,-24.6]]
+    let matrix = Vec.new<f64>()
+    for v in basis { matrix.push(v) }
+    let profile = Vec.new<Vec<f64>>()
+    for pair in strap {
+        let row = Vec.new<f64>()
+        row.push(pair[0])
+        row.push(pair[1])
+        profile.push(row)
+    }
+    "{\"matrix\":${std.json.encode(matrix)},\"scale\":$SIZE,\"profile\":${std.json.encode(profile)},\"clasp\":-25.5}"
+}
+priv fn fit_lugs(k: Knot) -> Knot {
+    let p = watch_space(k.p)
+    if p.x.abs()>31.0 { return k }
+    let dorsal = smoothstep(p.y,3.0,18.0)
+    let limit = lerp(9.8,18.0,dorsal)
+    let taper = 1.0-smoothstep(p.x.abs(),limit+0.5,limit+8.5)
+    let r = std.f64.sqrt(p.y*p.y+p.z*p.z)
+    let denom = std.f64.sqrt(p.y*p.y/(22.68*22.68)+p.z*p.z/(29.32*29.32))
+    let cut = std.f64.min(1.0,1.0/std.f64.max(0.001,denom))
+    let fraction = (cut-1.0)*taper
+    let q = moved(k,SIZE*p.y*fraction,SIZE*0.963419*p.z*fraction,-SIZE*WRIST*p.z*fraction)
+    let flatten = std.f64.max(0.0,p.y*(1.0+fraction)-18.1)*taper
+    q.p.x -= SIZE*flatten*smoothstep(p.y,17.0,18.0)
+    q.shade = 1.0-0.19*taper*smoothstep(r,14.0,22.0)
+    // The band is on the radius. Flexion is distal to its contact patch.
+    let blend = smoothstep(p.x,-31.0,-15.0)
+    let a = if k.bind.bones[0]==7 { k.bind.weights[0].to_f64()/255.0 }
+        else { 1.0-k.bind.weights[0].to_f64()/255.0 }
+    let w = lerp(a,1.0,blend)
+    q.bind = binding(7,8,0,0,w,1.0-w,0.0)
+    q
+}
+
+priv fn import_body(raw: [u8]) -> Cut fails { std.json.Bad,std.Malformed } {
+    let xyz = packed(raw,"xyz")?
+    let rgb = packed(raw,"rgb")?
+    let bones = packed(raw,"bones")?
+    let weights = packed(raw,"weights")?
+    let faces = packed(raw,"idx")?
+    if xyz.len()!=IMPORT_POINTS*6 || bones.len()!=IMPORT_POINTS*4 || rgb.len()!=IMPORT_POINTS*3
+        || weights.len()!=bones.len() || faces.len()!=IMPORT_TRIS*12 { fail std.Malformed { at:0 } }
+    for i in [81852u64,83812,158674] {
+        if bones[i*4]!=4 { fail std.Malformed { at:i } }
+    }
+    let g = Cut { knots:Vec.with_capacity<Knot>(IMPORT_POINTS+40000),faces:Vec.with_capacity<u32>(1600000) }
+    for i in 0..IMPORT_POINTS {
+        let v = point(millimetres(xyz,3*i),millimetres(xyz,3*i+1),millimetres(xyz,3*i+2))
+        let tag = bones[4*i]
+        if i>=158674 && i<190918 && tag==4 {
+            v.x *= 0.935
+            v.y = (v.y+34.0)*0.953-34.0
+            v.z -= 4.0
+        }
+        if (i>=65700 && i<80820) || (i>=85788 && i<86292) {
+            let fit = smoothstep(v.z+0.18*(v.y+32.0),1637.0,1670.0)
+            v.x *= 1.0-0.105*fit
+            v.y -= (v.y+34.0)*0.103*fit
+            v.z -= 9.0*fit
+        }
+        let cols = (rgb[3*i].to_u32()<<16)|(rgb[3*i+1].to_u32()<<8)|rgb[3*i+2].to_u32()
+        let b = Bind { bones:[0u8;4],weights:[0u8;4] }
+        for j in 0..4 {
+            b.bones[j] = bones[4*i+j]
+            b.weights[j] = weights[4*i+j]
+        }
+        let denim = i>=206535 && v.z>172.0 && (tag==0 || tag==43 || tag==44 || tag==47 || tag==48)
+        let id = if denim { 10u8 } else { 0u8 }
+        let k = knot(v,b,cols,1.0,id)
+        if denim && cols==0xbabbb8 {
+            // Faded indigo on the knee, the fold under the seat and the
+            // raised outer seam. Keep the embroidered pocket and fly ink.
+            cols = 0x939294
+            let h = v.z
+            let x = v.x.abs()
+            let hip = smoothstep(h,652.0,832.0)
+            let t = (x-117.0)*0.014
+            let front = 1.0-smoothstep(v.y,-97.0,23.0)
+            let w = bell(t/0.89)
+            let knee = bell((h-462.0)/73.0)
+            let seat = bell((h-719.0-25.0*t)/42.0)
+            let pull = bell((h-791.0-22.0*t)/65.0)*sin((h-18.0*t)*0.138)
+            k.rgb = cols
+            k.shade = 0.83+0.17*w+0.13*knee*front-0.14*hip-0.18*seat*(1.0-front)
+                +0.195*pull+0.081*knee*sin(h*0.11+t*2.74)+0.051*sin(h*0.016+t*4.2)
+        }
+        if denim && cols==0x121114 {
+            // The fly and pocket returns are twin rows of thread on a dark
+            // ground. Keep the pen a shade deeper than the faded denim.
+            k.rgb = 0x454344
+        }
+        if denim && cols==0x453e36 { k.rgb = 0x6a5e53 }
+        if i>=86532 && i<117630 { k = fit_lugs(k) }
+        g.knots.push(k)
+    }
+    for i in 0..IMPORT_TRIS {
+        let a = read_u32_le(faces,i*12)
+        let b = read_u32_le(faces,i*12+4)
+        let c = read_u32_le(faces,i*12+8)
+        let clipped = gone(a.to_u64())
+        if a.to_u64()>=IMPORT_POINTS || b.to_u64()>=IMPORT_POINTS || c.to_u64()>=IMPORT_POINTS
+            || clipped!=gone(b.to_u64()) || clipped!=gone(c.to_u64()) { fail std.Malformed { at:i } }
+        if !clipped { triangle(mut g,a,b,c) }
+    }
+    g
+}
+
+test "wristband basis and elbow rotation share the wrist axis" {
+    let p = watch_space(point(ORIGIN[0],ORIGIN[1],ORIGIN[2]))
+    assert dot(p,p)<0.0000001
+    let hand = watch_space(point(264.0,-62.0,845.0))
+    assert hand.x< -31.0 && hand.z.abs()<1.2
+    assert gone(20140)
+    assert !gone(100001)
+}

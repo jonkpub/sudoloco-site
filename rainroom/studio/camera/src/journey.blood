@@ -1,0 +1,686 @@
+namespace rainroom.camera
+
+// Destinations: 0 free floor, 1 laptop, 2 phone, 3 window, 4 seated wide, 5 sofa.
+@repr(C)
+pub struct Journey {
+    time: f64
+    x: f64
+    z: f64
+    yaw: f64
+    tx: f64
+    tz: f64
+    stride: f64
+    sit: f64
+    lid: f64
+    lean: f64
+    phone: f64
+    glass: f64
+    pan: f64
+    tilt: f64
+    wx: f64
+    wz: f64
+    couch: f64
+    detail: f64
+    subject: u32
+    goal: u32
+    moving: u32
+    manual: u32
+    pace: f64
+    next_x: f64
+    next_z: f64
+    tail: f64
+    follow: Follow
+}
+
+priv fn limit(x: f64, lo: f64, hi: f64) -> f64 { std.f64.max(lo, std.f64.min(hi, x)) }
+priv fn ease(v: f64) -> f64 {
+    let u = limit(v, 0.0, 1.0)
+    u * u * (3.0 - 2.0 * u)
+}
+priv fn mix(a: f64, b: f64, k: f64) -> f64 { a + (b - a) * k }
+priv fn approach(a: f64, b: f64, step: f64) -> f64 { a + limit(b - a, -step, step) }
+priv fn distance(x: f64, z: f64) -> f64 { std.f64.sqrt(x * x + z * z) }
+// Approach the open side. No walk through the parked chair or turn in place
+// behind the backrest is needed when standing up or returning from the glass.
+priv const DESK_X: f64 = -1.065
+priv const DESK_Z: f64 = 2.855
+
+@export("journey_size")
+pub fn journey_size() -> u32 { std.mem.size_of<Journey>().to_u32() }
+
+priv fn initial() -> Journey {
+    Journey { time: 0.0, x: -1.5438994648850346, z: 7.276432853693666, yaw: 0.09491186495561044, tx: DESK_X, tz: DESK_Z, stride: 0.765,
+        sit: 0.0, lid: 0.0, lean: 0.0, phone: 0.0, glass: 0.0, pan: 0.0, tilt: 0.0,
+        wx: DESK_X, wz: DESK_Z, couch: 0.0, detail: 0.0, subject: 0, goal: 1, moving: 0, manual: 0, pace: 0.0,
+        next_x:DESK_X,next_z:DESK_Z,tail:0.0,follow:steady(4.0/3.0,false) }
+}
+
+@export("begin")
+pub fn begin(mut j: Journey, skip: bool) {
+    j = initial()
+    if skip {
+        j.time = 10.0
+        j.x = DESK_X
+        j.z = DESK_Z
+        j.yaw = std.f64.PI/2.0
+        j.sit = 1.0
+        j.lid = 1.0
+        j.lean = 1.0
+    }
+}
+
+@export("destination")
+pub fn destination(mut j: Journey, goal: u32, x: f64, z: f64) {
+    rebase(mut j)
+    j.follow.grace = 0.0
+    j.goal = goal
+    j.manual = 0
+    j.tx = DESK_X
+    j.tz = DESK_Z
+    if goal == 3 {
+        j.tx = limit(x, -1.35, 1.35)
+        j.tz = -1.58
+    } else if goal >= 6 && goal <= 10 {
+        let v = visit(goal)
+        j.tx = v.x
+        j.tz = v.z
+    } else if goal == 5 {
+        j.tx = -4.14
+        j.tz = 6.24
+    } else if goal == 0 {
+        j.tx = limit(x,-6.04,6.04)
+        j.tz = limit(z,-1.8,8.48)
+        if blocked(j.tx,j.tz) {
+            let nearest = 999.0
+            for i in 0..CORNERS {
+                let d = distance(PX[i]-x,PZ[i]-z)
+                if d < nearest { nearest = d; j.tx = PX[i]; j.tz = PZ[i] }
+            }
+        }
+    }
+    waypoint(mut j)
+}
+
+// A light drag on the table or the edge of the phone releases the
+// close-up. Keep the content of either display outside this path.
+@export("release_view")
+pub fn release_view(mut j: Journey) {
+    if j.phone>0.0 { destination(mut j,1,0.0,0.0); return }
+    if j.lean>0.0 { destination(mut j,4,0.0,0.0); return }
+    destination(mut j,0,j.x,j.z)
+}
+
+@export("walk_target")
+pub fn walk_target(j: Journey,axis: u32) -> f64 {
+    if axis==0 { j.tx } else { j.tz }
+}
+
+@export("look")
+pub fn look(mut j: Journey, dx: f64, dy: f64) {
+    if j.detail > 0.0 { j.goal = 0; j.manual = 1 }
+    if j.lean == 0.0 {
+        j.follow.grace = 0.62
+        j.follow.rate = 0.0
+        // A close object fills the frame. Let a drag pull back before
+        // applying the full orbit sensitivity of the open floor.
+        let sensitivity = 0.004*(1.0-0.88*ease(j.detail))
+        j.pan = j.pan + dx*sensitivity*orbit_gain(j)
+        if j.glass > 0.0 { j.pan = limit(j.pan,-1.48,1.48) }
+        else { j.pan = std.f64.atan2(std.f64.sin(j.pan),std.f64.cos(j.pan)) }
+        j.tilt = limit(j.tilt + dy*sensitivity, -0.86, 0.82)
+    }
+}
+
+priv fn blocked(x: f64,z: f64) -> bool {
+    for i in 0..BLOCKS {
+        let k = i*4
+        if x > BOUNDS[k] && x < BOUNDS[k+1] && z > BOUNDS[k+2] && z < BOUNDS[k+3] { return true }
+    }
+    false
+}
+
+// Exact swept segment against expanded furniture, including diagonal corners.
+priv fn clear(x: f64,z: f64,a: f64,b: f64) -> bool {
+    for i in 0..BLOCKS {
+        let k = i*4
+        let l = BOUNDS[k]
+        let r = BOUNDS[k+1]
+        let t = BOUNDS[k+2]
+        let h = BOUNDS[k+3]
+        if std.f64.max(x,a)<=l || std.f64.min(x,a)>=r || std.f64.max(z,b)<=t || std.f64.min(z,b)>=h { continue }
+        if x == a || z == b { return false }
+        let p = (l-x)/(a-x)
+        let q = (r-x)/(a-x)
+        let u = (t-z)/(b-z)
+        let v = (h-z)/(b-z)
+        if std.f64.max(std.f64.min(p,q),std.f64.min(u,v)) < std.f64.min(std.f64.max(p,q),std.f64.max(u,v)) { return false }
+    }
+    true
+}
+
+priv fn waypoint(mut j: Journey) {
+    j.wx = j.tx
+    j.wz = j.tz
+    j.next_x = j.tx
+    j.next_z = j.tz
+    j.tail = 0.0
+    if clear(j.x,j.z,j.tx,j.tz) { return }
+    let best = 999.0
+    for a in 0..CORNERS {
+        let first = distance(PX[a]-j.x,PZ[a]-j.z)
+        if first < 0.00001 || !clear(j.x,j.z,PX[a],PZ[a]) { continue }
+        for b in 0..CORNERS {
+            let cost = first + COST[a*CORNERS+b] + distance(PX[b]-j.tx,PZ[b]-j.tz)
+            if cost < best && clear(PX[b],PZ[b],j.tx,j.tz) {
+                best = cost
+                j.wx = PX[a]
+                j.wz = PZ[a]
+                let next = NEXT[a*CORNERS+b].to_u64()
+                j.next_x = if a==b { j.tx } else { PX[next] }
+                j.next_z = if a==b { j.tz } else { PZ[next] }
+                j.tail = cost-first
+            }
+        }
+    }
+}
+
+priv fn steer(mut j: Journey, dt: f64, side: f64, forward: f64) {
+    if j.manual == 0 && distance(j.wx-j.x,j.wz-j.z) < 0.00001 { waypoint(mut j) }
+    let dx = j.wx-j.x
+    let dz = j.wz-j.z
+    if j.manual == 1 {
+        dx = side * std.f64.cos(j.pan) - forward * std.f64.sin(j.pan)
+        dz = -forward * std.f64.cos(j.pan) - side * std.f64.sin(j.pan)
+    }
+    let len = distance(dx,dz)
+    if len < 0.00001 { j.pace=0.0; return }
+    // The recorded feet travel 70 cm in each half-cycle. Use distance along
+    // the actual route, including any slide along a wall, as the gait clock.
+    // Slow the first step of a turn, long before the shoulders whip round.
+    let heading = std.f64.atan2(-dx,-dz)
+    let diff = heading-j.yaw
+    let steering = std.f64.atan2(std.f64.sin(diff),std.f64.cos(diff))
+    let manual = j.manual==1
+    let rotation = if manual { 4.85 } else { 3.9 }
+    let amount_turn = limit(steering,-dt*rotation,dt*rotation)
+    let speed = if manual { 2.28*std.f64.min(len,1.0) } else {
+        let facing = 1.0-ease((steering.abs()-0.12)/1.07)
+        let goal = std.f64.min(1.82,std.f64.sqrt(9.8*len))
+        let ramp = approach(j.pace,goal,dt*5.6)
+        ramp*(0.055+0.945*facing)
+    }
+    j.pace = speed
+    j.yaw += amount_turn
+    let amount = std.f64.min(1.0,dt * speed / len)
+    let nx = limit(j.x + dx * amount,-6.04,6.04)
+    let nz = limit(j.z + dz * amount,-1.8,8.48)
+    let old_x = j.x
+    let old_z = j.z
+    if clear(j.x,j.z,nx,nz) { j.x = nx; j.z = nz }
+    else {
+        if !blocked(nx,j.z) { j.x = nx }
+        if !blocked(j.x,nz) { j.z = nz }
+    }
+    let travel = distance(j.x-old_x,j.z-old_z)
+    if travel > 0.000001 {
+        j.moving = 1
+        j.stride += travel/1.40
+    }
+}
+
+@export("advance")
+pub fn advance(mut j: Journey, delta: f64, side: f64, forward: f64) {
+    let dt = limit(delta,0.0,0.12)
+    let x = j.x
+    let z = j.z
+    let keys = side!=0.0 || forward!=0.0
+    if keys && !j.follow.keys && j.follow.rest>0.45 && directing(j) {
+        rebase(mut j)
+        j.follow.run = 0.0
+    }
+    j.follow.keys = keys
+    travel(mut j,dt,side,forward)
+    follow_step(mut j,x,z,dt)
+}
+
+priv fn travel(mut j: Journey,dt: f64,side: f64,forward: f64) {
+    j.moving = 0
+    if j.time < 6.5 {
+        // Keep the pause at the reader in real time. Make room for the
+        // long crossing step on the turn into the door.
+        let turn = ease((j.time-1.23)/0.46)*(1.0-ease((j.time-2.06)/0.42))
+        j.time = std.f64.min(6.5,j.time + dt * (1.0-0.168*turn))
+        if j.time==6.5 { j.pace=1.435; j.moving=1 }
+        return
+    }
+    j.time = j.time + dt
+    if side != 0.0 || forward != 0.0 { j.goal = 0; j.manual = 1 }
+    let sitting = j.goal == 1 || j.goal == 2 || j.goal == 4
+    let arrived = distance(j.x-j.tx,j.z-j.tz) < 0.001 && j.manual == 0
+    if arrived || j.sit>0.0 || j.couch>0.0 || j.glass>0.0 { j.pace=0.0 }
+    if j.detail > 0.0 && j.subject != j.goal {
+        j.detail = approach(j.detail,0.0,dt/1.00)
+        return
+    }
+    let object = j.goal >= 6 && j.goal <= 10
+    if object && j.lean == 0.0 && j.glass == 0.0 && j.sit == 0.0 && j.couch == 0.0 {
+        j.subject = j.goal
+        let v = visit(j.goal)
+        if directing(j) {
+            j.pan = align(j.pan,v.azimuth,dt*0.72)
+            j.tilt = approach(j.tilt,0.0,dt*1.1)
+        }
+        if arrived {
+            j.yaw = align(j.yaw,v.face,dt*3.96)
+            let orbit = j.pan-v.azimuth
+            if directing(j) && std.f64.abs(std.f64.sin(orbit*0.5)) < 0.07 { j.detail = approach(j.detail,1.0,dt/1.04) }
+            return
+        }
+    }
+    if directing(j) && j.glass==0.0 && j.manual == 0 && (sitting || j.goal == 3 && !arrived || j.goal == 5 && !arrived) {
+        j.pan = approach(j.pan,0.0,dt*0.83)
+        j.tilt = approach(j.tilt,0.0,dt*1.1)
+    }
+    let at_desk = sitting && arrived
+    let aligned = directing(j) && j.pan.abs()<0.0001 && j.tilt.abs()<0.0001
+    let close = at_desk && j.sit==1.0 && j.lid==1.0 && j.goal!=4 && (j.lean>0.0 || aligned)
+    j.phone = approach(j.phone, if close && j.goal == 2 && j.lean == 1.0 { 1.0 } else { 0.0 }, dt/1.8)
+    if j.phone == 0.0 {
+        j.lean = approach(j.lean, if close { 1.0 } else { 0.0 }, dt / 1.65)
+    }
+    let outside = arrived && j.goal==3
+    // A look to either side belongs to the view through the glass. Ease it
+    // home before a long third-person boom would amplify the same angle.
+    let release = j.glass>0.0 && !outside
+    if release {
+        j.pan = align(j.pan,0.0,dt*1.54)
+        j.tilt = approach(j.tilt,0.0,dt*1.25)
+    }
+    // Finish turning toward the city before passing over Rowan. The same
+    // orbit stays live once the visitor is looking through the pane.
+    if outside && j.glass==0.0 {
+        if !directing(j) { return }
+        j.yaw = align(j.yaw,0.0,dt*3.96)
+        j.pan = align(j.pan,0.0,dt)
+        j.tilt = approach(j.tilt,0.0,dt)
+        if j.yaw.abs()>0.001 || j.pan.abs()>0.001 || j.tilt.abs()>0.001 { return }
+    }
+    j.glass = approach(j.glass, if outside { 1.0 } else { 0.0 }, dt / (if release { 1.56 } else { 1.37 }))
+    if j.lean > 0.0 || j.glass > 0.0 { return }
+    // If a destination changes while the hand still holds the lid, settle
+    // the mechanism before moving the chair. Taking the nearer end keeps a
+    // brief interruption short. Returning to the desk reverses naturally.
+    if !at_desk && j.sit==1.0 && j.lid>0.0 && j.lid<1.0 {
+        let end = if j.lid<0.5 { 0.0 } else { 1.0 }
+        j.lid = approach(j.lid,end,dt/1.32)
+        return
+    }
+    if at_desk && j.sit==0.0 && (!directing(j) || j.pan.abs()>0.9) { return }
+    let lounge = arrived && j.goal == 5
+    if arrived && (sitting || lounge || j.goal == 3) {
+        let facing = if lounge { -std.f64.PI/2.0 } else if sitting { std.f64.PI/2.0 } else { 0.0 }
+        let turn = facing-j.yaw
+        let diff = std.f64.atan2(std.f64.sin(turn),std.f64.cos(turn))
+        j.yaw = j.yaw + limit(diff,-dt*3.96,dt*3.96)
+        if std.f64.abs(diff)>dt*3.96 { return }
+        j.yaw = facing
+    }
+    j.couch = approach(j.couch,if lounge { 1.0 } else { 0.0 },dt/2.12)
+    j.sit = approach(j.sit, if at_desk { 1.0 } else { 0.0 }, dt / 2.08)
+    if j.sit == 1.0 { j.lid = approach(j.lid,1.0,dt / 1.32) }
+    if !arrived && j.sit == 0.0 && j.couch == 0.0 { steer(mut j,dt,side,forward) }
+}
+
+@export("value")
+pub fn value(j: Journey, index: u32) -> f64 {
+    match index {
+        0 => j.time
+        1 => mix(j.x,-4.89,ease(j.couch))
+        2 => mix(j.z,5.805,ease(j.couch))
+        3 => j.yaw
+        4 => j.stride
+        5 => ease(j.sit)
+        6 => ease(j.lid)
+        7 => j.lean
+        8 => j.phone
+        9 => j.glass
+        10 => j.moving.to_f64()
+        11 => j.goal.to_f64()
+        12 => j.pan
+        13 => j.tilt
+        14 => ease(j.couch)
+        _ => 0.0
+    }
+}
+
+// The lens follows Rowan through the open doorway, then settles into the
+// BloodGrip take at the chair. Positions and optical axes share one clock.
+priv fn shot(mut c: Camera, x: f64, y: f64, z: f64, ax: f64, ay: f64, az: f64, fov: f64) {
+    c.pose[0] = x
+    c.pose[1] = y
+    c.pose[2] = z
+    c.pose[3] = std.f64.atan2(ay-y,distance(ax-x,az-z))
+    c.pose[4] = std.f64.atan2(x-ax,z-az)
+    c.pose[6] = fov
+}
+
+@export("compose")
+pub fn compose(mut c: Camera, j: Journey, root_x: f64, root_z: f64) {
+    let t = j.time
+    c.pose[5] = -1.69 * ease(j.lid)
+    if t < 6.5 {
+        let follow = ease(t / 3.0)
+        let cross = ease((t-3.86)/2.64)
+        let travel = ease((t-1.6)/4.0)
+        let x = mix(mix(-1.85,0.24,follow),-1.36,travel)
+        let z = mix(12.49,10.06,cross) - 0.72 * ease((t-4.95)/1.55)
+        shot(mut c,x,1.19,z,root_x,0.38,root_z-0.1,64.0)
+        return
+    }
+    let seated = ease(j.sit)
+    let enter = ease((t-6.5)/1.74)
+    let start = ease((t-6.5)/1.0)
+    // Orbit the actor, rather than turning a stationary lens away from him.
+    // As the boom runs out of space, lift it over his head inside the room.
+    let sofa = ease(j.couch)
+    let orbit = 1.0-ease(j.glass/0.635)
+    let walk = walk_mix(j)
+    let angle = (j.pan+j.follow.swing*walk)*orbit + 1.12*sofa + 0.53*(1.0-ease((t-6.5)/2.0))
+    let px = value(j,1)
+    let pz = value(j,2)
+    let detail = ease(j.detail)
+    let v = visit(j.subject)
+    let radius = mix((3.54-0.45*sofa)*std.f64.cos(j.tilt*orbit*0.6),v.radius,detail)
+    // Move the orbit centre into the chair with Rowan. Blending two
+    // world-space eye positions could sweep the lens through his head;
+    // blending signed yaws would jump halfway around the room at ±π.
+    let chair = 0.0
+    if seated>0.0 {
+        let x = mix(px,DESK_SHOT[0],seated)
+        let z = mix(pz+radius,DESK_SHOT[2],seated)
+        px = mix(px,0.0,seated)
+        pz = mix(pz,2.51,seated)
+        radius = distance(x-px,z-pz)
+        chair = std.f64.atan2(x-px,z-pz)
+        angle += chair
+    }
+    let tip = boom_tip(px,pz,radius*std.f64.sin(angle),radius*std.f64.cos(angle),detail)
+    let third_x = tip[0]
+    let third_z = tip[1]
+    let boom = distance(third_x-px,third_z-pz)
+    let rise = 1.0-ease((boom-0.32)/2.76)
+    let height = mix(limit(1.46+0.17*j.follow.speed*walk-j.tilt*orbit*1.8-0.37*sofa,0.88,2.85),2.95,rise)
+    // Keep the camera below the pendant and away from the paper palm.
+    let pendant = ease((third_x+0.72)/1.4)*ease((6.09-third_x)/1.4)*ease((1.55-std.f64.abs(third_z-6.98))/1.35)
+    // Keep the lead end of the pendant out of the narrow aisle's cap ray.
+    let aisle = ease((px+0.33)/0.63)*ease((1.24-px)/0.76)*ease((pz-5.33)/0.78)*ease((7.33-pz)/0.62)
+    let lower = mix(ease((boom-0.68)/1.64),ease((boom-0.42)/1.13),aisle)
+    height = mix(height,std.f64.min(height,1.705),pendant*lower)
+    let palm = ease((-third_x-2.4)/2.1)*ease((2.43-third_z)/1.90)
+    height = mix(height,2.96,palm)
+    height = mix(height,v.height,detail)
+    // Raise the boom above the vase, lantern and folded leaves; the two
+    // hanging globes must instead be passed below their suspension cords.
+    let dx = std.f64.abs(third_x-3.56)
+    let dz = std.f64.abs(third_z-6.135)
+    let pass = ease((2.29-dx)/1.52)*ease((1.76-dz)/1.37)
+    let vase = mix(pass,ease((1.61-dx)/0.90)*ease((1.16-dz)/0.85),detail)
+    // A shoulder can be behind the counter even when the lens is outside
+    // its footprint. Raise the near part of that sightline under the
+    // pendant; do not take a visitor's horizontal angle away from them.
+    let stems = bough(px,pz,third_x-px,third_z-pz)*(1.0-detail)*walk
+    height = mix(height,std.f64.max(height,1.76),std.f64.max(vase,stems))
+    let lamp = ease((1.02-distance(third_x+4.93,third_z-1.622))/0.43)
+    height = mix(height,std.f64.max(height,1.02),lamp)
+    let globe = ease((2.39-distance(third_x+4.55,third_z-5.876))/1.25)
+    height = mix(height,std.f64.min(height,1.72),globe*ease((boom-0.68)/1.64))
+    let x = mix(-1.36,third_x,enter)
+    let z = mix(9.34,third_z,start)
+    let target_y = 0.13-0.41*sofa
+    shot(mut c,x,mix(1.19,height,enter),z,mix(px,v.ax,detail),mix(mix(0.38,target_y,enter),v.ay,detail),mix(pz-0.1*(1.0-enter),v.az,detail),mix(64.0+6.0*rise,52.0,detail))
+    // If a wall shortens the boom, looking straight down at the root makes
+    // heading extremely sensitive to millimetres of lateral travel. Rotate
+    // with the requested orbit until the camera has space to swing again.
+    let delta = angle-c.pose[4]
+    let offset = std.f64.atan2(std.f64.sin(delta),std.f64.cos(delta))
+    let edge = 1.0-limit(boom,0.0,1.0)
+    let keep = edge*edge
+    c.pose[4] += keep*enter*(1.0-detail)*offset
+    compose_walk(mut c,j.follow,walk*orbit,boom,height)
+    c.pose[1] = mix(c.pose[1],DESK_SHOT[1],seated)
+    c.pose[3] = mix(c.pose[3],DESK_SHOT[3],seated)
+    c.pose[4] += DESK_SHOT[4]*seated-chair
+    c.pose[6] = mix(c.pose[6],DESK_SHOT[6],seated)
+    if j.lean > 0.0 {
+        let frame = j.lean * 45.0
+        let a = std.f64.floor(frame).to_u64()
+        let b = if a < 45 { a+1 } else { a }
+        for k in 0..7 {
+            c.pose[k] = mix(PUSH[a*7+k],PUSH[b*7+k],frame-a.to_f64())
+        }
+        let arc = std.f64.sin(j.lean * std.f64.PI)
+        // Follow the display past the shoulder. The keyboard and cuffs pass
+        // below the frame for the switch to the articulated close-up arms.
+        let focus = std.f64.max(0.0,1.0-((j.lean-0.685)/0.305)*((j.lean-0.685)/0.305))
+        let lift = focus*focus
+        c.pose[0] += 0.11*lift
+        c.pose[1] += 0.52*arc*arc+0.07*lift
+        c.pose[2] -= 0.27*lift
+        c.pose[3] += -0.27*arc*arc+0.096*lift
+        c.pose[4] += 0.256*lift
+        c.pose[6] -= 7.0*lift
+        if j.phone > 0.0 {
+            let u = j.phone * 30.0
+            let p = std.f64.floor(u).to_u64()
+            let q = if p < 30 { p+1 } else { p }
+            let m = mix(HANDOFF[p*3],HANDOFF[q*3],u-p.to_f64())
+            // Look ahead to the hand on the desk. As the phone rises, let
+            // the eyes follow it back up to a working distance of 44 cm.
+            let glance: [f64; 7] = [0.228,0.442,2.377,-0.735,-0.458,-1.69,51.0]
+            let lead = (1.0-std.f64.cos(std.num.clamp(j.phone/0.435,0.0,1.0)*std.f64.PI))*0.5
+            let track = (1.0-std.f64.cos(std.num.clamp((j.phone-0.50)/0.49,0.0,1.0)*std.f64.PI))*0.5
+            let pan = track*(0.84+0.16*m)
+            for k in 0..7 { c.pose[k] = mix(mix(c.pose[k],glance[k],lead),PHONE_SHOT[k],pan) }
+            c.pose[1] += mix(HANDOFF[p*3+1],HANDOFF[q*3+1],u-p.to_f64())
+            c.pose[6] += mix(HANDOFF[p*3+2],HANDOFF[q*3+2],u-p.to_f64())
+        }
+    }
+    // Cross the brim at the crest, then lower to eye height. The lens is
+    // already over the sill when we begin the descent. Unwind a visitor's
+    // look while still in POV so the cap cannot reappear on the way back.
+    let eye = ease(j.glass)
+    let crest = ease(j.glass/0.64)*(1.0-ease((j.glass-0.743)/0.257))
+    let push = ease(j.glass/0.802)
+    let free = ease((j.glass-0.48)/0.52)
+    c.pose[0] = mix(c.pose[0],j.x,push)
+    c.pose[1] = mix(c.pose[1],1.30,eye)+0.66*crest
+    c.pose[2] = mix(c.pose[2],j.z-0.12,push)
+    c.pose[3] = mix(c.pose[3],-0.105,eye)+0.047*crest+j.tilt*free*free
+    c.pose[4] = mix(c.pose[4],0.0,push)+j.pan*free
+    c.pose[6] = mix(c.pose[6],70.0,eye)
+}
+
+test "one journey from the landing to the shell, window and back" {
+    let j = initial()
+    for _ in 0..450 { advance(mut j,0.04,0.0,0.0) }
+    assert j.lean == 1.0 && j.lid == 1.0
+    destination(mut j,3,0.0,0.0)
+    for _ in 0..300 {
+        advance(mut j,0.04,0.0,0.0)
+        assert !blocked(j.x,j.z)
+    }
+    assert j.glass == 1.0
+    destination(mut j,2,0.0,0.0)
+    for _ in 0..350 { advance(mut j,0.04,0.0,0.0) }
+    assert j.phone == 1.0
+}
+
+@export("door")
+pub fn door(t: f64) -> f64 { 1.49 * (1.0 - ease((t-7.23)/1.42)) }
+@export("settle")
+pub fn settle(mut j: Journey) {
+    let adjust = j.goal==0 && j.manual==0 && distance(j.x-j.tx,j.z-j.tz)>0.6
+    let reduced = j.follow.reduced
+    j.follow = steady(j.follow.aspect,true)
+    for _ in 0..420 { advance(mut j,0.08,0.0,0.0) }
+    j.follow.reduced = reduced
+    if adjust { j.pan = align(j.pan,j.pan+clear_angle(j,0.0,0.0,0.0),1.07) }
+}
+@export("room_mode")
+pub fn room_mode(j: Journey) -> u32 {
+    if j.detail == 1.0 && j.subject == j.goal { return j.goal }
+    if j.couch == 1.0 { return 5 }
+    if j.phone == 1.0 { return 2 }
+    if j.lean == 1.0 && j.phone == 0.0 && j.goal == 1 { return 1 }
+    if j.glass == 1.0 { return 3 }
+    if j.sit == 1.0 && j.lid == 1.0 && j.lean == 0.0 && j.goal == 4 { return 4 }
+    0
+}
+
+test "keyboard moves only the actor after leaving a device" {
+    let j = initial()
+    begin(mut j,true)
+    assert room_mode(j) == 1
+    destination(mut j,3,0.5,0.0)
+    settle(mut j)
+    assert room_mode(j) == 3
+    look(mut j,100.0,0.0)
+    assert j.pan == 0.4
+    for _ in 0..45 { advance(mut j,0.04,1.0,0.0) }
+    assert room_mode(j) == 0 && j.x > 0.8
+    destination(mut j,1,0.0,0.0)
+    settle(mut j)
+    assert room_mode(j) == 1
+}
+test "returning from a window look eases the optical axis back to the desk" {
+    let j = initial()
+    begin(mut j,true)
+    destination(mut j,3,0.0,0.0)
+    settle(mut j)
+    look(mut j,270.0,55.0)
+    destination(mut j,1,0.0,0.0)
+    advance(mut j,0.04,0.0,0.0)
+    assert j.pan > 0.9 && j.tilt > 0.0
+    settle(mut j)
+    assert j.pan == 0.0 && j.tilt == 0.0 && room_mode(j) == 1
+}
+
+test "sofa route clears the table, sits facing the room and walks back" {
+    let j = initial()
+    begin(mut j,true)
+    destination(mut j,5,0.0,0.0)
+    for _ in 0..400 {
+        advance(mut j,0.03,0.0,0.0)
+        assert !blocked(j.x,j.z)
+        assert j.sit*j.couch == 0.0
+    }
+    assert room_mode(j) == 5
+    assert value(j,1) == -4.89 && value(j,2) == 5.805
+    destination(mut j,3,0.0,0.0)
+    settle(mut j)
+    assert room_mode(j) == 3 && j.couch == 0.0
+    destination(mut j,5,0.0,0.0)
+    settle(mut j)
+    assert room_mode(j) == 5
+    destination(mut j,1,0.0,0.0)
+    settle(mut j)
+    assert room_mode(j) == 1
+}
+
+test "manual diagonals cannot cut through a furniture corner" {
+    assert !clear(-2.12,2.60,-2.00,2.68)
+    assert clear(-2.12,2.60,-2.20,2.68)
+    let j = initial()
+    j.time = 10.0
+    for i in 0..1900 {
+        look(mut j,17.0,0.0)
+        advance(mut j,0.045,if i%90 < 45 { 1.0 } else { -1.0 },1.0)
+        assert !blocked(j.x,j.z)
+    }
+}
+
+test "the desk approach stops beside the backrest, including after a walk round the chair" {
+    let j = initial()
+    begin(mut j,true)
+    for side in [-1.0f64,1.0] {
+        destination(mut j,0,side*2.2,4.6)
+        settle(mut j)
+        destination(mut j,1,0.0,0.0)
+        for _ in 0..350 {
+            advance(mut j,0.025,0.0,0.0)
+            if j.sit>0.0 {
+                assert distance(j.x-DESK_X,j.z-DESK_Z)<0.001
+                assert std.f64.abs(std.f64.cos(j.yaw)) < 0.0001
+            }
+            assert !blocked(j.x,j.z)
+        }
+        assert room_mode(j)==1
+    }
+    assert blocked(0.0,3.1)
+    assert !blocked(DESK_X,DESK_Z)
+}
+
+
+test "the hand settles the lid before any interrupted stand or return" {
+    for stop in [0.1f64,0.39,0.51,0.87] {
+        let j = initial()
+        begin(mut j,true)
+        j.lean = 0.0
+        j.lid = stop
+        destination(mut j,5,0.0,0.0)
+        for _ in 0..50 {
+            let old = j.lid
+            advance(mut j,1.0/60.0,0.0,0.0)
+            if old>0.0 && old<1.0 { assert j.sit==1.0 }
+            assert (j.lid-old).abs()<0.013
+        }
+        assert j.lid==(if stop<0.5 { 0.0 } else { 1.0 })
+        assert j.sit<1.0
+        destination(mut j,1,0.0,0.0)
+        settle(mut j)
+        assert room_mode(j)==1 && j.lid==1.0
+    }
+}
+
+test "a visitor coming from the side faces the window before the push" {
+    let j = initial()
+    begin(mut j,true)
+    destination(mut j,5,0.0,0.0)
+    settle(mut j)
+    destination(mut j,3,-0.2,0.0)
+    for _ in 0..400 {
+        advance(mut j,0.04,0.0,0.0)
+        if j.glass>0.0 { assert j.yaw.abs()<0.001 && j.pan.abs()<0.001 }
+    }
+    assert room_mode(j)==3
+}
+
+
+test "the doorway finishes on the recorded footfall and the next step is continuous" {
+    let j = initial()
+    j.time = 6.49
+    advance(mut j,0.02,0.0,0.0)
+    assert j.time==6.5 && j.moving==1
+    assert (j.stride-0.765).abs()<0.001
+    let x = j.x
+    let z = j.z
+    advance(mut j,1.0/60.0,0.0,0.0)
+    let d = distance(j.x-x,j.z-z)
+    assert d>0.018 && d<0.029
+    assert (j.stride-0.765-d/1.4).abs()<0.000001
+}
+
+test "direction changes slow the approach and limit the angular step" {
+    let j = initial()
+    j.time = 20.0
+    j.yaw = std.f64.PI
+    let t = 1.0/60.0
+    for i in 0..380 {
+        let prev = j.yaw
+        advance(mut j,t,0.0,0.0)
+        let change = j.yaw-prev
+        assert std.f64.atan2(std.f64.sin(change),std.f64.cos(change)).abs()<=4.01*t
+        if i<20 { assert j.z>7.15 }
+    }
+    assert j.sit>0.0
+}

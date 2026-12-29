@@ -1,0 +1,246 @@
+namespace rainroom.camera
+
+// Only scene gestures reach this state. A hover can reveal a label and a
+// notification can draw the eye, but neither changes a destination. Never
+// forward a pointer that began on the room as a press on a live device.
+@repr(C)
+pub struct Attention {
+    mode: u32
+    previous: u32
+    hover: i32
+    pending: i32
+    used: u32
+    input: u32
+    session: u32
+    still: f64
+    held: f64
+    elapsed: f64
+    wheel: f64
+    wheel_idle: f64
+    exhausted: bool
+    notice: f64
+    last_edge: f64
+    footfall: f64
+    read_phone: bool
+    receipt: f64
+    shell: bool
+}
+
+priv fn neutral_attention() -> Attention {
+    Attention { mode:0,previous:0,hover:-1,pending:0,used:0,input:0,session:0,
+        still:10.0,held:0.0,elapsed:0.0,wheel:0.0,wheel_idle:0.0,exhausted:false,
+        notice:0.0,last_edge:5.0,footfall:1.0,read_phone:false,receipt:0.0,shell:false }
+}
+
+@export("attention_size")
+pub fn attention_size() -> u32 { std.mem.size_of<Attention>().to_u32() }
+
+@export("attention_init")
+pub fn attention_init(mut a: Attention) { a = neutral_attention() }
+
+// 1 pointer, 2 keyboard, 3 touch, 4 live display, 5 drag, 6 edge, 7 leave.
+@export("attend")
+pub fn attend(mut a: Attention,input: u32,id: i32) {
+    if a.hover!=id { a.held=0.0 }
+    a.hover = id
+    a.input = input
+    a.still = if input==7 { 10.0 } else { 0.0 }
+    if input==6 || input==3 { a.last_edge=0.0 }
+    if input==2 || input==5 { a.used=1 }
+    if input==2 || input==5 || input==7 { a.pending=0 }
+    if input==4 || input==7 { a.last_edge=5.0 }
+}
+
+// Encode a signed print side along with a deliberate action. An intervening
+// selection cancels it, even if the old destination is subsequently revisited.
+@export("intend")
+pub fn intend(mut a: Attention,id: u32,side: i32,direct: bool) {
+    a.pending = 0
+    a.hover = -1
+    a.held = 0.0
+    a.used = 1
+    if direct && id>=6 && id<=10 { a.pending = id.to_i32()*4 + (if side<0 { 1 } else if side>0 { 2 } else { 0 }) }
+    if direct && id==0 { a.footfall=0.0 }
+}
+
+@export("on_arrival")
+pub fn on_arrival(mut a: Attention,goal: u32,mode: u32) -> i32 {
+    if a.pending/4!=goal.to_i32() { a.pending=0 }
+    if mode==0 || mode!=goal { return 0 }
+    let action = a.pending
+    a.pending = 0
+    action
+}
+
+// A trackpad momentum tail belongs to the same gesture. Suppress repeats
+// until it ends so one scroll never takes a visitor all the way into the hallway.
+@export("pull")
+pub fn pull(mut a: Attention,delta: f64) -> i32 {
+    if !std.f64.is_finite(delta) || delta==0.0 { return 0 }
+    if a.wheel_idle>0.19 || a.wheel*delta<0.0 && delta.abs()>4.0 {
+        a.wheel = 0.0
+        a.exhausted = false
+    }
+    a.wheel_idle = 0.0
+    if a.exhausted { return 0 }
+    a.wheel += delta
+    if a.wheel.abs()<42.0 { return 0 }
+    a.exhausted = true
+    if a.wheel>0.0 { 1 } else { -1 }
+}
+
+@export("attention_frame")
+pub fn attention_frame(mut a: Attention,dt: f64,mode: u32,session: u32,moving: bool) -> u32 {
+    let d = limit(dt,0.0,0.12)
+    if a.mode!=mode {
+        a.previous = a.mode
+        a.mode = mode
+        a.elapsed = 0.0
+        a.hover = -1
+        a.held = 0.0
+    }
+    if a.session!=session {
+        a.session = session
+        a.notice = 0.0
+        a.receipt = 0.0
+        if session<3 { a.read_phone=false; a.shell=false }
+    }
+    if mode==2 { a.receipt += d }
+    if mode==2 && session==3 { a.read_phone=true }
+    a.still += d
+    a.held += d
+    a.wheel_idle += d
+    a.last_edge += d
+    a.footfall = std.f64.min(1.0,a.footfall+d/0.63)
+    a.elapsed += d
+    let pending = session==3 && mode==1 && !a.read_phone
+    if pending { a.notice += d }
+    let flags: u32 = 0
+    if a.last_edge<1.85 { flags |= 1 }
+    if a.hover>0 && a.input==1 && a.held>0.28 && a.still<2.55 && !moving { flags |= 2 }
+    // Only during the first quiet pause at the unpaired desk. Keep the
+    // invitation inside the computer's own menu bar and out of the way of
+    // typing, clicked menus, and the visitor's next action.
+    if mode==1 && session==9 && !moving && a.elapsed>4.6 && a.elapsed<10.8
+        && a.still>2.2 && a.input!=2 && a.input!=5 { flags |= 32768 }
+    if pending && a.notice>1.1 { flags |= 4 }
+    if pending && a.notice>2.8 && a.notice<6.5 { flags |= 8 }
+    if (mode>=6 || mode==3 || mode==5) && (a.still<2.45 || a.elapsed<2.25) && a.input!=5 { flags |= 16 }
+    if !moving && mode==0 && a.input==2 && a.still<1.2 { flags |= 32 }
+    if a.footfall<1.0 { flags |= 64 }
+    if mode==1 && session==7 || mode==2 && session==7 { flags |= 128 }
+    // The real guest result is the only source for receipt hints. Never
+    // suggest a shell while waiting, after a decline or after a restart.
+    if mode==2 && a.elapsed>0.25 {
+        if session==4 && a.receipt>0.45 { flags |= 256 }
+        if a.receipt>=0.25 && a.receipt<10.0 {
+            if session==5 { flags |= 512 }
+            if session==6 { flags |= 1024 }
+        }
+    }
+    if !moving && a.elapsed>1.6 && a.elapsed<5.8 && a.still>1.1 {
+        if mode==5 { flags |= 2048 }
+        if mode==3 { flags |= 4096 }
+        if mode==4 || (mode==0 && a.used!=0) { flags |= 8192 }
+    }
+    if mode==1 && session==5 && !a.shell && a.elapsed>1.0 && a.elapsed<8.0 { flags |= 16384 }
+    flags
+}
+
+@export("touch_ring")
+pub fn touch_ring(a: Attention,field: u32) -> f64 {
+    let t = a.footfall
+    if field==0 { 0.055+0.105*(1.0-(1.0-t)*(1.0-t)) }
+    else { 0.85*(1.0-ease(t)) }
+}
+
+test "a glance cannot operate anything and a retarget cancels pending use" {
+    let a = neutral_attention()
+    attend(mut a,1,8)
+    for _ in 0..45 { let _ = attention_frame(mut a,0.016,0,3,false) }
+    assert on_arrival(mut a,8,8)==0
+    intend(mut a,8,-1,true)
+    assert on_arrival(mut a,8,0)==0
+    assert on_arrival(mut a,7,0)==0
+    assert on_arrival(mut a,8,8)==0
+    intend(mut a,8,1,true)
+    assert on_arrival(mut a,8,8)==34
+    assert on_arrival(mut a,8,8)==0
+}
+
+test "one scroll releases one view, a review cue stays quiet after seeing the phone" {
+    let a = neutral_attention()
+    assert pull(mut a,19.0)==0 && pull(mut a,25.0)==1
+    for _ in 0..40 {
+        assert pull(mut a,56.0)==0
+        let _ = attention_frame(mut a,0.033,1,3,false)
+    }
+    assert (attention_frame(mut a,0.0,1,3,false)&4)!=0
+    for _ in 0..3 { let _ = attention_frame(mut a,0.1,2,3,false) }
+    assert pull(mut a,56.0)==1
+    assert (attention_frame(mut a,0.1,1,3,false)&4)==0
+}
+
+// Commit to exactly one spread on release. Small diagonal corrections
+// belong to the current view, not to a turn of the page.
+@export("paper_swipe")
+pub fn paper_swipe(dx: f64,dy: f64,width: f64) -> i32 {
+    if !std.f64.is_finite(dx) || !std.f64.is_finite(dy) { return 0 }
+    if dx.abs()<limit(width*0.048,30.0,74.0) || dx.abs()<dy.abs()*1.35 { return 0 }
+    if dx>0.0 { -1 } else { 1 }
+}
+
+test "a swipe is horizontal and long enough to change the paper" {
+    assert paper_swipe(5.0,0.0,390.0)==0
+    assert paper_swipe(-38.0,1.0,390.0)==1
+    assert paper_swipe(96.0,-2.0,1920.0)== -1
+    assert paper_swipe(96.0,90.0,1920.0)==0
+}
+
+@export("shell_seen")
+pub fn shell_seen(mut a: Attention) { a.shell = true }
+
+test "receipt comes from Linux and the shell invitation respects the phone" {
+    let a = neutral_attention()
+    for session in [3u32,4,5,6,7] {
+        for _ in 0..10 { let _ = attention_frame(mut a,0.1,2,session,false) }
+        let flags = attention_frame(mut a,0.1,2,session,false)
+        assert ((flags&256)!=0)==(session==4)
+        assert ((flags&512)!=0)==(session==5)
+        assert ((flags&1024)!=0)==(session==6)
+    }
+    for _ in 0..20 { let _ = attention_frame(mut a,0.1,1,5,false) }
+    assert (attention_frame(mut a,0.1,1,5,false)&16384)!=0
+    shell_seen(mut a)
+    assert (attention_frame(mut a,0.1,1,5,false)&16384)==0
+    let _ = attention_frame(mut a,0.1,1,0,false)
+    assert !a.shell
+}
+
+test "input interrupts pending use even before a walk can change goals" {
+    let a = neutral_attention()
+    for action in [2u32,5,7] {
+        intend(mut a,6,0,true)
+        attend(mut a,action,-1)
+        assert on_arrival(mut a,6,6)==0
+    }
+    attend(mut a,1,9)
+    let flags = attention_frame(mut a,0.0,0,3,false)
+    assert (flags&2)==0
+}
+
+
+test "only the idle unpaired desk can suggest the computer menu" {
+    let a = neutral_attention()
+    for i in 0..50 {
+        let mask=attention_frame(mut a,0.1,1,9,false)
+        if i<44 { assert (mask&32768)==0 }
+    }
+    assert (attention_frame(mut a,0.1,1,9,false)&32768)!=0
+    assert (attention_frame(mut a,0.1,1,10,false)&32768)==0
+    attend(mut a,4,-1)
+    assert (attention_frame(mut a,0.1,1,9,false)&32768)==0
+    attend(mut a,2,-1)
+    for i in 0..56 { assert (attention_frame(mut a,0.1,1,9,false)&32768)==0 }
+    for i in 0..60 { assert (attention_frame(mut a,0.1,2,9,false)&32768)==0 }
+}

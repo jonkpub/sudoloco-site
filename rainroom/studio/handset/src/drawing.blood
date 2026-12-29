@@ -1,0 +1,157 @@
+namespace handset
+
+// Retained drawing commands in phone points. The native Blood build writes
+// this list once; the small browser adapter supplies fonts, paths and pixels
+// from the real Rune and Unkernel framebuffers. Taps share the art bounds.
+@derive(std.Json)
+priv struct Mark {
+    kind: str
+    text: str
+    ink: str
+    a: Vec<f64>
+    show: u32
+}
+@derive(std.Json)
+priv struct Panel {
+    id: u32
+    name: str
+    base: str
+    cue: str
+    focus: u32
+    marks: Vec<Mark>
+    gate: u32
+}
+priv fn panel(id: u32,name: str,base: str,tip: str,focus: u32) -> Panel {
+    Panel { id:id,name:name.clone(),base:base.clone(),cue:tip.clone(),focus:focus,marks:[],gate:0 }
+}
+priv fn mark(mut p: Panel,k: str,t: str,c: str,a: [f64;6]) {
+    p.marks.push(Mark { kind:k.clone(),text:t.clone(),ink:c.clone(),a:[a[0],a[1],a[2],a[3],a[4],a[5]],show:p.gate })
+}
+priv fn box(mut p: Panel,x: f64,y: f64,w: f64,h: f64,r: f64,c: str) {
+    mark(mut p,"fill","",c,[x,y,w,h,r,0.0])
+}
+priv fn border(mut p: Panel,x: f64,y: f64,w: f64,h: f64,r: f64,c: str,weight: f64) {
+    mark(mut p,"edge","",c,[x,y,w,h,r,weight])
+}
+priv fn dot(mut p: Panel,x: f64,y: f64,r: f64,c: str) {
+    box(mut p,x-r,y-r,r*2.0,r*2.0,r,c)
+}
+priv fn glaze(mut p: Panel,x: f64,y: f64,w: f64,h: f64,r: f64,c: str) {
+    mark(mut p,"glass","",c,[x,y,w,h,r,13.5])
+    border(mut p,x+0.5,y+0.5,w-1.0,h-1.0,r-0.5,"#ffffff38",0.78)
+}
+priv fn shade(mut p: Panel,x: f64,y: f64,w: f64,h: f64,r: f64,start: str,end: str) {
+    mark(mut p,"gradient",end,start,[x,y,w,h,r,0.0])
+}
+priv fn sprite(mut p: Panel,name: str,x: f64,y: f64,w: f64,h: f64,r: f64) {
+    mark(mut p,"image",name,"",[x,y,w,h,r,0.0])
+}
+priv fn label(mut p: Panel,text: str,x: f64,y: f64,sz: f64,weight: f64,color: str,alignment: f64,width: f64) {
+    mark(mut p,"text",text,color,[x,y,sz,weight,alignment,width])
+}
+priv fn line(mut p: Panel,text: str,x: f64,y: f64,sz: f64,weight: f64,c: str) {
+    label(mut p,text,x,y,sz,weight,c,0.0,0.0)
+}
+priv fn mid(mut p: Panel,text: str,x: f64,y: f64,sz: f64,weight: f64,c: str) {
+    label(mut p,text,x,y,sz,weight,c,1.0,0.0)
+}
+priv fn rule(mut p: Panel,x: f64,y: f64,width: f64) { box(mut p,x,y,width,0.65,0.0,"#ffffff24") }
+priv fn path(mut p: Panel,d: str,x: f64,y: f64,size: f64,color: str,width: f64) {
+    mark(mut p,"path",d,color,[x,y,size,width,0.0,0.0])
+}
+priv fn tap(mut p: Panel,id: u32,title: str,x: f64,y: f64,w: f64,h: f64) {
+    mark(mut p,"tap",title,"",[x,y,w,h,id.to_f64(),0.0])
+}
+priv fn mask(mut p: Panel,k: u32) { p.gate=k }
+priv fn start_scroll(mut p: Panel,y: f64) { mark(mut p,"scroll","","",[0.0,y,390.0,827.0-y,0.0,0.0]) }
+priv fn end_scroll(mut p: Panel) { mark(mut p,"end","","",[0.0;6]) }
+priv fn shadow(mut p: Panel,blur: f64,y: f64,color: str) {
+    mark(mut p,"shadow","",color,[blur,y,0.0,0.0,0.0,0.0])
+}
+priv fn plain(mut p: Panel) { shadow(mut p,0.0,0.0,"transparent") }
+priv const INK: str = "#f9f9fb"
+priv const SUB: str = "#bbbbc1"
+priv const BLUE: str = "#4792ff"
+priv const GOLD: str = "#eed094"
+priv const PAPER: str = "#151519"
+priv fn glyph(name: str) -> str {
+    match name {
+        "back" => "M15.7 3.7 7.4 12l8.3 8.3"
+        "next" => "M8 4l8 8-8 8"
+        "up" => "M3 16l9-9 9 9"
+        "cross" => "M5 5l14 14M19 5 5 19"
+        "plus" => "M12 3v18M3 12h18"
+        "tick" => "M3 13l6 6L21 5"
+        "slant" => "M6 18 18 6M8 6h10v10"
+        "search" => "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"
+        "share" => "M8 8H6Q4 8 4 10v10q0 2 2 2h12q2 0 2-2V10q0-2-2-2h-2M12 15V1M7.5 5.5 12 1l4.5 4.5"
+        "square" => "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2M12 6v12M6 12h12"
+        "tab" => "M10 7h9q3 0 3 3v9q0 3-3 3h-9q-3 0-3-3v-9q0-3 3-3ZM7 17H5q-3 0-3-3V5q0-3 3-3h9q3 0 3 3v2"
+        "page" => "M4 3h10v7H4zM4 15h16M4 20h13"
+        "bookmark" => "M5 21V4q0-2 2-2h10q2 0 2 2v17l-7-5Z"
+        "reading" => "M9.3 12.5a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0ZM23 12.5a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0ZM9.3 12q2.4-2 5 0"
+        "book" => "M12 6Q8 2 1 5v15q7-3 11 0 4-3 11 0V5q-7-3-11 1v14M18 0v9M14 4h8"
+        "star" => "M12 1.7l3 7 7.4.5-5.7 5 1.9 7.3-6.6-3.9-6.6 3.9 1.9-7.3-5.7-5L9 8.7Z"
+        "find" => "M13 21H5q-2 0-2-2V5q0-2 2-2h12q2 0 2 2v5M7 7h8M7 11h5M7 15h2M20 16a4 4 0 1 1-8 0 4 4 0 0 1 8 0M19 19l4 4"
+        "scale" => "M8 3a9 9 0 1 1-.1 0M7 12h10M12 7v10"
+        "hide" => "M3 3l18 18M10 5a13 13 0 0 1 12 7q-1 3-4 5M5 7q-2 2-3 5 5 8 14 6M9 9a4 4 0 0 0 6 6"
+        "bulb" => "M7 13a7 7 0 1 1 10 0l-2 3H9ZM9 19h6M10 22h4"
+        "puzzle" => "M3 5h6a3 3 0 1 1 6 0h5v5a3 3 0 1 1 0 6v5H3v-6a3 3 0 1 0 0-5Z"
+        "shield" => "M12 2 3 5v6q0 7 9 11 9-4 9-11V5ZM12 2v20"
+        "reload" => "M18 7A8 8 0 1 1 12 4h4M12 1l4 3-4 4"
+        "pen" => "M3 20l2-6L17 2l5 5-12 12-7 2M14 5l5 5"
+        "copy" => "M7 7h10v15H3V7h4M8 7V2h9l5 5v10h-5M16 2v6h6"
+        "print" => "M6 9V2h12v7M6 18H2V9h20v9h-4M6 14h12v8H6ZM18 12h1"
+        "layers" => "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"
+        "camera" => "M3 6h4l2-3h6l2 3h4q2 0 2 2v10q0 2-2 2H3q-2 0-2-2V8q0-2 2-2ZM17 13a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM19 9h.2"
+        "face" => "M2 8V5q0-3 3-3h3M16 2h3q3 0 3 3v3M22 16v3q0 3-3 3h-3M8 22H5q-3 0-3-3v-3M7.5 8v2M16.5 8v2M12 8v5l-1 1M8 16q4 4 8 0"
+        "qr" => "M2 2h8v8H2ZM14 2h8v8h-8ZM2 14h8v8H2ZM6 6h.1M18 6h.1M6 18h.1M14 14h4v4h4v4h-4M14 19v3M22 14h.1"
+        "light" => "M5 1h14v5l-3 5v10q0 2-2 2h-4q-2 0-2-2V11L5 6ZM5 5h14M12 12v4"
+        "desktop" => "M4 3h16q2 0 2 2v12H2V5q0-2 2-2ZM1 20h22M9 17h6"
+        "delete" => "M8 4h13q2 0 2 2v12q0 2-2 2H8L1 12ZM11 8l8 8M19 8l-8 8"
+        "shift" => "M2 13 12 2l10 11h-5v8H7v-8Z"
+        "globe" => "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M4 6q8 3 16 0M4 18q8-3 16 0M12 2q-9 10 0 20 9-10 0-20"
+        "mic" => "M8 5a4 4 0 1 1 8 0v7a4 4 0 1 1-8 0ZM4 11a8 8 0 1 0 16 0M12 19v4M8 23h8"
+        "cloud" => "M7 20a5 5 0 0 1-1-10 7 7 0 0 1 14-1 5.5 5.5 0 0 1-1 11Z"
+        "clock" => "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 5v7l5 3"
+        "wave" => "M2 11v2M6 7v10M10 2v20M14 5v14M18 7v10M22 11v2"
+        "message" => "M5 18Q1 16 1 11a11 9 0 1 1 10 9L4 22Z"
+        "moon" => "M14 2a10 10 0 1 0 8 13A9 9 0 0 1 14 2Z"
+        "spark" => "M12 1q0 11 11 11-11 0-11 11 0-11-11-11Q12 12 12 1Z"
+        "heart" => "M12 21 3 12Q-3 0 9 4l3 3 3-3q12-4 6 8Z"
+        _ => ""
+    }
+}
+priv fn icon(mut p: Panel,name: str,x: f64,y: f64,size: f64,c: str) {
+    path(mut p,glyph(name),x-size*0.5,y-size*0.5,size,c,1.85)
+}
+priv fn status(mut p: Panel,lock: bool) {
+    shadow(mut p,3.0,1.0,"#0002")
+    if lock { line(mut p,"Rain Room",35.0,27.0,13.6,600.0,INK) }
+    else { mid(mut p,"@clock",61.0,26.0,16.5,670.0,INK) }
+    for i in 0..4 {
+        let h=4.0+2.65*i.to_f64()
+        box(mut p,278.0+i.to_f64()*4.5,32.0-h,3.4,h,1.0,if i==3 { "#ffffff77" } else { INK })
+    }
+    path(mut p,"M2 8Q12-1 22 8M5 12Q12 5.5 19 12M8.5 16Q12 13 15.5 16",298.0,19.0,20.0,INK,3.0)
+    dot(mut p,308.0,34.0,1.25,INK)
+    box(mut p,322.0,20.5,25.0,12.7,4.0,"#ffffff77")
+    box(mut p,322.0,20.5,17.0,12.7,3.0,INK)
+    box(mut p,348.3,24.0,2.0,5.0,1.0,"#ffffffaa")
+    if lock { box(mut p,292.0,41.0,53.0,2.0,1.0,"#ffffffaa") }
+    plain(mut p)
+}
+priv fn home_bar(mut p: Panel) {
+    box(mut p,128.0,808.0,134.0,4.8,2.4,"#ffffffea")
+    tap(mut p,91,"Return to Home Screen",86.0,789.0,218.0,38.0)
+}
+priv fn close_button(mut p: Panel,x: f64,y: f64) {
+    glaze(mut p,x-21.0,y-21.0,42.0,42.0,21.0,"#4e4e54bf")
+    icon(mut p,"cross",x,y,22.0,INK)
+    tap(mut p,90,"Close",x-25.0,y-25.0,50.0,50.0)
+}
+priv fn action(mut p: Panel,id: u32,title: str,x: f64,y: f64,w: f64,h: f64,c: str) {
+    box(mut p,x,y,w,h,h*0.5,c)
+    mid(mut p,title,x+w*0.5,y+h*0.5,16.5,610.0,INK)
+    tap(mut p,id,title,x,y,w,h)
+}

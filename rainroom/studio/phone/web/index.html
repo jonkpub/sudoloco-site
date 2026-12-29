@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>SudoLoco</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; touch-action: none; background: #F2F2F7; }
+  html[data-mode=dark] { color-scheme: dark; --base: #101115; --panel: #202126; --ink: #faf8f4; --sub: #c0bec5; --action: #efc675; --on: #201709; }
+  html[data-mode=light] { color-scheme: light; --base: #f7f5ef; --panel: white; --ink: #18181c; --sub: #53535a; --action: #191815; --on: #f1c876; }
+  html, body { background: var(--base, #101115); }
+  #status { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; text-align: center; background: var(--base, #101115); color: var(--ink, #faf8f4); font: 16px/1.4 system-ui, sans-serif; }
+  #status[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="status" role="status">Opening SudoLoco…</div>
+<script type="module" src="./runtime.js"></script>
+</body>
+</html>

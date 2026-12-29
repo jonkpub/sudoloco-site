@@ -1,0 +1,170 @@
+namespace beacon
+
+// Nineteen neck rings, forty per arm, nineteen per digit. The thirteen
+// surfaces share position and normal streams, one static index atlas, and
+// the same winding used by the private depth pass.
+priv const NECK: u64 = 19*32
+priv const ARM: u64 = 40*32
+priv const DIGIT: u64 = 19*14
+priv const LIMB: u64 = ARM+5*DIGIT
+priv const VERTS: u64 = NECK+2*LIMB
+priv const FACE: u64 = 24*50
+priv const ATTRS: u64 = (VERTS*2+FACE)*3
+priv const GRID_IX: u64 = (18*32+2*(39*32+5*18*14))*6
+priv const ALL_IX: u64 = GRID_IX+24*24*6
+priv const COUNT: u64 = 18
+
+@derive(Copy)
+priv struct Ring {
+    center:V
+    width:f64
+    depth:f64
+}
+priv fn ellipse(center:V,width:f64,depth:f64) -> Ring { Ring {center,width,depth} }
+priv fn round(center:V,r:f64) -> Ring { ellipse(center,r,r) }
+priv fn empty() -> Ring { round(v(0.0,0.0,0.0),0.0) }
+
+priv fn part(layout:u64) -> [u64;2] {
+    if layout==0 { return [19,32] }
+    if layout==1 || layout==7 { return [40,32] }
+    if layout<=12 { return [19,14] }
+    let bands:[u64;5]=[10,9,2,2,1]
+    [bands[layout-13],0]
+}
+
+// [vertex offset, vertices, index offset, index count] for each draw.
+// Indices stay local so the same attribute ranges can be shared by the
+// color and occlusion passes without any per-frame packing.
+@export("beacon_layout")
+pub fn beacon_layout(mut header:[u32],mut index:[u16],mut uv:[f32]) -> bool {
+    if header.len()!=COUNT*4 || index.len()!=ALL_IX || uv.len()!=VERTS*2 { return false }
+    let total:u64=0
+    let k:u64=0
+    for p in 0..COUNT {
+        let layout=part(p)
+        let n=layout[0]
+        let sides=layout[1]
+        let count=if sides>0 { n*sides } else { n*50 }
+        let start=k
+        if sides>0 {
+            for i in 0..n {
+                for j in 0..sides {
+                    let pt=i*sides+j
+                    uv[(total+pt)*2]=(i.to_f64()/(n-1).to_f64()).to_f32()
+                    uv[(total+pt)*2+1]=0.0
+                    if i+1==n { continue }
+                    let next=i*sides+(j+1)%sides
+                    for f in [pt,next,pt+sides,next,next+sides,pt+sides] {
+                        index[k]=f.to_u16()
+                        k+=1
+                    }
+                }
+            }
+        } else {
+            for i in 0..n {
+                for j in 0..24 {
+                    let pt=i*50+j*2
+                    for f in [pt,pt+1,pt+2,pt+1,pt+3,pt+2] {
+                        index[k]=f.to_u16()
+                        k+=1
+                    }
+                }
+            }
+        }
+        header[p*4]=total.to_u32()
+        header[p*4+1]=count.to_u32()
+        header[p*4+2]=start.to_u32()
+        header[p*4+3]=(k-start).to_u32()
+        total+=count
+    }
+    k==ALL_IX && total==VERTS+FACE
+}
+
+priv fn loft(mut dst:[f32],offset:u64,rings:[Ring],width:V,sides:u64) {
+    let n=rings.len()
+    let prev=v(0.0,0.0,0.0)
+    let normal=width
+    let sn=[0.0f64;32]
+    let cs=[0.0f64;32]
+    for j in 0..sides {
+        let theta=j.to_f64()*2.0*PI/sides.to_f64()
+        sn[j]=sin(theta)
+        cs[j]=cos(theta)
+    }
+    for rev in 0..n {
+        let i=n-rev-1
+        let row=rings[i]
+        let after=std.num.min(i+1,n-1)
+        let before=if i>0 { i-1 } else { 0 }
+        let axis=if offset==0 { v(0.0,1.0,0.0) } else { unit(minus(rings[after].center,rings[before].center)) }
+        if rev!=0 { normal=carry(normal,prev,axis) }
+        if dot(axis,normal).abs()>0.999 { normal=v(0.0,0.0,1.0) }
+        normal=unit(minus(normal,mul(axis,dot(normal,axis))))
+        let other=cross(axis,normal)
+        for j in 0..sides {
+            let u=row.width*cs[j]
+            let w=row.depth*sn[j]
+            let position=plus(plus(row.center,mul(normal,u)),mul(other,w))
+            write_v(mut dst,3*(offset+i*sides+j),position)
+        }
+        prev=axis
+    }
+}
+
+priv fn accumulate(mut buffer:[f32],k:u64,face:V) {
+    let n=read_v(buffer,k)
+    write_v(mut buffer,k,plus(n,face))
+}
+
+priv fn triangle(mut dst:[f32],a:u64,b:u64,c:u64) {
+    let pb=read_v(dst,b*3)
+    let u=minus(read_v(dst,c*3),pb)
+    let w=minus(read_v(dst,a*3),pb)
+    let face=cross(u,w)
+    accumulate(mut dst,(VERTS+a)*3,face)
+    accumulate(mut dst,(VERTS+b)*3,face)
+    accumulate(mut dst,(VERTS+c)*3,face)
+}
+
+// Keep f32 accumulation in draw order: the grazing-angle ink uses these
+// area-weighted normals, including the tiny rings at the fingertips.
+priv fn normals(mut dst:[f32]) {
+    for k in VERTS*3..VERTS*6 { dst[k]=0.0 }
+    let at:u64=0
+    for part_id in 0..13 {
+        let shape=part(part_id)
+        let n=shape[0]
+        let sides=shape[1]
+        for i in 0..n-1 {
+            for j in 0..sides {
+                let a=at+i*sides+j
+                let b=at+i*sides+(j+1)%sides
+                triangle(mut dst,a,b,a+sides)
+                triangle(mut dst,b,b+sides,a+sides)
+            }
+        }
+        at+=n*sides
+    }
+    for i in VERTS..2*VERTS {
+        let n=unit(read_v(dst,3*i))
+        write_v(mut dst,3*i,n)
+    }
+}
+
+test "draws cover both arms, cheeks and ten individual fingers without gaps" {
+    let layout=[0u32;72]
+    let index=[0u16;37008]
+    let uv=[0.0f32;11656]
+    assert beacon_layout(mut layout,mut index,mut uv)
+    let p=0u32
+    let j=0u32
+    for i in 0..COUNT {
+        assert layout[i*4]==p && layout[i*4+2]==j
+        p+=layout[i*4+1]
+        for k in j.to_u64()..(j+layout[i*4+3]).to_u64() {
+            assert index[k].to_u32()<layout[i*4+1]
+        }
+        j+=layout[i*4+3]
+    }
+    assert p.to_u64()==VERTS+FACE && j.to_u64()==ALL_IX
+}

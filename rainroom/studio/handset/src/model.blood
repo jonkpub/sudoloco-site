@@ -1,0 +1,468 @@
+namespace handset
+
+// These are view identities, not a progress counter. You can go back to
+// Safari, browse photos or put the phone away without losing an enrollment.
+priv const LOCK: u32 = 0
+priv const HOME: u32 = 1
+priv const START: u32 = 2
+priv const ADDRESS: u32 = 3
+priv const SITE: u32 = 4
+priv const MENU: u32 = 5
+priv const SHARE: u32 = 6
+priv const ADD: u32 = 7
+priv const APP: u32 = 8
+priv const CAMERA: u32 = 9
+priv const SCAN: u32 = 10
+priv const PASSKEY: u32 = 11
+priv const CHECK: u32 = 12
+priv const COMPARE: u32 = 13
+priv const ALERTS: u32 = 14
+priv const RETRY: u32 = 15
+priv const PAIR_OK: u32 = 16
+priv const READER: u32 = 17
+priv const TABS: u32 = 18
+priv const MESSAGES: u32 = 19
+priv const PHOTO: u32 = 20
+priv const TOOLS: u32 = 21
+priv const PREVIEW: u32 = 22
+priv const HELP: u32 = 23
+priv const PASTE: u32 = 24
+priv const FINDER: u32 = 25
+priv const LIBRARY: u32 = 26
+priv const CONTROLS: u32 = 27
+
+// Only capabilities emitted here can invoke the browser adapter. Actions
+// coming from the actual Rune sheet use a separate namespace (>= 200).
+priv const NONE: u32 = 0
+priv const LOAD_SITE: u32 = 1
+priv const OPEN_PWA: u32 = 2
+priv const LAPTOP: u32 = 3
+priv const READ_CODE: u32 = 4
+priv const PAIR: u32 = 5
+priv const GRANT: u32 = 6
+priv const LATER: u32 = 7
+priv const AGAIN: u32 = 8
+priv const ABORT: u32 = 9
+priv const COPY: u32 = 10
+priv const FROM_CLIP: u32 = 11
+priv const TORCH: u32 = 12
+priv const AUDIO: u32 = 13
+priv const INSTALL_TIP: u32 = 14
+priv const SHELL: u32 = 15
+priv const SHUTTER: u32 = 16
+priv const SCANNED: u32 = 17
+priv const LINKED: u32 = 18
+priv const CONFIGURED: u32 = 19
+priv const PRINT: u32 = 20
+priv const OVERVIEW: u32 = 21
+priv const HANG: u32 = 22
+priv const FORGET: u32 = 23
+
+@repr(C)
+pub struct Phone {
+    page: u32
+    prev: u32
+    tab: u32
+    site: bool
+    icon: bool
+    webapp: bool
+    standalone: bool
+    launched: bool
+    camera: bool
+    torch: bool
+    authenticated: bool
+    marked: bool
+    ready: bool
+    keyboard: bool
+    shift: bool
+    digits: bool
+    selected: bool
+    quiet: bool
+    guide: bool
+    card: bool
+    pasted: bool
+    // Camera, photos, clipboard and focus settings belong to this visit.
+    from_lock: bool
+    snapshot: bool
+    copied: bool
+    continued: bool
+    saved_name: [u8; 24]
+    saved_len: u32
+    stage: u32
+    poster: u32
+    extra: u32
+    scroll: f64
+    origin: f64
+    down: u32
+    px: f64
+    py: f64
+    drag: f64
+    lift: f64
+    release: f64
+    travel: f64
+    typed: [u8; 64]
+    url_len: u32
+    name: [u8; 24]
+    name_len: u32
+}
+
+priv fn empty() -> Phone {
+    let p = Phone { page:LOCK,prev:LOCK,tab:START,site:false,icon:false,webapp:true,standalone:false,
+        launched:false,camera:false,torch:false,authenticated:false,marked:false,ready:false,
+        keyboard:false,shift:false,digits:false,selected:false,quiet:false,guide:false,card:false,pasted:false,
+        from_lock:false,snapshot:false,copied:false,continued:false,saved_name:[0;24],saved_len:0,
+        stage:0,poster:0,extra:0,scroll:0.0,origin:0.0,down:0,px:0.0,py:0.0,drag:0.0,lift:0.0,release:0.0,travel:0.0,
+        typed:[0;64],url_len:0,name:[0;24],name_len:0 }
+    default_name(mut p)
+    p
+}
+
+priv fn default_name(mut p: Phone) {
+    let name = "sudoloco"
+    p.name_len = name.len().to_u32()
+    for i in 0..name.len() { p.name[i] = name.byte(i) }
+}
+
+@export("handset_size")
+pub fn handset_size() -> u32 { std.mem.size_of<Phone>().to_u32() }
+@export("handset_init")
+pub fn handset_init(mut p: Phone) { p = empty() }
+
+priv fn go(mut p: Phone,to: u32) {
+    if p.page==ADD && to!=ADD {
+        // Back, Home and Lock abandon the draft. Only Add commits it.
+        p.name=p.saved_name
+        p.name_len=p.saved_len
+    }
+    if p.page!=LOCK || to!=HOME { p.lift=0.0; p.release=0.0 }
+    if to==LOCK { p.from_lock=false }
+    p.prev = p.page
+    p.page = to
+    p.keyboard = to==ADDRESS || to==ADD || to==FINDER
+    p.shift = false
+    p.digits = false
+    p.down = 0
+    p.travel = 0.0
+    p.drag = 0.0
+    p.scroll = 0.0
+    p.guide = false
+    if to==START || to==SITE { p.tab = to }
+    if to==ADDRESS || to==FINDER {
+        let site = "sudolo.co"
+        p.url_len = if to==ADDRESS && p.tab==SITE { site.len().to_u32() } else { 0 }
+        for i in 0..p.url_len.to_u64() { p.typed[i] = site.byte(i) }
+        p.selected = p.url_len>0
+    }
+    if to==ADD {
+        p.saved_name=p.name
+        p.saved_len=p.name_len
+        p.webapp = true
+        p.selected = false
+        if p.name_len==0 { default_name(mut p) }
+    }
+}
+
+priv fn browser(mut p: Phone) -> u32 {
+    go(mut p,SITE)
+    if p.site || p.launched { return NONE }
+    p.site = true
+    LOAD_SITE
+}
+
+priv fn launch(mut p: Phone) -> u32 {
+    if !p.icon { return NONE }
+    if !p.standalone { return browser(mut p) }
+    if p.stage==3 { go(mut p,COMPARE) }
+    else if p.stage==2 { go(mut p,CHECK) }
+    else if p.stage==4 && !p.continued { go(mut p,PAIR_OK) }
+    else if p.stage==6 { go(mut p,RETRY) }
+    else { go(mut p,APP) }
+    if p.launched { return NONE }
+    p.launched = true
+    OPEN_PWA
+}
+
+priv fn valid_address(p: Phone) -> bool {
+    for raw in ["sudolo.co","sudolo.co/","https://sudolo.co","https://sudolo.co/","sudoloco","www.sudolo.co"] {
+        if raw.len()!=p.url_len.to_u64() { continue }
+        for i in 0..raw.len() {
+            let c = p.typed[i]
+            if raw.byte(i)!=(if c>=65 && c<=90 { c+32 } else { c }) { break }
+        } else { return true }
+    }
+    false
+}
+
+priv fn type_key(mut p: Phone,key: u32) -> u32 {
+    if !p.keyboard { return NONE }
+    p.guide=false
+    let naming = p.page==ADD
+    if key==8 {
+        if naming {
+            if p.name_len>0 { p.name_len -= 1 }
+        } else if p.selected { p.url_len = 0; p.selected = false }
+        else if p.url_len>0 { p.url_len -= 1 }
+        return NONE
+    }
+    if key<32 || key>126 { return NONE }
+    let c = if p.shift && key>=97 && key<=122 { key-32 } else { key }
+    p.shift = false
+    if naming {
+        if p.name_len<24 { p.name[p.name_len.to_u64()]=c.to_u8(); p.name_len+=1 }
+    } else {
+        if p.selected { p.selected=false; p.url_len=0 }
+        if p.url_len<64 { p.typed[p.url_len.to_u64()]=c.to_u8(); p.url_len+=1 }
+    }
+    NONE
+}
+
+priv fn back(mut p: Phone) -> u32 {
+    let target = match p.page {
+        LOCK => LOCK
+        HOME => LOCK
+        SITE => START
+        START => HOME
+        SHARE | MENU | HELP | READER => SITE
+        ADD => SHARE
+        ADDRESS | TABS | LIBRARY => p.tab
+        CAMERA | SCAN | PASSKEY | ALERTS | PASTE => APP
+        PREVIEW | TOOLS => HOME
+        _ => HOME
+    }
+    go(mut p,target)
+    NONE
+}
+
+// Edits and addresses live only in this allocation. There is no browser
+// navigation, storage, system clipboard or real passkey invocation here.
+@export("handset_action")
+pub fn handset_action(mut p: Phone,key: u32) -> u32 {
+    let page = p.page
+    if key>=1000 { return type_key(mut p,key-1000) }
+    if (key==90 || key==91) && p.from_lock { go(mut p,LOCK); return NONE }
+    if key==90 && page==READER && p.prev==SHARE { go(mut p,SHARE); return NONE }
+    if key==90 { return back(mut p) }
+    if key==91 && page!=LOCK { go(mut p,HOME); return NONE }
+    if key==92 && page!=LOCK { go(mut p,LOCK); return NONE }
+    if key==93 && p.keyboard { p.shift=!p.shift; return NONE }
+    if key==94 && p.keyboard { p.digits=!p.digits; return NONE }
+    if key==95 && (p.keyboard || page==ADD) {
+        p.shift=false
+        p.guide=false
+        if page==ADD { p.name_len=0; p.keyboard=true }
+        else { p.url_len=0; p.selected=false }
+        return NONE
+    }
+    if key==96 && p.keyboard {
+        if page==ADD { p.keyboard=false; return NONE }
+        if page==FINDER {
+            if p.icon && valid_address(p) { return launch(mut p) }
+            go(mut p,START)
+            return NONE
+        }
+        if !valid_address(p) { p.guide=true; return NONE }
+        return browser(mut p)
+    }
+    if key==97 && (page==LOCK || page==CONTROLS) { p.torch=!p.torch; return TORCH }
+    if key==98 && page!=LOCK && !p.from_lock { go(mut p,CONTROLS); return NONE }
+    if key==99 && (page==HOME || page==APP || page==SCAN || page==COMPARE || page==RETRY || page==CONTROLS || page==TOOLS) { return LAPTOP }
+    if page==LOCK {
+        if key==1 { go(mut p,HOME) }
+        if key==2 { p.from_lock=true; go(mut p,PREVIEW) }
+        return NONE
+    }
+    if key==3 && (page==HOME || page==FINDER) { go(mut p,p.tab); return NONE }
+    if key==4 && (page==HOME || page==FINDER || page==SITE || page==HELP) { return launch(mut p) }
+    if key==5 && (page==HOME || page==FINDER) { go(mut p,FINDER); return NONE }
+    if key==6 && (page==HOME || page==FINDER || page==TOOLS) { go(mut p,MESSAGES); return NONE }
+    if key==7 && (page==HOME || page==FINDER || page==TOOLS || page==PREVIEW) {
+        if page==PREVIEW && p.snapshot { p.poster=6 }
+        go(mut p,PHOTO)
+        return PRINT
+    }
+    if key==75 && page==HOME {
+        p.poster=5
+        go(mut p,PHOTO)
+        return PRINT
+    }
+    if key==8 && (page==HOME || page==FINDER || page==CONTROLS) { go(mut p,PREVIEW); return NONE }
+    if key==9 && (page==HOME || page==TOOLS || page==CONTROLS) { return AUDIO }
+    if key>=20 && key<30 && page==HOME { p.extra=key-20; go(mut p,TOOLS); return NONE }
+    if key==10 && (page==SITE || page==START) { go(mut p,ADDRESS); return NONE }
+    if key==11 && (page==ADDRESS || page==START || page==TABS || page==LIBRARY || page==MESSAGES || page==TOOLS || page==FINDER) { return browser(mut p) }
+    if key==12 && page==SITE { go(mut p,MENU); return NONE }
+    if key==13 && (page==SITE || page==START) { go(mut p,TABS); return NONE }
+    if key==14 && (page==TABS || page==START || page==MENU) { go(mut p,START); return NONE }
+    if key==15 && (page==MENU || page==READER) { go(mut p,SHARE); return NONE }
+    if key==16 && page==SHARE { go(mut p,ADD); return NONE }
+    if key==17 && page==ADD { p.webapp=!p.webapp; return NONE }
+    if key==18 && page==ADD {
+        let named=false
+        for i in 0..p.name_len.to_u64() { named=named || p.name[i]!=32 }
+        if !named { default_name(mut p) }
+        p.saved_name=p.name
+        p.saved_len=p.name_len
+        p.icon=true
+        p.standalone=p.webapp || p.launched
+        go(mut p,HOME)
+        return NONE
+    }
+    if key==19 && page==ADD { p.keyboard=true; return NONE }
+    if key==30 && (page==MENU || page==SHARE) { p.marked=true; go(mut p,SITE); return NONE }
+    if ((key==31 || (key>=69 && key<=71)) && (page==MENU || page==SHARE)) ||
+        (page==SHARE && ((key>=56 && key<=59) || (key>=66 && key<=68))) {
+        p.extra=key
+        go(mut p,READER)
+        return NONE
+    }
+    if key==55 && page==SHARE { go(mut p,MESSAGES); return NONE }
+    if key>=60 && key<=65 && page==PHOTO { p.poster=key-60; return PRINT }
+    if key==32 && page==SHARE { p.copied=true; go(mut p,SITE); return COPY }
+    if key==33 && (page==START || page==MENU || page==TABS) { go(mut p,LIBRARY); return NONE }
+    if key==34 && page==MENU { go(mut p,TABS); return NONE }
+    if key==35 && (page==SHARE || page==MENU || page==READER || page==SITE) { go(mut p,HELP); return INSTALL_TIP }
+    if key==36 && page==PREVIEW {
+        p.snapshot=true
+        p.poster=6
+        go(mut p,PHOTO)
+        return SHUTTER
+    }
+    if page==PHOTO {
+        let n:u32=if p.snapshot { 7 } else { 6 }
+        if key==37 { p.poster=(p.poster+1)%n; return PRINT }
+        if key==38 { p.poster=(p.poster+n-1)%n; return PRINT }
+        if key==72 && p.snapshot { p.poster=6; return PRINT }
+        if key==73 && p.poster<6 && !p.from_lock { return HANG }
+    }
+    if key==74 && page==ADDRESS && p.copied { return browser(mut p) }
+    if key==39 && page==TOOLS && p.stage==5 && p.extra==3 { return SHELL }
+    if key==40 && page==CAMERA { p.camera=true; go(mut p,SCAN); return READ_CODE }
+    if key==41 && page==SCAN { return READ_CODE }
+    if key==42 && page==PASSKEY && p.stage==1 && p.standalone && p.launched && p.card {
+        p.stage=2
+        go(mut p,CHECK)
+        return PAIR
+    }
+    if key==43 && (page==COMPARE || page==CHECK) {
+        p.stage=6
+        go(mut p,RETRY)
+        return ABORT
+    }
+    if key==44 && page==PAIR_OK && p.stage==4 {
+        p.continued=true
+        go(mut p,APP)
+        return NONE
+    }
+    if (key==45 || key==46) && page==ALERTS && p.stage==4 {
+        go(mut p,APP)
+        return if key==45 { GRANT } else { LATER }
+    }
+    if key==47 && page==RETRY {
+        p.stage=0
+        go(mut p,APP)
+        return AGAIN
+    }
+    if key==48 && page==PASTE { go(mut p,APP); return FROM_CLIP }
+    if key==49 && page==HELP { go(mut p,MENU); return NONE }
+    if key==50 && page==CONTROLS { p.quiet=!p.quiet; return NONE }
+    if key==51 && page==SHARE { p.scroll=if p.scroll>0.0 { 0.0 } else { 168.0 }; return NONE }
+    if key==52 && page==SITE { go(mut p,SITE); return OVERVIEW }
+    if key==53 && page==TABS { go(mut p,START); return NONE }
+    if key==54 && page==SCAN { go(mut p,APP); return NONE }
+    NONE
+}
+
+// The preview app emits actions, never guest invitations. A public card
+// match, the phone's user gesture and Linux acknowledgement are distinct.
+@export("handset_event")
+pub fn handset_event(mut p: Phone,event: u32) -> u32 {
+    if event==200 { p.ready=true; return NONE }
+    if event==201 || event==202 {
+        let forget=p.pasted
+        p.pasted=false
+        p.card=event==201
+        if !p.card && p.stage==1 {
+            p.stage=6
+            if p.page==APP || p.page==PASSKEY { go(mut p,RETRY) }
+        }
+        return if forget { FORGET } else { NONE }
+    }
+    if event==203 && p.page==SITE { go(mut p,HELP); return INSTALL_TIP }
+    if !p.launched || !p.standalone { return NONE }
+    if event==204 && p.page==APP && p.stage<=1 {
+        p.stage=0
+        if p.camera { go(mut p,SCAN); return READ_CODE }
+        go(mut p,CAMERA)
+    }
+    if event==205 && p.page==APP && p.stage==0 { go(mut p,PASTE) }
+    // The browser's Copy action alone never qualifies a link for Connect.
+    // Pasting after permission arms only the current laptop card. Rune also
+    // compares the visible editor text to the value that it received.
+    if event==215 && p.page==APP && p.stage==0 && p.card { p.pasted=true }
+    if ((event==206 && p.page==SCAN) || (event==207 && p.page==APP && p.pasted)) && p.stage==0 && p.card {
+        p.pasted=false
+        p.stage=1
+        go(mut p,APP)
+        return SCANNED
+    }
+    if event==216 && p.stage==1 {
+        // "Scan a different QR" was chosen on the Rune enrollment sheet.
+        // The host's current card can still be read or pasted afresh.
+        p.stage=0
+    }
+    if event==208 && p.page==APP && p.stage==1 && p.card { go(mut p,PASSKEY) }
+    if event==209 && p.stage==2 {
+        p.stage=3
+        if p.page==CHECK { go(mut p,COMPARE) }
+    }
+    if event==210 && p.stage==3 {
+        p.stage=4
+        p.authenticated=true
+        p.card=false
+        if p.page==COMPARE { go(mut p,PAIR_OK) }
+        return LINKED
+    }
+    if event==211 && p.stage<4 {
+        let foreground=p.page==APP || p.page==CHECK || p.page==COMPARE || p.page==PASSKEY
+        p.stage=6
+        p.card=false
+        if foreground { go(mut p,RETRY) }
+    }
+    if event==212 && p.stage==4 && p.page==APP { go(mut p,ALERTS) }
+    if event==213 && p.stage==4 && p.authenticated {
+        p.stage=5
+        return CONFIGURED
+    }
+    if event==214 && p.stage==5 { go(mut p,APP) }
+    NONE
+}
+
+@export("handset_value")
+pub fn handset_value(p: Phone,index: u32) -> f64 {
+    match index {
+        0 => p.page.to_f64()
+        1 => p.prev.to_f64()
+        2 => p.stage.to_f64()
+        3 => p.scroll
+        4 => p.drag
+        5 => p.down.to_f64()
+        6 => p.name_len.to_f64()
+        7 => p.url_len.to_f64()
+        8 => p.poster.to_f64()
+        9 => p.extra.to_f64()
+        10 => if p.torch { 1.0 } else { 0.0 }
+        11 => if p.card { 1.0 } else { 0.0 }
+        12 => if p.site && !p.launched { 1.0 } else { 0.0 }
+        13 => if p.standalone { 1.0 } else { 0.0 }
+        14 => p.px
+        15 => p.py
+        _ => 0.0
+    }
+}
+
+@export("handset_text")
+pub fn handset_text(p: Phone,field: u32,i: u32) -> u32 {
+    if field==0 && i<p.name_len { return p.name[i.to_u64()].to_u32() }
+    if field==1 && i<p.url_len { return p.typed[i.to_u64()].to_u32() }
+    0
+}

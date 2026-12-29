@@ -1,0 +1,295 @@
+namespace prints
+
+// Unit tests for the vector print kit and for all six finished plates.
+// Run from studio/prints:  blood test
+
+priv fn check_plate(svg: str, bg: str) {
+    assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"880\" height=\"1200\" viewBox=\"0 0 880 1200\">")
+    assert svg.ends_with("</svg>\n")
+    assert svg.contains("fill=\"${bg}\" stroke=\"none\"/>")
+    // pure vector, self-contained: no fonts, embedded images, links or filters
+    assert !svg.contains("<text")
+    assert !svg.contains("<image")
+    assert !svg.contains("href")
+    assert !svg.contains("filter")
+    assert !svg.contains("font")
+    assert !svg.contains("data:")
+    assert !svg.contains("<style")
+    assert !svg.contains("<script")
+    assert !svg.contains("<foreignObject")
+    assert !svg.contains("stroke-dasharray")
+    // no invalid numbers leaked into attributes
+    assert !svg.contains("NaN")
+    assert !svg.contains("nan")
+    assert !svg.contains("inf")
+    assert !svg.contains("undefined")
+    // balanced groups, rich mark count
+    assert svg.split("<g ").len() == svg.split("</g>").len()
+    assert count_occ(svg, "</g>") > 16
+    assert count_occ(svg, "<path ") > 300
+    assert count_occ(svg, "<circle ") > 400
+    // the plate is wrapped in the shared ink-stroke group and carries clip paths
+    assert svg.contains("<defs>")
+    assert svg.contains("<g stroke=\"${INK}\" stroke-width=\"3.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\">")
+    assert svg.contains("stroke-linecap=\"round\"")
+    assert svg.contains("stroke-linejoin=\"round\"")
+    assert svg.contains("clip-path=\"url(#")
+    assert count_occ(svg, "stroke=\"none\"") > 40
+}
+
+test "parse_pt and pts read coordinate specs" {
+    let p = parse_pt(" 12.5,-4 ")
+    assert absf(p.x - 12.5) < 0.0001
+    assert absf(p.y + 4.0) < 0.0001
+    let v = pts("0,0 10,20 30,40")
+    assert v.len() == 3
+    assert absf(v[1].x - 10.0) < 0.0001
+    assert absf(v[2].y - 40.0) < 0.0001
+}
+
+test "fnum and n1 format numbers safely" {
+    assert absf(fnum(" 3.25 ") - 3.25) < 0.0001
+    assert absf(fnum("-0.5") + 0.5) < 0.0001
+    assert absf(fnum("nope")) < 0.0001
+    assert n1(12.34) == "12.3"
+    assert !n1(0.0).contains("nan")
+}
+
+test "smooth closes its contour and stream stays open" {
+    let s = smooth("0,0 10,0 10,10 0,10")
+    assert s.starts_with("M 0.00 0.00")
+    assert s.ends_with("Z")
+    assert s.contains("C ")
+    let t = stream("0,0 10,0 10,10 0,10")
+    assert t.starts_with("M 0.00 0.00")
+    assert !t.ends_with("Z")
+    assert t.contains("C ")
+}
+
+test "shapes emit closed paths without NaN" {
+    let d1 = ellipse_d(5.0, 6.0, 3.0, 4.0)
+    let d2 = star_d(100.0, 100.0, 40.0, 18.0, -90.0)
+    let d3 = sparkle_d(100.0, 100.0, 20.0, 0.2, 4, 12.0)
+    for d in [d1, d2, d3] {
+        assert d.starts_with("M ")
+        assert d.ends_with("Z")
+        assert !d.contains("nan")
+        assert !d.contains("NaN")
+        assert !d.contains("inf")
+    }
+}
+
+test "blob_d is deterministic and wobbles per seed" {
+    let a = blob_d(100.0, 100.0, 40.0, 40.0, 0.05, 12, 7u64)
+    let b = blob_d(100.0, 100.0, 40.0, 40.0, 0.05, 12, 7u64)
+    let c = blob_d(100.0, 100.0, 40.0, 40.0, 0.05, 12, 8u64)
+    assert a == b
+    assert a != c
+    assert a.ends_with("Z")
+}
+
+test "crescent_pegged puts the top tip on the peg" {
+    let c = crescent_center_for_tip(330.0, 305.0, 56.0, 0.48, -8.0, 12.0)
+    let g = crescent_geom(56.0, 0.48)
+    let tip = rot_xy(-g.x, -g.y, -8.0)
+    assert absf(c.x + tip.x - 330.0) < 0.001
+    assert absf(c.y + tip.y - 317.0) < 0.001
+    let d = crescent_at(c.x, c.y, 56.0, 0.48, -8.0, 16)
+    assert d.starts_with("M ")
+    assert d.ends_with("Z")
+    let p = crescent_pegged(330.0, 305.0, 56.0, 0.48, -8.0, 12.0, 16)
+    assert p == d
+}
+
+test "emitters tag fill-only marks and keep ink strokes" {
+    let b = ""
+    shape(mut b, ellipse_d(10.0, 20.0, 5.0, 6.0), CREAM)
+    fill_only(mut b, ellipse_d(10.0, 20.0, 5.0, 6.0), YELLOW)
+    stroke_cwo(mut b, "M 0 0 L 10 10", 2.0, SAGE, 0.5)
+    assert count_occ(b, "<path ") == 3
+    assert b.contains("fill=\"${CREAM}\"/>")
+    assert b.contains("fill=\"${YELLOW}\" stroke=\"none\"/>")
+    assert b.contains("stroke=\"${SAGE}\" stroke-width=\"2.0\" stroke-opacity=\"0.50\"")
+}
+
+test "halftone screens respect clip and radius floor" {
+    let b = ""
+    halftone(mut b, "plate", 0.0, 0.0, 50.0, 50.0, 10.0, 0.0, 0.0, 0.0, 50.0, 0.0, 0.9, 3.0, INK, 0.5)
+    assert b.starts_with("<g clip-path=\"url(#plate)\"")
+    assert b.ends_with("</g>")
+    assert count_occ(b, "<circle ") > 5
+    let empty = ""
+    halftone(mut empty, "plate", 0.0, 0.0, 30.0, 30.0, 10.0, 0.0, 0.0, 0.0, 30.0, 0.0, 0.1, 0.1, INK, 0.5)
+    assert empty == ""
+}
+
+test "dashes and dots emit explicit flat marks" {
+    let d = ""
+    dashes(mut d, 0.0, 0.0, 100.0, 0.0, 6.0, 8.0, 2.4, CREAM, 0.8)
+    assert d.starts_with("<g stroke=\"${CREAM}\" stroke-width=\"2.4\" stroke-opacity=\"0.80\" fill=\"none\">")
+    assert d.ends_with("</g>")
+    // dash 6 + gap 8 = step 14, so floor(100 / 14) + 1 = 8 strokes
+    assert count_occ(d, "<path ") == 8
+    assert !d.contains("stroke-dasharray")
+    let none = ""
+    dashes(mut none, 5.0, 5.0, 5.0, 5.0, 6.0, 8.0, 2.4, CREAM, 0.8)
+    assert none == ""
+    let o = ""
+    dot(mut o, 12.0, 34.0, 2.5, YELLOW)
+    dot_op(mut o, 1.0, 2.0, 3.0, ORANGE, 0.5)
+    assert o.contains("<circle cx=\"12.0\" cy=\"34.0\" r=\"2.5\" fill=\"${YELLOW}\" stroke=\"none\"/>")
+    assert o.contains("fill-opacity=\"0.50\"")
+}
+
+test "grain overlay and chop are deterministic" {
+    let g1 = ""
+    grain_overlay(mut g1, 99u64)
+    let g2 = ""
+    grain_overlay(mut g2, 99u64)
+    assert g1 == g2
+    assert g1.len() > 1000
+    assert g1.starts_with("<g fill=\"")
+    assert g1.contains("stroke-linecap=\"round\"")
+    assert g1.ends_with("</g>")
+    // 950 + 380 + 780 + 240 + 300 + 180 + 34 + 26 dots, 120 + 90 fibres, 18 bands
+    assert count_occ(g1, "<circle ") == 2890
+    assert count_occ(g1, "<path ") == 228
+    assert count_occ(g1, "</g>") == 11
+    let c = ""
+    chop(mut c, 836.0, 1152.0, -5.0)
+    assert c.starts_with("<g transform=\"translate(836.0 1152.0) rotate(-5.0)\">")
+    assert c.ends_with("</g>")
+    assert !c.contains("rotate(-5.0 836.0")
+}
+
+test "plate I: Hold the Line is a self-contained deterministic SVG" {
+    let svg = left_svg()
+    check_plate(svg, VERM)
+    assert svg == left_svg()
+    assert count_occ(svg, VERM) >= 1
+    assert count_occ(svg, VERM_DEEP) >= 1
+    assert count_occ(svg, ORANGE) > 10
+    assert count_occ(svg, YELLOW) > 10
+    assert count_occ(svg, CYAN) > 5
+    assert count_occ(svg, SAGE) > 5
+}
+
+test "plate II: Hanging Moons is a self-contained deterministic SVG" {
+    let svg = right_svg()
+    check_plate(svg, CYAN)
+    assert svg == right_svg()
+    assert count_occ(svg, VERM) > 5
+    assert count_occ(svg, ORANGE) > 20
+    assert count_occ(svg, YELLOW) > 20
+    assert count_occ(svg, CYAN_DEEP) > 10
+    assert count_occ(svg, CREAM) > 50
+}
+
+test "plate III: A Stitch in the Dark is a self-contained deterministic SVG" {
+    let svg = stitch_svg()
+    check_plate(svg, INK)
+    assert svg == stitch_svg()
+    assert count_occ(svg, CREAM) > 20
+    assert count_occ(svg, VERM) >= 1
+    assert count_occ(svg, VERM_DEEP) >= 2
+    assert count_occ(svg, YELLOW) > 10
+    assert count_occ(svg, CYAN_DEEP) > 2
+    assert count_occ(svg, SAGE) >= 2
+    assert count_occ(svg, ORANGE) > 5
+    // the ghost's own screen is clipped to its sheet silhouette
+    assert svg.contains("<clipPath id=\"sGhost\">")
+    assert svg.contains("<clipPath id=\"sFloor\">")
+}
+
+test "plate IV: Storm in a Teacup is a self-contained deterministic SVG" {
+    let svg = kettle_svg()
+    check_plate(svg, CYAN)
+    assert svg == kettle_svg()
+    assert count_occ(svg, YELLOW) > 20
+    assert count_occ(svg, ORANGE) > 15
+    assert count_occ(svg, VERM) > 3
+    assert count_occ(svg, CREAM) > 20
+    assert count_occ(svg, DUSK) > 2
+    assert svg.contains("<clipPath id=\"kHead\">")
+    assert svg.contains("<clipPath id=\"kCloud\">")
+    // a gas flame is a yellow tongue with a cream heart
+    let f = ""
+    kettle_flame(mut f, 10.0, 20.0, 30.0, 1u64)
+    assert count_occ(f, "<path ") == 2
+    assert f.contains("fill=\"${YELLOW}\"/>")
+    assert f.contains("fill=\"${CREAM}\" stroke=\"none\"/>")
+}
+
+test "plate V: Blue Hour Laundry is a self-contained deterministic SVG" {
+    let svg = laundry_svg()
+    check_plate(svg, NIGHT)
+    assert svg == laundry_svg()
+    assert count_occ(svg, DUSK) > 10
+    assert count_occ(svg, CYAN_DEEP) > 10
+    assert count_occ(svg, CYAN) > 5
+    assert count_occ(svg, YELLOW) > 10
+    assert count_occ(svg, VERM) > 3
+    assert count_occ(svg, VERM_DEEP) >= 1
+    assert count_occ(svg, SAGE_DEEP) > 10
+    assert svg.contains("<clipPath id=\"lSky1\">")
+    assert svg.contains("<clipPath id=\"lTop\">")
+    // the crescent moon in the sky is a closed crescent contour
+    let m = crescent_at(156.0, 234.0, 46.0, 0.44, 26.0, 20)
+    assert m.ends_with("Z")
+    assert svg.contains(m)
+}
+
+test "plate VI: First Ferry is a self-contained deterministic SVG" {
+    let svg = ferry_svg()
+    check_plate(svg, VERM)
+    assert svg == ferry_svg()
+    assert count_occ(svg, ORANGE) > 15
+    assert count_occ(svg, YELLOW) > 15
+    assert count_occ(svg, CYAN) > 5
+    assert count_occ(svg, CYAN_DEEP) > 5
+    assert count_occ(svg, DUSK) > 5
+    assert count_occ(svg, CREAM) > 25
+    // the ferry is placed with one plain translate() group left of the pier
+    assert svg.contains("<g transform=\"translate(-72 0)\">")
+    // cabin windows are ink frames around yellow glass
+    let w = ""
+    ferry_window(mut w, 10.0, 20.0, 26.0, 24.0)
+    assert count_occ(w, "<rect ") == 2
+    assert w.contains("fill=\"${INK}\" stroke=\"none\"")
+    assert w.contains("fill=\"${YELLOW}\" stroke=\"none\"")
+}
+
+test "manifest records all six plates in sequence" {
+    let l = left_svg()
+    let r = right_svg()
+    let s = stitch_svg()
+    let k = kettle_svg()
+    let w = laundry_svg()
+    let f = ferry_svg()
+    let m = manifest_svg([l, r, s, k, w, f])
+    assert m.starts_with("{")
+    assert m.ends_with("}\n")
+    assert m.contains("\"width\": 880")
+    assert m.contains("\"height\": 1200")
+    assert m.contains("\"night\": \"${NIGHT}\"")
+    assert m.contains("\"dusk\": \"${DUSK}\"")
+    // exact order: I left, II right, III stitch, IV kettle, V laundry, VI ferry
+    let p1 = m.split("\"title\": \"Hold the Line\"")
+    assert p1.len() == 2
+    let p2 = p1[1].split("\"title\": \"Hanging Moons\"")
+    assert p2.len() == 2
+    let p3 = p2[1].split("\"title\": \"A Stitch in the Dark\"")
+    assert p3.len() == 2
+    let p4 = p3[1].split("\"title\": \"Storm in a Teacup\"")
+    assert p4.len() == 2
+    let p5 = p4[1].split("\"title\": \"Blue Hour Laundry\"")
+    assert p5.len() == 2
+    let p6 = p5[1].split("\"title\": \"First Ferry\"")
+    assert p6.len() == 2
+    assert m.contains("\"file\": \"left.svg\", \"plate\": \"I\"")
+    assert m.contains("\"file\": \"right.svg\", \"plate\": \"II\"")
+    assert m.contains("\"file\": \"stitch.svg\", \"plate\": \"III\"")
+    assert m.contains("\"file\": \"kettle.svg\", \"plate\": \"IV\"")
+    assert m.contains("\"file\": \"laundry.svg\", \"plate\": \"V\"")
+    assert m.contains("\"file\": \"ferry.svg\", \"plate\": \"VI\"")
+}

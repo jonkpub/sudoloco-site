@@ -1,0 +1,144 @@
+namespace rainroom.camera
+
+/// Numeric walking input for the browser host. WASD and the arrow keys alias
+/// onto a strafe (side) axis and a walk (forward) axis, then a
+/// frame-rate-independent linear ramp accelerates toward the held direction
+/// and brakes back to rest on release. A diagonal stride is normalized to the
+/// same speed as a straight one, and a quick tap is latched for one step so it
+/// is never swallowed by frame timing.
+///
+/// The host owns one Input allocation (inputs_size() bytes from blood_alloc),
+/// feeds keydown/keyup through input_key(), calls input_step(dt) once per
+/// animation frame, then passes input_side()/input_forward() to journey's
+/// advance() as the side and forward arguments.
+///
+/// Key indices (also web/site.js's `movement` array order):
+///   0 KeyW, 1 KeyS, 2 KeyA, 3 KeyD,
+///   4 ArrowUp, 5 ArrowDown, 6 ArrowLeft, 7 ArrowRight
+///
+/// Axis sign: side is +1 right (D / ArrowRight), -1 left (A / ArrowLeft);
+/// forward is +1 toward the walk (W / ArrowUp), -1 back (S / ArrowDown).
+@repr(C)
+pub struct Input {
+    held: [u32; 8]
+    tap: [u32; 8]
+    side: f64
+    forward: f64
+}
+
+/// Per-second rate the velocity ramps toward a held direction.
+priv const ACCEL: f64 = 12.0
+/// Per-second rate the velocity ramps back to rest once the keys release.
+priv const BRAKE: f64 = 8.0
+/// 1/sqrt(2): keeps a diagonal stride at the same magnitude as a straight one.
+priv const DIAG: f64 = 0.7071067811865476
+priv const KEY_COUNT: u64 = 8u64
+
+priv const KEY_W: u64 = 0u64
+priv const KEY_S: u64 = 1u64
+priv const KEY_A: u64 = 2u64
+priv const KEY_D: u64 = 3u64
+priv const KEY_UP: u64 = 4u64
+priv const KEY_DOWN: u64 = 5u64
+priv const KEY_LEFT: u64 = 6u64
+priv const KEY_RIGHT: u64 = 7u64
+
+/// Move `a` toward `b` by at most `step`, the ramp core of the filter.
+priv fn inp_approach(a: f64, b: f64, step: f64) -> f64 {
+    a + std.f64.max(-step, std.f64.min(step, b - a))
+}
+
+/// A fresh, zeroed state. Tests use this directly; wasm hosts allocate through
+/// blood_alloc and call input_clear().
+priv fn input_blank() -> Input {
+    Input { held: [0u32; 8], tap: [0u32; 8], side: 0.0, forward: 0.0 }
+}
+
+@export("inputs_size")
+pub fn inputs_size() -> u32 {
+    std.mem.size_of<Input>().to_u32()
+}
+
+/// Zero every key and velocity. Call on blur / visibilitychange, exactly like
+/// the host's keys.clear().
+@export("input_clear")
+pub fn input_clear(mut p: Input) {
+    for i in 0..KEY_COUNT {
+        p.held[i] = 0u32
+        p.tap[i] = 0u32
+    }
+    p.side = 0.0
+    p.forward = 0.0
+}
+
+/// Record one raw key edge. A rising edge also sets a one-step tap latch so a
+/// press released before the next frame still moves; a repeated keydown while
+/// already held is a no-op.
+@export("input_key")
+pub fn input_key(mut p: Input, index: u32, down: bool) {
+    if index >= 8u32 {
+        return
+    }
+    let i = index.to_u64()
+    if down {
+        if p.held[i] == 0u32 {
+            p.tap[i] = 1u32
+        }
+        p.held[i] = 1u32
+    } else {
+        p.held[i] = 0u32
+    }
+}
+
+/// Advance the velocity one frame. dt is clamped to [0, 0.12] like the camera
+/// timeline; a zero dt leaves the state (and any pending quick tap) untouched.
+@export("input_step")
+pub fn input_step(mut p: Input, dt: f64) {
+    let h = std.f64.max(0.0, std.f64.min(dt, 0.12))
+    if h == 0.0 {
+        return
+    }
+    let sx: f64 = 0.0
+    let fx: f64 = 0.0
+    if p.held[KEY_D] != 0u32 || p.tap[KEY_D] != 0u32 || p.held[KEY_RIGHT] != 0u32 || p.tap[KEY_RIGHT] != 0u32 {
+        sx = sx + 1.0
+    }
+    if p.held[KEY_A] != 0u32 || p.tap[KEY_A] != 0u32 || p.held[KEY_LEFT] != 0u32 || p.tap[KEY_LEFT] != 0u32 {
+        sx = sx - 1.0
+    }
+    if p.held[KEY_W] != 0u32 || p.tap[KEY_W] != 0u32 || p.held[KEY_UP] != 0u32 || p.tap[KEY_UP] != 0u32 {
+        fx = fx + 1.0
+    }
+    if p.held[KEY_S] != 0u32 || p.tap[KEY_S] != 0u32 || p.held[KEY_DOWN] != 0u32 || p.tap[KEY_DOWN] != 0u32 {
+        fx = fx - 1.0
+    }
+    for i in 0..KEY_COUNT {
+        p.tap[i] = 0u32
+    }
+    if sx != 0.0 && fx != 0.0 {
+        sx = sx * DIAG
+        fx = fx * DIAG
+    }
+    if sx != 0.0 {
+        p.side = inp_approach(p.side, sx, ACCEL * h)
+    } else {
+        p.side = inp_approach(p.side, 0.0, BRAKE * h)
+    }
+    if fx != 0.0 {
+        p.forward = inp_approach(p.forward, fx, ACCEL * h)
+    } else {
+        p.forward = inp_approach(p.forward, 0.0, BRAKE * h)
+    }
+}
+
+/// Smoothed strafe velocity: +1 full right, -1 full left, 0 at rest.
+@export("input_side")
+pub fn input_side(p: Input) -> f64 {
+    p.side
+}
+
+/// Smoothed walk velocity: +1 full forward, -1 full back, 0 at rest.
+@export("input_forward")
+pub fn input_forward(p: Input) -> f64 {
+    p.forward
+}

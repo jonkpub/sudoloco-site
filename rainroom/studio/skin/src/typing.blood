@@ -1,0 +1,331 @@
+namespace skin
+
+// Continuous live strokes. The queue stores only physical key indices. The
+// terminal receives its event immediately, even if the compositor is busy.
+priv const KEYS: u64 = 78
+priv const ARM: u64 = 20
+priv const SOFT_RELEASE: f64 = 0.033
+priv const DEPRESS: f64 = 0.025
+
+@derive(Copy)
+@repr(C)
+priv struct Reach {
+    x: f64
+    y: f64
+    z: f64
+    yaw: f64
+    pose: u64
+    flex: f64
+}
+
+priv fn home() -> [Reach;2] {
+    [
+        Reach { x: 0.102, y: -0.369, z: 0.819, yaw: 0.0, pose: 0, flex: 0.0 },
+        Reach { x: -0.102, y: -0.369, z: 0.819, yaw: 0.0, pose: 1, flex: 0.0 }
+    ]
+}
+
+@repr(C)
+pub struct Keyboard {
+    keys: [[Reach; 2]; 78]
+    travel: [f64; 78]
+    side: [u64; 78]
+    queue: [u32; 12]
+    count: u32
+    key: u32
+    stage: u32
+    elapsed: f64
+    duration: f64
+    start: [Reach; 2]
+    arm: [Reach; 2]
+    elbow: [Reach; 2]
+}
+
+@export("typing_size")
+pub fn typing_size() -> u32 { std.mem.size_of<Keyboard>().to_u32() }
+
+priv fn keyboard() -> Keyboard {
+    let base = home()
+    Keyboard {
+        keys: [base; 78], travel: [0.0f64; 78], side: [0u64; 78],
+        queue: [0u32; 12], count: 0, key: 0, stage: 0,
+        elapsed: 0.0, duration: 0.0, start: base, arm: base, elbow: base
+    }
+}
+
+@export("typing_init")
+pub fn typing_init(mut h: Keyboard) { h = keyboard() }
+
+// The first row of bind_key is the calibrated press. Preserve the other
+// palm's collision allowance and use one measured peak per finger.
+@export("typing_bind")
+pub fn typing_bind(mut h: Keyboard,id: u32,finger: u32,travel: f64,row: [f64]) -> bool {
+    if id==0 || id.to_u64()>KEYS || finger>=10 || row.len()<ROW || travel<=0.0 { return false }
+    let active: u64 = if finger<5 { 0 } else { 1 }
+    let target = home()
+    h.side[id.to_u64()-1] = active
+    h.travel[id.to_u64()-1] = travel
+    for side in 0..2 {
+        let i = side*GRIP
+        let a = side == active
+        target[side] = Reach {
+            x: row[i+4], y: row[i+5], z: row[i+6]+(if a { travel } else { 0.0 }),
+            yaw: row[i+1], pose: if a { 2+finger.to_u64()*3 } else { side },
+            flex: if a { 1.0 } else { 0.0 }
+        }
+    }
+    h.keys[id.to_u64()-1] = target
+    true
+}
+
+@export("typing_rest")
+pub fn typing_rest(mut h: Keyboard) {
+    h.key = 0
+    h.stage = 0
+    h.count = 0
+    h.queue = [0u32; 12]
+    h.arm = home()
+    h.elbow = h.arm
+    h.start = h.arm
+    h.elapsed = 0.0
+    h.duration = 0.0
+}
+
+@export("typing_press")
+pub fn typing_press(mut h: Keyboard,key: u32) {
+    if key==0 || key.to_u64()>KEYS || h.travel[key.to_u64()-1]==0.0 { return }
+    let n = h.count.to_u64()
+    if n>=12 { h.queue[11] = key; return }
+    h.queue[n] = key
+    h.count += 1
+}
+
+@export("typing_active")
+pub fn typing_active(h: Keyboard) -> bool { h.stage!=0 || h.count!=0 }
+
+priv fn travel_time(a: Reach,b: Reach) -> f64 {
+    let x = b.x-a.x
+    let y = b.y-a.y
+    let z = b.z-a.z
+    let reach = std.f64.sqrt(x*x+y*y+z*z)
+    0.052+0.66*reach+0.046*std.f64.abs(b.yaw-a.yaw)
+}
+
+priv fn begin_reach(mut h: Keyboard) {
+    h.key = h.queue[0]
+    h.count -= 1
+    for i in 0..h.count.to_u64() { h.queue[i] = h.queue[i+1] }
+    h.queue[h.count.to_u64()] = 0
+    h.start = h.arm
+    let aim = h.keys[h.key.to_u64()-1]
+    h.duration = std.f64.max(travel_time(h.start[0],aim[0]),travel_time(h.start[1],aim[1]))
+    h.elapsed = 0.0
+    h.stage = 1
+}
+
+priv fn tween(a: f64,b: f64,t: f64) -> f64 { a+(b-a)*t }
+
+// Ease out of the previous curl, through neutral and into the new one.
+// Retargeting a half-finished recovery starts from its actual flexion.
+priv fn transfer(a: Reach,b: Reach,t: f64,lift: f64) -> Reach {
+    let u = blend(t)
+    let direct = a.pose == b.pose
+    let pose = if t<0.5 { a.pose } else { b.pose }
+    let flex = if direct { tween(a.flex,b.flex,u) }
+        else if t<0.5 { a.flex*(1.0-blend(2.0*t)) }
+        else { b.flex*blend(t*2.0-1.0) }
+    Reach {
+        x: tween(a.x,b.x,u), y: tween(a.y,b.y,u),
+        z: tween(a.z,b.z,u)+lift*4.0*u*(1.0-u),
+        yaw: tween(a.yaw,b.yaw,u),pose,flex
+    }
+}
+
+priv fn silhouette(poses: [f64],a: Reach,side: u64) -> f64 {
+    let c = std.f64.cos(a.yaw)
+    let k = 6.0+std.f64.sin(a.yaw)/(0.075*c)
+    let j = std.f64.floor(k).to_u64()
+    let u = k-j.to_f64()
+    let p = side*PALM+6+j
+    let q = a.pose*PALM+6+j
+    let neutral = tween(poses[p],poses[p+1],u)
+    let curl = tween(poses[q],poses[q+1],u)
+    (if side==0 { a.x } else { -a.x })+c*tween(neutral,curl,a.flex)
+}
+
+priv fn write_arm(mut dst: [f64],poses: [f64],a: Reach,lag: Reach,side: u64,depth: f64,t: f64,breath: f64) {
+    let i = side*ARM
+    let n = side*PALM
+    let p = a.pose*PALM
+    let c = std.f64.cos(a.yaw)
+    let s = std.f64.sin(a.yaw)
+    let x = tween(poses[n],poses[p],a.flex)
+    let y = tween(poses[n+1],poses[p+1],a.flex)
+    let z = tween(poses[n+2],poses[p+2],a.flex)
+    dst[i] = poses[p+19]
+    dst[i+1] = a.yaw
+    dst[i+2] = c
+    dst[i+3] = s
+    dst[i+4] = a.x
+    dst[i+5] = a.y
+    dst[i+6] = a.z
+    dst[i+7] = a.x-c*x+s*y
+    dst[i+8] = a.y-s*x-c*y
+    dst[i+9] = a.z-z
+    dst[i+10] = lag.x
+    dst[i+11] = lag.y
+    dst[i+12] = lag.z
+    dst[i+13] = depth
+    dst[i+14] = a.flex
+    dst[i+15] = 0.36*(lag.x-(if side==0 { 0.102 } else { -0.102 }))
+    dst[i+16] = 0.53*(lag.y+0.369)
+    dst[i+17] = 0.20*(lag.z-0.819)+0.002*breath
+    let r = (lag.y+0.369)*18.0
+    let e = std.f64.exp(2.0*r)
+    // The cloth rolls with the elbow, but a reversal between the near
+    // and far rows cannot pull the sleeve farther than its gathered seam.
+    let raw = (a.y-lag.y)*0.13+0.0012*std.f64.sin(2.9*t)+0.002*(e-1.0)/(e+1.0)
+    let fold = std.f64.exp(2.0*raw/0.0038)
+    dst[i+18] = 0.0038*(fold-1.0)/(fold+1.0)
+    dst[i+19] = (lag.y+0.369)*0.095
+}
+
+// 0 rest, 1 approach and depress, 2 release on the same cap, 3 recovery.
+// A slow frame always draws the exact bottom of each stroke at least once.
+@export("typing_step")
+pub fn typing_step(mut h: Keyboard,poses: [f64],mut dst: [f64],seconds: f64,t: f64) -> u32 {
+    if poses.len()<32*PALM || dst.len()<42 { return 0 }
+    let dt = std.f64.min(0.040,std.f64.max(0.0,seconds))
+    if h.count>0 && (h.stage==0 || h.stage==3) { begin_reach(mut h) }
+    h.elapsed += dt
+    let depth: f64 = 0.0
+    let active: u64 = 0
+    if h.stage==1 || h.stage==2 {
+        let id = h.key.to_u64()-1
+        let aim = h.keys[id]
+        let travel = h.travel[id]
+        active = h.side[id]
+        if h.stage==1 {
+            let phase = std.f64.min(1.0,h.elapsed/h.duration)
+            for side in 0..2 {
+                let lift = if side==active || h.start[side].flex>0.0 { 0.012 } else { 0.0 }
+                h.arm[side] = transfer(h.start[side],aim[side],phase,lift)
+            }
+            depth = blend((h.elapsed-h.duration)/DEPRESS)
+            if h.elapsed>=h.duration+DEPRESS { depth = 1.0; h.stage = 2; h.elapsed = 0.0 }
+        } else {
+            depth = 1.0-blend(h.elapsed/SOFT_RELEASE)
+            if h.elapsed>=SOFT_RELEASE {
+                h.stage = 3
+                h.elapsed = 0.0
+                h.key = 0
+                h.start = aim
+            }
+        }
+        if depth>0.0 || h.stage==3 {
+            h.arm = aim
+            h.arm[active].z -= depth*travel
+        }
+    } else if h.stage==3 {
+        let target = home()
+        for side in 0..2 {
+            let lift = if h.start[side].flex>0.0 { 0.007 } else { 0.0 }
+            h.arm[side] = transfer(h.start[side],target[side],h.elapsed/0.27,lift)
+        }
+        if h.elapsed>=0.27 { h.stage = 0; h.arm = target }
+    }
+    if depth==0.0 {
+        let gap = 0.006-silhouette(poses,h.arm[0],0)-silhouette(poses,h.arm[1],1)
+        if gap>0.0 { h.arm[0].x += gap*0.5; h.arm[1].x -= gap*0.5 }
+    }
+    let response = 1.0-std.f64.exp(-dt/0.054)
+    let breath = std.f64.sin(1.53*t+0.18*std.f64.sin(0.74*t))
+    for side in 0..2 {
+        let a = h.arm[side]
+        let e = h.elbow[side]
+        h.elbow[side].x = tween(e.x,a.x,response)
+        h.elbow[side].y = tween(e.y,a.y,response)
+        h.elbow[side].z = tween(e.z,a.z,response)
+        write_arm(mut dst,poses,a,h.elbow[side],side,if side==active { depth } else { 0.0 },t,breath)
+    }
+    dst[40] = breath
+    dst[41] = 0.002*std.f64.sin(2.6*t)+0.14*(dst[19]-dst[39])
+    h.key
+}
+
+test "a slow frame still presents each full press and its release" {
+    let h = keyboard()
+    let poses = [0.0f64; 640]
+    let out = [0.0f64; 42]
+    let row = [0.0f64; 28]
+    row[4] = 0.09
+    row[5] = -0.38
+    row[6] = 0.814
+    row[18] = -0.102
+    row[19] = -0.369
+    row[20] = 0.819
+    assert typing_bind(mut h,1,2,0.002,row)
+    assert typing_bind(mut h,2,8,0.002,row)
+    typing_press(mut h,1)
+    typing_press(mut h,2)
+    let seen: u32 = 0
+    for _ in 0..28 {
+        let key = typing_step(mut h,poses,mut out,0.12,0.0)
+        if out[13]+out[33]==1.0 {
+            seen += 1
+            assert seen==key
+        }
+    }
+    assert seen==2 && !typing_active(h)
+    assert out[14]==0.0 && out[34]==0.0
+}
+
+test "unbound keys and invalid indices cannot start a gesture" {
+    let h = keyboard()
+    typing_press(mut h,0)
+    typing_press(mut h,1)
+    typing_press(mut h,79)
+    assert !typing_active(h)
+}
+
+// The metal bracelet shares the left palm's warp. Its source poses have a
+// slight twist and up to 23 mm of relative translation during a thumb curl.
+// Blend both from neutral before applying the exact same rigid hand transform.
+// Each calibrated mount is a column-major 4x4 matrix in model coordinates.
+@export("watch_mount")
+pub fn watch_mount(mounts: [f64],arm: [f64],mut dst: [f64]) -> bool {
+    if arm.len()<ARM || dst.len()<16 || arm[0]<0.0 || arm[0]>=72.0 { return false }
+    let n = arm[0].to_u64()*16
+    if mounts.len()<n+16 { return false }
+    let f = arm[14]
+    for j in 0..4 {
+        let i = 4*j
+        let x = tween(mounts[i],mounts[n+i],f)
+        let y = tween(mounts[i+1],mounts[n+i+1],f)
+        dst[i] = arm[2]*x-arm[3]*y
+        dst[i+1] = arm[3]*x+arm[2]*y
+        dst[i+2] = tween(mounts[i+2],mounts[n+i+2],f)
+        dst[i+3] = 0.0
+    }
+    dst[12] += arm[7]
+    dst[13] += arm[8]
+    dst[14] += arm[9]
+    dst[15] = 1.0
+    true
+}
+
+test "partial thumb flex interpolates the strap before the shared wrist rotation" {
+    let m = [0.0f64; 32]
+    m[12] = 0.11
+    m[28] = 0.13
+    let a = [0.0f64; 20]
+    a[0] = 1.0
+    a[3] = 1.0
+    a[7] = 0.02
+    a[14] = 0.5
+    let dst = [0.0f64; 16]
+    assert watch_mount(m,a,mut dst)
+    assert dst[12] == 0.02 && std.f64.abs(dst[13]-0.12)<0.0000001
+    a[0] = 2.0
+    assert !watch_mount(m,a,mut dst)
+}

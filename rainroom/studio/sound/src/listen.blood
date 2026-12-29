@@ -1,0 +1,73 @@
+namespace sound
+
+// Frame inputs: time, gait in cycles, chair, sofa, lid, camera X/Z/yaw,
+// actual tap flow, mobile speed, book target, page direction, page number,
+// kitchen switch, phone decision, and the angle of the rotating dimmer.
+priv fn heel(t:f64,phase:f64) -> f64 {
+    if t<4.0 { return std.f64.floor(std.f64.min(6.0,t/0.43)) }
+    if t<6.5 { return 6.0+std.f64.floor(std.f64.max(0.0,t-4.15)/0.42) }
+    10.0+std.f64.floor(2.0*phase)
+}
+
+priv fn crossed(a:f64,b:f64,t:f64) -> bool { a<t && b>=t }
+
+@export("room_key")
+pub fn room_key(mut r:Room,pan:f64,weight:f64) {
+    if !std.f64.is_finite(pan) || !std.f64.is_finite(weight) { return }
+    let v=std.num.clamp(weight,0.0,1.25)
+    r.fx.key=0.71*v
+    r.fx.edge=0.49*v
+    r.fx.key_pan=std.num.clamp(pan,-0.6,0.6)
+}
+
+@export("room_listen")
+pub fn room_listen(mut r:Room,s:[f64]) -> bool {
+    if s.len()!=16 { return false }
+    for v in s { if !std.f64.is_finite(v) || v.abs()>100000000.0 { return false } }
+    let old=r.previous
+    let t=s[0]
+    let dx=1.37-s[5]
+    let dz=8.37-s[6]
+    let d=std.f64.sqrt(dx*dx+dz*dz+0.89)
+    let side=(dx*std.f64.cos(s[7])-dz*std.f64.sin(s[7]))/d
+    // At the desk the monitor masks some direct spray. The apartment's
+    // diffuse bed survives even behind the partition by the kitchen.
+    let direct=1.0-smooth((s[6]+1.6)/6.4)
+    let pane=direct*direct
+    let open=smooth((t-3.67)/2.38)
+    r.goal=Mix { pane,rain:(0.11+open*0.40)*(0.82+1.59*pane),
+        valve:std.num.clamp(s[8],0.0,1.0)/(0.87+0.28*d*d),pan:side*0.68 }
+    if r.started && t>=old[0] && t-old[0]<0.36 {
+        let foot=heel(t,s[1])
+        if foot>heel(old[0],old[1]) && foot-heel(old[0],old[1])<=1.0 {
+            let u=foot-2.0*std.f64.floor(foot*0.5)
+            r.fx.foot=0.64+0.12*u
+            r.fx.step_pan=0.24*u-0.12
+        }
+        if crossed(old[2]+old[3],s[2]+s[3],0.87){
+            r.fx.foot=1.0
+            r.fx.step_pan=0.0
+            r.fx.paper=0.53
+        }
+        if crossed(old[0],t,3.13) || crossed(old[0],t,4.28) || crossed(old[4],s[4],0.965) {
+            room_key(mut r,-0.15,0.97)
+        }
+        if crossed(old[0],t,8.65){
+            r.fx.foot=1.03
+            r.fx.step_pan=0.4
+            room_key(mut r,0.40,0.82)
+        }
+    }
+    if r.started && t>=old[0] {
+        if s[10]!=old[10] || s[11]!=0.0 && s[11]!=old[11] || s[11]==0.0 && s[12]!=old[12] && old[11]==0.0 {
+            r.fx.paper=0.83
+            r.fx.paper_pan=if s[11]<0.0 { -0.32 } else { 0.32 }
+        }
+        if s[9]>old[9]+0.12 || s[13]!=old[13] { room_key(mut r,side*0.4,0.65) }
+        if old[14]==4.0 && (s[14]==5.0 || s[14]==6.0) { room_key(mut r,0.27,0.54) }
+        if (s[15]-old[15]).abs()>0.03 { room_key(mut r,0.08,0.12) }
+    }
+    for i in 0..16 { r.previous[i]=s[i] }
+    r.started=true
+    true
+}

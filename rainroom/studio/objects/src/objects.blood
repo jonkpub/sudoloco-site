@@ -1,0 +1,325 @@
+// Rain Room studio: apartment-object interaction state for the browser host.
+//
+// The host owns one Objects allocation (objects_state_size() bytes from
+// blood_alloc), initialises it, and each frame calls objects_step(dt) to
+// advance easing/integration, then reads the packed scalar block back with
+// objects_read_out. The tap/set/nudge exports flip the interaction targets;
+// all motion math lives here (f64, matching JavaScript numbers).
+//
+// Interactions driven by this module:
+//   sink     valve on/off with an eased flow level and a ripple phase
+//   mobile   spin impulse, friction decay, integrated angle, conical sway,
+//            per-orb bob
+//   art      inspect glow eased toward its target
+//   books    monograph lift/open eased toward its target
+//   kitchen  light toggle glow eased toward its target
+
+priv const OUT_COUNT: u64 = 46u64
+priv const PI: f64 = 3.14159265358979323846
+
+// Easing time constants (seconds).
+priv const TAU_SINK: f64 = 0.16
+priv const TAU_KITCHEN: f64 = 0.25
+priv const TAU_SWAY: f64 = 0.30
+
+// Mobile spin tuning.
+priv const MOBILE_IDLE: f64 = 0.05
+priv const MOBILE_IMPULSE: f64 = 1.25
+priv const MOBILE_MAX: f64 = 5.5
+priv const MOBILE_FRICTION: f64 = 0.85
+priv const SWAY_FULL: f64 = 2.6
+
+@repr(C)
+pub struct Objects {
+    album: Album
+    sink_target: f64
+    sink_flow: f64
+    sink_phase: f64
+    mobile_angle: f64
+    mobile_speed: f64
+    mobile_sway: f64
+    art_target: f64
+    art_glow: f64
+    frame_side: f64
+    frame_target: f64
+    gallery: f64
+    book_target: f64
+    book_open: f64
+    kitchen_target: f64
+    kitchen_glow: f64
+    out: [f64; 46]
+}
+
+priv fn blank() -> Objects {
+    Objects {
+        album: first_edition(),
+        sink_target: 0.0,
+        sink_flow: 0.0,
+        sink_phase: 0.0,
+        mobile_angle: 0.0,
+        mobile_speed: 0.0,
+        mobile_sway: 0.0,
+        art_target: 0.0,
+        art_glow: 0.0,
+        frame_side: -1.0,
+        frame_target: -1.0,
+        gallery: 0.0,
+        book_target: 0.0,
+        book_open: 0.0,
+        kitchen_target: 0.0,
+        kitchen_glow: 0.0,
+        out: [0.0; 46],
+    }
+}
+
+priv fn clamp01(x: f64) -> f64 { std.f64.max(0.0, std.f64.min(1.0, x)) }
+
+priv fn follow(cur: f64, target: f64, dt: f64, tau: f64) -> f64 {
+    if dt <= 0.0 { return cur }
+    let v = cur + (target - cur) * (1.0 - std.f64.exp(-dt / tau))
+    if (target - v).abs() < 0.0004 { target } else { v }
+}
+
+// Move at bounded speed in phase space. The lens applies smoothstep once
+// so entering or leaving a close-up starts and ends at rest.
+priv fn travel(a: f64,b: f64,dist: f64) -> f64 {
+    if a<b { std.f64.min(a+dist,b) } else { std.f64.max(a-dist,b) }
+}
+
+priv fn step(mut s: Objects, dt: f64) {
+    let d = if dt <= 0.0 { 0.0 } else { std.f64.min(0.1, dt) }
+
+    // Sink: ease the flow toward the valve target; ripple faster while full.
+    s.sink_flow = follow(s.sink_flow, s.sink_target, d, TAU_SINK)
+    s.sink_phase += d * (1.0 + 2.2 * s.sink_flow)
+
+    // Mobile: friction decays the spin boost; the angle advances with a
+    // gentle idle drift plus the boost. Sway tracks the spin magnitude.
+    s.mobile_speed = s.mobile_speed * std.f64.exp(-MOBILE_FRICTION * d)
+    s.mobile_angle += (MOBILE_IDLE + s.mobile_speed) * d
+    s.mobile_sway = follow(s.mobile_sway, clamp01(s.mobile_speed.abs() / SWAY_FULL), d, TAU_SWAY)
+
+    // Art / books / kitchen: eased glow toward their targets.
+    s.art_glow = travel(s.art_glow,s.art_target,d/1.06)
+    s.frame_side = travel(s.frame_side,s.frame_target,2.0*d/1.04)
+    if s.album.quick { s.art_glow=s.art_target; s.frame_side=s.frame_target; s.book_open=s.book_target }
+    s.book_open = travel(s.book_open,s.book_target,d/0.92)
+    s.kitchen_glow = follow(s.kitchen_glow, s.kitchen_target, d, TAU_KITCHEN)
+
+    if s.book_target==0.0 && s.album.direction!=0 { s.book_open=1.0 }
+    album_frame(mut s,d)
+    s.out[0] = s.sink_target
+    s.out[1] = s.sink_flow
+    s.out[2] = s.sink_phase
+    s.out[3] = s.mobile_angle
+    s.out[4] = s.mobile_speed
+    s.out[5] = s.mobile_sway
+    s.out[6] = 0.5 + 0.5 * std.f64.sin(s.mobile_angle)
+    s.out[7] = 0.5 + 0.5 * std.f64.sin(s.mobile_angle * 1.31 + 1.7)
+    s.out[8] = s.art_glow
+    s.out[9] = s.book_open
+    s.out[10] = s.kitchen_glow
+    s.out[11] = s.kitchen_target
+    s.out[12] = s.art_target
+    s.out[13] = s.book_target
+    // Screen-space highlights, droplet phases and rigid prop transforms.
+    let p = s.sink_phase
+    let f = s.sink_flow
+    s.out[14] = 0.3*f*(0.6+0.4*std.f64.sin(p*5.0))
+    s.out[15] = 0.6+0.5*f+0.1*std.f64.sin(p*6.0)
+    s.out[16] = 0.06*std.f64.sin(p*4.2)
+    for i in 0..3 {
+        let a = i.to_f64()/3.0
+        let cycle = p*0.55+a
+        let t = cycle-std.f64.floor(cycle)
+        let base = 17+i*4
+        s.out[base] = 0.007*std.f64.sin(p*7.0+a*9.0)
+        s.out[base+1] = -t
+        s.out[base+2] = 0.007*std.f64.cos(p*5.0+a*7.0)
+        s.out[base+3] = 0.9*f*std.f64.sin(PI*t)
+    }
+    s.out[29] = 0.05*s.mobile_sway*std.f64.sin(s.mobile_angle*0.6)
+    s.out[30] = 0.04*s.mobile_sway*std.f64.cos(s.mobile_angle*0.45)
+    s.out[31] = 0.08*s.kitchen_glow*(0.75+0.25*std.f64.sin(p*2.6))
+    // The cover rotates around its spine while the top book slides to
+    // centre the spread on the plinth. Keep the pages above the binding.
+    let open = s.book_open*s.book_open*(3.0-2.0*s.book_open)
+    s.out[32] = PI*open
+    s.out[33] = 0.24*open
+    s.out[34] = 0.08*(1.0-open)
+    s.out[35] = 0.085+0.005*open
+    let u = (s.frame_side+1.0)*0.5
+    s.out[36] = 2.0*u*u*(3.0-2.0*u)-1.0
+    let paper = 0.57+0.26*s.gallery
+    let look = s.art_glow*s.art_glow*(3.0-2.0*s.art_glow)
+    s.out[37] = paper+(0.985-paper)*look
+}
+
+// ---------------------------------------------------------------------------
+// wasm32 C ABI exports.
+
+@export("objects_state_size")
+pub fn objects_state_size() -> u32 { std.mem.size_of<Objects>().to_u32() }
+
+@export("objects_init")
+pub fn objects_init(mut s: Objects) {
+    s = blank()
+}
+
+@export("objects_set_sink")
+pub fn objects_set_sink(mut s: Objects, on: i32) -> f64 {
+    s.sink_target = if on == 0 { 0.0 } else { 1.0 }
+    s.sink_target
+}
+
+@export("objects_tap_sink")
+pub fn objects_tap_sink(mut s: Objects) -> f64 {
+    s.sink_target = if s.sink_target > 0.5 { 0.0 } else { 1.0 }
+    s.sink_target
+}
+
+@export("objects_nudge_mobile")
+pub fn objects_nudge_mobile(mut s: Objects) -> f64 {
+    s.mobile_speed = std.f64.max(-MOBILE_MAX, std.f64.min(MOBILE_MAX, s.mobile_speed + MOBILE_IMPULSE))
+    s.mobile_speed
+}
+
+// Picking a print on the wall chooses its physical panel. When already
+// inspecting it, the other side pans across the diptych without cutting.
+@export("objects_view_print")
+pub fn objects_view_print(mut s: Objects,side: i32,repeat: bool) {
+    let chosen: f64 = if side<0 { -1.0 } else { 1.0 }
+    if repeat && chosen==s.frame_target && s.art_target==1.0 {
+        s.art_target = 0.0
+        return
+    }
+    if s.art_glow==0.0 { s.frame_side = chosen }
+    s.art_target = 1.0
+    s.frame_target = chosen
+}
+
+@export("objects_gallery")
+pub fn objects_gallery(mut s: Objects,level: f64) {
+    s.gallery = clamp01(level)
+}
+
+@export("objects_tap_art")
+pub fn objects_tap_art(mut s: Objects) -> f64 {
+    s.art_target = if s.art_target > 0.5 { 0.0 } else { 1.0 }
+    s.art_target
+}
+
+@export("objects_tap_book")
+pub fn objects_tap_book(mut s: Objects) -> f64 {
+    s.book_target = if s.book_target > 0.5 { 0.0 } else { 1.0 }
+    s.book_target
+}
+
+@export("objects_set_kitchen")
+pub fn objects_set_kitchen(mut s: Objects, on: i32) -> f64 {
+    s.kitchen_target = if on == 0 { 0.0 } else { 1.0 }
+    s.kitchen_target
+}
+
+@export("objects_tap_kitchen")
+pub fn objects_tap_kitchen(mut s: Objects) -> f64 {
+    s.kitchen_target = if s.kitchen_target > 0.5 { 0.0 } else { 1.0 }
+    s.kitchen_target
+}
+
+@export("objects_step")
+pub fn objects_step(mut s: Objects, dt: f64) {
+    step(mut s, dt)
+}
+
+@export("objects_read_out")
+pub fn objects_read_out(s: Objects, mut dst: [f64]) {
+    if dst.len() < OUT_COUNT { return }
+    for i in 0..OUT_COUNT { dst[i] = s.out[i] }
+}
+
+@export("objects_out")
+pub fn objects_out(s: Objects, i: u32) -> f64 {
+    if i.to_u64() < OUT_COUNT { s.out[i.to_u64()] } else { 0.0 }
+}
+
+pub fn main() -> u8 { 0 }
+
+// ---------------------------------------------------------------------------
+// Tests.
+
+test "sink tap toggles the valve and flow eases toward it" {
+    let s = blank()
+    step(mut s, 0.0)
+    assert s.out[0] == 0.0 && s.out[1] == 0.0
+    assert objects_tap_sink(mut s) == 1.0
+    for _ in 0..60 { step(mut s, 0.033) }
+    assert s.out[1] > 0.9
+    assert objects_tap_sink(mut s) == 0.0
+    for _ in 0..60 { step(mut s, 0.033) }
+    assert s.out[1] < 0.1
+}
+
+test "mobile nudge spins up and friction decays the boost" {
+    let s = blank()
+    objects_nudge_mobile(mut s)
+    assert s.mobile_speed > 1.0
+    let a0 = s.mobile_angle
+    step(mut s, 1.0)
+    assert s.mobile_angle > a0
+    for _ in 0..300 { step(mut s, 0.02) }
+    assert s.mobile_speed < 0.05
+}
+
+test "kitchen set drives the glow toward the target" {
+    let s = blank()
+    objects_set_kitchen(mut s, 1)
+    for _ in 0..40 { step(mut s, 0.033) }
+    assert s.kitchen_glow > 0.8
+    objects_set_kitchen(mut s, 0)
+    for _ in 0..40 { step(mut s, 0.033) }
+    assert s.kitchen_glow < 0.2
+}
+
+test "art and book toggles are independent" {
+    let s = blank()
+    objects_tap_art(mut s)
+    objects_tap_book(mut s)
+    step(mut s, 0.0)
+    assert s.art_target == 1.0 && s.book_target == 1.0
+    objects_tap_art(mut s)
+    step(mut s, 0.0)
+    assert s.art_target == 0.0 && s.book_target == 1.0
+}
+
+test "outputs stay finite over a long run" {
+    let s = blank()
+    objects_tap_sink(mut s)
+    objects_nudge_mobile(mut s)
+    objects_tap_art(mut s)
+    objects_tap_book(mut s)
+    objects_set_kitchen(mut s, 1)
+    for _ in 0..2000 { step(mut s, 0.033) }
+    for i in 0..OUT_COUNT { assert std.f64.is_finite(s.out[i]) }
+}
+
+test "the two prints can be visited and released with no teleport" {
+    let s = blank()
+    objects_view_print(mut s,-1,true)
+    for _ in 0..65 { step(mut s,0.02) }
+    assert s.out[36]== -1.0 && s.out[8]==1.0
+    objects_view_print(mut s,1,true)
+    for _ in 0..65 {
+        let p = s.out[36]
+        step(mut s,0.02)
+        assert (s.out[36]-p).abs()<0.075
+    }
+    assert s.out[36]==1.0 && s.out[8]==1.0
+    objects_view_print(mut s,1,true)
+    for _ in 0..65 { step(mut s,0.02) }
+    assert s.out[36]==1.0 && s.out[8]==0.0
+    assert s.out[37]<0.65
+    objects_gallery(mut s,1.0)
+    step(mut s,0.0)
+    assert s.out[37]>0.75
+}

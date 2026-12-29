@@ -1,0 +1,71 @@
+namespace studio
+
+// The browser binds these three small programs to the released materials.
+// Input to both passes is the same skin.grip_optics sample. The colour comes
+// from the actual composited phone texture; no canvas readback or repeated
+// upload is needed. The two arm meshes and the glass keep their draw calls.
+@derive(std.Json)
+priv struct Optics {
+    vertex: str
+    pigment: str
+    light: str
+    contact: str
+}
+
+priv fn optics() -> Optics {
+    Optics {
+        vertex:r##"
+        vec4 glassPosition = glassPlane * vec4(transformed,1.);
+        vec3 axis = vec3(glassPlane[0].z,glassPlane[1].z,glassPlane[2].z)*.001;
+        float facing = max(0.,-dot(normal,axis));
+        vReceiver = vec4(glassPosition.xyz,glassPosition.w*(.23+.77*facing));
+        "##,
+        pigment:r##"
+        float light=0.;
+        #if NUM_HEMI_LIGHTS > 0
+          light=smoothstep(.05,.38,hemisphereLights[0].skyColor.r);
+        #endif
+        vec3 bounce=diffuseColor.rgb*vec3(.53,.366,.276)*(.07+.93*light);
+        vec3 dry=outgoingLight*(vec3(1.)-bounce*.72)+bounce;
+        vec3 high=max(dry-vec3(.69),vec3(0.));
+        outgoingLight=min(dry,vec3(.69))+.31*high/(high+.31);
+        float edge=1.-abs(dot(normal,normalize(vViewPosition)));
+        outgoingLight+=vec3(.048,.025,.011)*edge*edge*light;
+        "##,
+        light:r##"
+        if (vReceiver.w>0. && vReceiver.z> -2.) {
+          vec2 halfSize=vec2(44.405,94.155);
+          vec2 outside=max(abs(vReceiver.xy)-halfSize,vec2(0.));
+          float gap=max(0.,vReceiver.z);
+          float d2=dot(outside,outside)+gap*gap;
+          float falloff=vReceiver.w*exp2(-d2*.00132)*smoothstep(-2.,2.,vReceiver.z);
+          vec2 at=clamp(.5+.5*vReceiver.xy/halfSize,vec2(.04),vec2(.96));
+          // Use a blurred patch of the live screen. The reflected light
+          // changes with each page, without printing the icons on skin.
+          vec3 patchLight=textureLod(screenLight,at,5.45).rgb;
+          vec3 reflected=patchLight*vec3(.31,.245,.22)+vec3(.016,.010,.009);
+          outgoingLight+=(reflected*(1.-outgoingLight)-.052*outgoingLight)*falloff;
+        }
+        "##,
+        contact:r##"
+        // A soft contact print on smoked glass. Keep it in screen space
+        // in the phone's own units, including through a transferred swipe.
+        vec2 glassPoint=(vMapUv-.5)*vec2(88.81,188.31);
+        float shadow=0.;
+        for (int i=0;i<2;i++) {
+          float pressure=i==0?padWeight.x:padWeight.y;
+          if (pressure>0.) {
+            vec4 pad=i==0?thumbPad:indexPad;
+            vec2 offset=glassPoint-pad.xy-vec2(.65,1.65);
+            float t=clamp(dot(offset,pad.zw)/max(.01,dot(pad.zw,pad.zw)),0.,1.);
+            vec2 d=offset-t*pad.zw;
+            float radius=(i==0?9.4:7.8)+4.*(1.-pressure);
+            float spread=dot(d,d)/(radius*radius);
+            float core=exp2(-spread*1.55)*.55+exp2(-spread*.46)*.45;
+            shadow=max(shadow,pressure*core*(1.-.82*t));
+          }
+        }
+        outgoingLight=mix(outgoingLight,outgoingLight*.50+vec3(.036,.014,.009),shadow);
+        "##
+    }
+}

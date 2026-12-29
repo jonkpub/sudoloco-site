@@ -1,0 +1,174 @@
+namespace studio
+
+// A single continuous canvas. The monogram unfolds the visitor's notes;
+// pressing Tab exposes the same links without a pointing device.
+priv fn canvas() -> str {
+    r##"
+    <div id="viewport" tabindex="0" aria-label="Rowan’s apartment" aria-describedby="directions">
+      <div id="load" role="status">
+        <span class="opening"><img src="icon.png" width="44" height="44" alt=""><span>sudoloco</span></span>
+        <span class="loading-line"><i id="thread"></i></span>
+        <span id="loading-text" class="sr">Opening Rain Room…</span>
+      </div>
+      <button id="skip" class="edge" hidden>Go to the desk <span aria-hidden="true">↗</span></button>
+      <button id="use" hidden></button>
+      <output id="cue" aria-live="polite"></output>
+      <span id="point" aria-hidden="true"></span>
+      <button id="signal" hidden aria-label="Open Activity on the phone"><span>Activity · 1 request</span><i></i></button>
+      <button id="receipt" hidden><span id="decision" aria-live="polite" role="status"></span><span id="follow"></span></button>
+      <div id="caption" hidden>
+        <button id="previous" aria-label="Previous" aria-keyshortcuts="ArrowLeft">←</button>
+        <output id="title" aria-live="polite"></output>
+        <button id="next" aria-label="Next" aria-keyshortcuts="ArrowRight">→</button>
+      </div>
+    </div>
+    "##
+}
+
+priv fn corner() -> str {
+    r##"
+    <aside id="edges" aria-label="Scene options">
+      <button id="notes" class="edge" aria-controls="guide" aria-expanded="false" aria-keyshortcuts="?" aria-label="SudoLoco: open session and controls" title="Session and controls · ?">
+        <img src="icon.png" alt="" width="32" height="32"><span>sudoloco</span>
+      </button>
+      <div class="edge-tools">
+        <button id="sound" class="edge" aria-label="Enable room sounds" aria-pressed="false" title="Room sounds" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-7v10M11 4v16m4-12v8m4-6v4"/><path class="off" d="M3 21 21 3"/></svg>
+        </button>
+        <button id="expand" class="edge" aria-label="Enter full screen" aria-pressed="false" title="Full screen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="off" d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/><path class="on" d="M9 4v5H3m12-5v5h6m0 6h-6v5m-6 0v-5H3"/></svg>
+        </button>
+      </div>
+    </aside>
+    <p id="directions" class="sr">Click an object to approach it. Drag to look around or use WASD to walk. Scroll back or press Escape to step away. While typing in Linux, use Shift and Escape. Press question mark for session controls.</p>
+    "##
+}
+
+priv fn room_style() -> str {
+    r#"
+html .brand,html .brand:hover{border:none;padding:0;border-radius:0;color:inherit;background:none;text-align:left}
+.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+html:not(:has([data-guide])){overflow:hidden}
+body:not([data-guide]){overscroll-behavior:none}
+body:not([data-guide]) :is(header,.bar,.guide,.ink,#activities){display:none!important}
+body:not([data-guide]) main{margin:0;width:100%}
+body:not([data-guide]) #viewport{width:100%;height:100svh;height:100dvh;aspect-ratio:auto;outline:0}
+body[data-guide] #viewport{outline:none}
+body[data-guide] main{margin-top:0;width:min(92vw,1200px,max(520px,calc((100svh - 212px)*1.333)))}
+body[data-guide] header{padding-block:clamp(14px,2.1vw,32px)}
+body[data-guide] .guide{margin-top:16px}
+body[data-guide] #edges{display:none}
+body[data-guide] #skip{opacity:1}
+#viewport{user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+#viewport>canvas{display:block}
+#viewport:not([data-mode])>canvas{visibility:hidden}
+html #load{display:grid;place-content:center;justify-items:center;position:absolute;inset:0;z-index:5;border:none;border-radius:0;pointer-events:none;background:#171619 radial-gradient(ellipse at 42% 40%,#403d39,#1a181a 77%);color:#fff4d9;font-size:16px}
+.opening{display:flex;align-items:center;gap:11px;font:650 23px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;letter-spacing:-1px}
+.opening img{border-radius:23%;box-shadow:0 1px 2px #0003}
+.loading-line{width:148px;height:1px;display:block;margin-top:20px;background:#fff4da27;overflow:hidden}
+.loading-line i{display:block;height:100%;width:100%;background:#f7c687;transform:scaleX(.025);transform-origin:left;transition:transform .34s}
+#load[data-error]{font:16px/1.5 -apple-system,sans-serif;padding:30px;text-wrap:balance;pointer-events:auto}
+#load[data-error] button{margin-top:1em}
+#edges{position:fixed;inset:0 0 auto;z-index:4;pointer-events:none;height:96px;display:flex;align-items:flex-start;justify-content:space-between;
+  padding:calc(12px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left))}
+#edges::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#0c0b103f,transparent);opacity:0;transition:opacity .45s}
+#edges:has(:focus-visible)::before,body[data-awake] #edges::before{opacity:1}
+.edge-tools{display:flex;gap:4px}
+html button.edge,html button.edge:hover,html #use,html #cue,html #signal,html #signal:hover,html #caption button,html #caption button:hover{
+ border:0;border-radius:0;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:0;pointer-events:auto;background:none;letter-spacing:-.012em;
+ color:#fff9ed;text-shadow:0 1px 4px #09070ae0,0 0 14px #0c0a09b3;backdrop-filter:none;outline-offset:3px;-webkit-tap-highlight-color:transparent}
+html button.edge{position:relative;opacity:0;pointer-events:none;transition:opacity .55s}
+html button.edge:hover,button.edge:focus-visible,body[data-awake] button.edge,body[data-guide] button.edge{opacity:1;pointer-events:auto}
+#edges button:focus-visible,#viewport button:focus-visible{outline:2px solid #fff9ed;outline-offset:3px;border-radius:4px}
+#notes img{border-radius:22%;box-shadow:0 1px 3px #0004}
+html #notes{pointer-events:auto;opacity:.44;font-size:17px;letter-spacing:-.04em;font-weight:650}
+#notes span{position:absolute;left:43px;opacity:0;transition:opacity .24s;pointer-events:none}
+html #notes{width:44px}
+#viewport #signal:is(:hover,:focus-visible) span,body[data-notice] #signal span{pointer-events:auto}
+#notes:is(:hover,:focus-visible) span,body[data-awake] #notes span{opacity:1}
+#edges svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none;filter:drop-shadow(0 1px 3px #151314c0)}
+.edge-tools button{width:44px}
+#edges button[aria-pressed=true] .off,#edges button[aria-pressed=false] .on{display:none}
+#viewport #skip{position:absolute;right:max(24px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));font-size:14px;z-index:2}
+html #cue,html #use,html #caption{position:absolute;left:50%;right:auto;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:3;width:max-content;max-width:94%;font-size:clamp(13px,1.1vw,16px);letter-spacing:.01em;color:#fff7e6;line-height:1.25;text-align:center;transition:opacity .26s}
+html #use,html #caption{opacity:0;pointer-events:none}
+body:not([data-action]) #caption:not(:focus-within) button{pointer-events:none}
+[data-action] #viewport :is(#use,#caption),#viewport #use:is(:hover,:focus-visible),#caption:is(:hover,:focus-within){opacity:1;pointer-events:auto}
+html #use:hover{text-decoration:underline;text-underline-offset:5px;color:#fff9ed;background:none}
+html #cue{min-height:36px;pointer-events:none;color:#fff9ed;font-weight:500}
+html #cue:empty{display:none}
+html #caption{display:flex;font-family:Georgia,serif;font-style:italic;font-size:clamp(14px,1.4vw,21px);align-items:center;gap:10px;bottom:max(10px,env(safe-area-inset-bottom));text-shadow:0 1px 4px #09070ae0,0 0 14px #0c0a09b3}
+html #caption button{font-style:normal;font-family:system-ui;font-size:21px;width:44px}
+#viewport:has(#caption:not([hidden])) #use{left:auto;right:26px;transform:none}
+#point{position:absolute;z-index:3;pointer-events:none;top:0;left:0;color:#fff9ed;background:#1e1c19dd;border-radius:2px;box-shadow:0 2px 12px #18120c1a;padding:4px 9px;line-height:1.45;font-size:13px;letter-spacing:.003em;font-weight:500}
+#point:empty{display:none}
+html #signal{position:absolute;white-space:nowrap;z-index:2;right:auto;bottom:auto;padding:6px 2px;gap:9px;font-size:13px;font-weight:600;letter-spacing:.012em}
+#signal i{width:8px;height:8px;background:#ffcc74;border-radius:50%;box-shadow:0 0 0 4px #35271760,0 0 22px 3px #f3a53eb0}
+#signal span{opacity:0;transition:opacity .25s}
+#signal:is(:hover,:focus-visible) span,[data-notice] #signal span{opacity:1}
+#viewport[data-guest-pointer] #point{display:none}
+#viewport :is(button#use,button#signal,#cue,#caption){position:absolute}
+#viewport #signal{
+  background:none;border:0;white-space:nowrap;gap:10px;padding:0;line-height:1.2;
+  font-weight:550;font-size:13px;text-shadow:none;color:#211c18;outline-offset:3px
+}
+#signal span{background:#fff8e9ed;box-shadow:0 1px 7px #26160b24;padding:6px 11px;border-radius:14px}
+#signal i{position:relative;width:9px;height:9px;box-shadow:0 0 0 2px #48331e,0 0 16px 6px #f3a53e55}
+#signal i::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid #ffd584;opacity:0}
+[data-notice] #signal i::after{animation:notify 1.52s ease-out 2}
+@keyframes notify{0%{opacity:1;transform:scale(.7)}80%,100%{opacity:0;transform:scale(2.65)}}
+#viewport #use{font-weight:500;letter-spacing:.002em;min-width:44px;font-size:clamp(13px,1.1vw,16px)}
+#viewport :is(#use,#caption) {transition:opacity .32s}
+body:not([data-action]) #viewport #use:not(:focus-visible,:hover){pointer-events:none}
+#viewport #point {top:0;left:0}
+html #notes:not(:hover,:focus-visible):not([aria-expanded=true]){opacity:.54}
+html body[data-awake] #edges #notes{opacity:1}
+#notes:hover,#notes:focus-visible{opacity:1}
+#edges{z-index:5}
+body:not(:has(#load[hidden])) #edges{display:none}
+#viewport #load{overflow:hidden}
+#viewport #load:before{content:"";position:absolute;inset:0;background:linear-gradient(145deg,#18131d11,transparent);pointer-events:none}
+@media(max-width:720px){
+  #edges{padding:6px 10px 0}
+  #notes img{width:27px;height:27px}
+  #notes span{display:none}
+  #viewport:has(#caption:not([hidden])) #use{bottom:61px;left:50%;right:auto;transform:translateX(-50%)}
+  #title{max-width:calc(94vw - 114px);font-size:15px;text-wrap:balance}
+  .guide{margin-top:8px}
+}
+/* Keep every hint clear of the interactive displays. A folded label can
+   never catch a press on the Dock or on a phone control behind it. */
+#viewport #signal{padding:0 10px;width:44px;height:44px;transform:translate(-50%,-50%)}
+#signal i{flex:none}
+#signal span{position:absolute;right:35px;top:9px;visibility:hidden;pointer-events:none}
+#signal:is(:hover,:focus-visible) span,[data-notice] #signal span{visibility:visible}
+#viewport #receipt{
+ position:absolute;left:73%;top:48%;transform:translateY(-50%);z-index:2;min-width:0;
+ width:auto;max-width:25%;padding:10px 4px;background:none;border:0;backdrop-filter:none;
+ display:flex;align-items:flex-start;flex-direction:column;gap:5px;line-height:1.24;text-align:left;
+ text-shadow:0 1px 3px #fff9dfc0;font-size:clamp(13px,1.05vw,17px);color:#231e1c;
+ font-weight:550;letter-spacing:-.012em;outline-offset:2px
+}
+#viewport #receipt:disabled{opacity:1;cursor:default;pointer-events:none}
+#viewport #receipt:focus-visible{outline-color:#493729}
+#follow{font-weight:450;opacity:.77;border-bottom:1px solid #30261655}
+#receipt:is(:hover,:focus-visible) #follow{opacity:1;border-color:currentColor}
+#follow:empty{display:none}
+#viewport[data-mode=phone] #point,body[data-guide] #viewport :is(#receipt,#point,#caption,#signal,#cue,#use){display:none}
+@media(max-aspect-ratio:11/10){
+ #viewport #receipt{
+   left:50%;top:auto;bottom:max(2px,env(safe-area-inset-bottom));transform:translateX(-50%);
+   width:max-content;max-width:96%;flex-direction:row;align-items:center;gap:10px;font-size:13px;
+   padding:5px 10px;min-height:38px
+ }
+}
+@media(max-height:440px) and (max-aspect-ratio:11/10){
+ #viewport #receipt{left:auto;right:1%;top:42%;bottom:auto;transform:none;width:24%;padding:3px;
+   font-size:11px;flex-direction:column;gap:4px;align-items:flex-start}
+}
+@media(max-width:360px){
+ #viewport #receipt{font-size:12px;gap:8px}
+}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important}}
+"#
+}

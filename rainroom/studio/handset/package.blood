@@ -1,0 +1,8 @@
+Package {
+    name: "handset"
+    toolchain: "0.0.25"
+    src: "src"
+    entry: "handset.main"
+    caps: [.Fs]
+    ffi: Ffi { symbols: ["handset_size", "handset_init", "handset_action", "handset_event", "handset_value", "handset_text", "handset_show", "handset_pick", "handset_cancel", "handset_down", "handset_move", "handset_up", "handset_wheel", "handset_motion", "handset_hint", "handset_tap"] }
+}

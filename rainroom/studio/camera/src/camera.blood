@@ -1,0 +1,29 @@
+namespace rainroom.camera
+
+// Seven scalar optics. The complete camera paths live in the read-only
+// segment of the module; no per-instance shot lists or scratch copies.
+@repr(C)
+pub struct Camera {
+    pose: [f64; 7]
+}
+
+@export("camera_state_size")
+pub fn camera_state_size() -> u32 { std.mem.size_of<Camera>().to_u32() }
+
+@export("camera_init")
+pub fn camera_init(mut c: Camera) { c = Camera { pose: DESK_SHOT } }
+
+@export("camera_get")
+pub fn camera_get(c: Camera, i: u32) -> f64 {
+    if i >= 7 { return 0.0 }
+    c.pose[i.to_u64()]
+}
+
+// Keep the seated body in frame until the lens has reached the far edge
+// of the shoulder. At the glass, lift above the cap before switching to POV.
+@export("first_person")
+pub fn first_person(lean: f64, glass: f64) -> u32 {
+    if glass >= 0.745 { 2 }
+    else if lean >= 0.710 { 1 }
+    else { 0 }
+}

@@ -1,0 +1,51 @@
+namespace rig
+
+// Front-row sleeve cut. Stations 0..3 are the knit cuff; the five ridges
+// above it compress towards the elbow. The hand controls the displacement
+// of the gathered cloth separately from the rigid forearm rotation.
+@derive(Copy)
+priv struct SleeveCut {
+    p: Point
+    gather: Point
+    tint: Point
+}
+
+priv fn tuck(t: f64) -> f64 { bell(t)-0.67*bell((t-1.35)*1.2) }
+
+priv fn sleeve_cut(p: Point,at: Station,side: f64) -> SleeveCut {
+    let u = at.u
+    let axis = at.axis
+    let phase = side*axis.x+0.52*axis.z
+    let fold = 0.006*tuck((u-4.85-0.68*phase)/0.64)
+        +0.005*tuck((u-7.4+0.62*phase)/0.72)
+        +0.008*tuck((u-10.2-0.65*phase)/0.84)
+        +0.007*tuck((u-12.8+0.76*axis.y)/0.76)
+        +0.005*tuck((u-15.35-0.38*axis.y)/0.51)
+    let cuff = smoothstep(u,3.0,5.0)
+    let bend = bell((u-11.0)/4.0)
+    let relief = cuff*(fold-0.005*bell((u-15.0)/2.0)-0.002*axis.z*bend)
+    let cap = smoothstep(u,15.0,19.0)
+    let shifted = plus(p,point(-side*0.012*smoothstep(u,13.0,18.0),0.009*cap,0.007*cap))
+    let q = plus(shifted,times(axis,relief-0.004*cap))
+    let gather = times(axis,cuff*(0.55*bend+0.45*bell((u-6.0)/3.0))*sin(u*1.88-phase))
+    // The desk lamp is close to the right forearm. Wash the tobacco in
+    // linear light, leave narrow dark turnbacks at both ends of the rib,
+    // and keep the welt in shadow where the canvas gathers into it.
+    let seam = smoothstep(u,3.0,3.4)
+    let binding = 1.0-0.32*bell(u/0.51)-0.36*bell((u-2.94)/0.38)
+    let dye = mix(times(point(0.138,0.121,0.112),binding),point(0.71,0.676,0.63),seam)
+    let tone = 0.94+std.f64.min(0.0,fold)*31.0-0.10*bend-0.09*(1.0-cuff)
+        - 0.19*bell((u-3.71)/0.42)+0.026*cos(phase*7.6+u*0.73)
+    SleeveCut { p:quant(q),gather:quant(gather),tint:times(dye,tone) }
+}
+
+test "rib knit stays anchored between the cuff edges" {
+    let p = point(0.112,-0.326,0.789)
+    let cut = sleeve_cut(p,Station { u:2.4,axis:point(0.0,1.0,0.0) },1.0)
+    let d = minus(cut.p,p)
+    assert dot(d,d)<0.000000000001
+    assert dot(cut.gather,cut.gather)==0.0
+    assert cut.tint.x<0.13 && cut.tint.x>0.075
+    let coat = sleeve_cut(p,Station { u:4.85,axis:point(0.0,1.0,0.0) },1.0)
+    assert coat.tint.x>cut.tint.x*4.0
+}

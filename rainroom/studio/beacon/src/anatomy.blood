@@ -1,0 +1,107 @@
+namespace beacon
+
+// The lower rings follow the ribs, the upper rings follow the jaw. Applying
+// the blend in world space leaves a continuous neck when the head pitches.
+priv fn mantle(mut out:[f32],chest:V,ribs:V,head:V,gaze:V) {
+    let jaw=plus(rotate(v(0.0,-0.71,-0.23),gaze),head)
+    let across=rotate(v(1.0,0.0,0.0),ribs)
+    let up=rotate(v(0.0,1.0,0.0),ribs)
+    let back=plus(chest,rotate(v(0.0,0.0,-0.12),ribs))
+    let tilt=rotate(v(0.0,1.0,0.0),gaze)
+    let rows=[empty();19]
+    let fit:[[f64;4];19]=[
+        [0.24,1.88,0.44,0.0],[0.87,2.10,0.62,0.0],[1.35,2.32,0.71,0.0],
+        [1.82,2.62,0.74,0.0],[2.12,2.76,0.75,0.0],[2.36,2.66,0.75,0.0],
+        [2.58,2.45,0.74,0.0],[2.70,2.19,0.73,0.0],[2.82,1.84,0.73,0.015],
+        [2.92,1.51,0.74,0.05],[3.02,1.23,0.75,0.12],[3.14,1.03,0.78,0.24],
+        [3.24,0.94,0.79,0.42],[3.43,0.92,0.79,0.60],[3.64,0.95,0.81,0.80],
+        [3.88,0.98,0.84,1.0],[4.12,0.96,0.80,1.0],[4.40,0.76,0.61,1.0],[4.60,0.10,0.10,1.0]
+    ]
+    for i in 0..19 {
+        let a=fit[i]
+        let center=mix(offset(back,up,a[0]),offset(jaw,tilt,a[0]-3.88),a[3])
+        rows[i]=ellipse(center,a[1],a[2])
+    }
+    loft(mut out,0,rows,across,32)
+}
+
+// The elbow is a circular fillet tangent to both arm sections. Its radius
+// falls with the available arm length before the inside can turn over.
+priv fn arm(mut out:[f32],at:u64,s:V,e:V,w:V,axis:V,across:V) {
+    let rows=[empty();40]
+    let incoming=unit(minus(e,s))
+    let outgoing=unit(minus(w,e))
+    let theta=std.f64.atan2(norm(cross(incoming,outgoing)),dot(incoming,outgoing))
+    let tangent=std.f64.tan(theta/2.0)
+    let cut=std.f64.min(0.59*tangent,0.54*std.f64.min(norm(minus(s,e)),norm(minus(w,e))))
+    let a=offset(e,incoming,-cut)
+    let b=offset(e,outgoing,cut)
+    let bend=unit(cross(incoming,outgoing))
+    let radial=mul(cross(incoming,bend),cut/std.f64.max(0.00001,tangent))
+    let center=minus(a,radial)
+    let radius=std.f64.min(0.54,0.98*norm(radial))
+    let shoulder:[[f64;2];5]=[[-0.26,0.001],[-0.245,0.28],[-0.19,0.53],[-0.11,0.73],[0.0,0.84]]
+    let upper:[[f64;2];6]=[[0.19,0.875],[0.41,0.79],[0.58,0.74],[0.74,0.725],[0.90,0.62],[1.0,radius]]
+    let lower:[[f64;2];5]=[[0.15,0.59],[0.29,0.615],[0.46,0.56],[0.7,0.43],[0.87,0.35]]
+    for i in 0..5 {
+        rows[i]=round(mix(s,e,shoulder[i][0]),shoulder[i][1])
+        rows[27+i]=round(mix(b,w,lower[i][0]),lower[i][1])
+    }
+    for i in 0..6 { rows[5+i]=round(mix(s,a,upper[i][0]),upper[i][1]) }
+    let tangent_axis=cross(bend,radial)
+    for i in 1..=16 {
+        let phi=theta*i.to_f64()/16.0
+        let pos=offset(offset(center,radial,cos(phi)),tangent_axis,sin(phi))
+        rows[10+i]=round(pos,radius)
+    }
+    rows[32]=ellipse(mix(mix(e,w,0.97),offset(w,axis,0.08),0.5),0.34,0.28)
+    let palm:[[f64;3];7]=[
+        [0.17,0.39,0.25],[0.36,0.48,0.245],[0.57,0.50,0.23],[0.70,0.485,0.20],
+        [0.78,0.42,0.15],[0.83,0.29,0.09],[0.85,0.001,0.001]
+    ]
+    for i in 0..7 { rows[33+i]=ellipse(offset(w,axis,palm[i][0]),palm[i][1],palm[i][2]) }
+    loft(mut out,at,rows,across,32)
+}
+
+// Centripetal Catmull–Rom through the knuckles. Points 0 and 3 have an
+// extrapolated neighbour. The three joint lengths are strictly positive.
+priv fn knuckle(points:[V;4],t:f64) -> V {
+    let k=std.num.min(std.f64.floor(t*3.0).to_u64(),2)
+    let u=t*3.0-k.to_f64()
+    let a=points[k]
+    let b=points[k+1]
+    let prev=if k==0 { minus(mul(a,2.0),b) } else { points[k-1] }
+    let next=if k==2 { minus(mul(b,2.0),a) } else { points[k+2] }
+    let x=std.f64.sqrt(norm(minus(a,prev)))
+    let y=std.f64.sqrt(norm(minus(b,a)))
+    let z=std.f64.sqrt(norm(minus(next,b)))
+    let delta=mul(minus(b,a),1.0/y)
+    let left=mul(plus(minus(mul(minus(a,prev),1.0/x),mul(minus(b,prev),1.0/(x+y))),delta),y)
+    let right=mul(plus(minus(delta,mul(minus(next,a),1.0/(y+z))),mul(minus(next,b),1.0/z)),y)
+    let q=minus(minus(mul(minus(b,a),3.0),mul(left,2.0)),right)
+    let cubic=plus(plus(mul(minus(a,b),2.0),left),right)
+    offset(offset(offset(a,left,u),q,u*u),cubic,u*u*u)
+}
+
+priv fn finger(mut out:[f32],at:u64,points:[V;4],across:V,k:u64) {
+    let radius=if k==4 { 0.15 } else if k==3 { 0.106 } else { 0.126 }
+    let rows=[empty();19]
+    for i in 0..16 {
+        let t=i.to_f64()/15.0
+        rows[i]=round(knuckle(points,t),radius*(1.08-0.32*t+0.035*cos(12.0*t)))
+    }
+    let dir=unit(minus(knuckle(points,1.0),knuckle(points,0.9999)))
+    let angle=[0.52f64,1.05,1.57]
+    for i in 0..3 {
+        let a=angle[i]
+        rows[16+i]=round(offset(points[3],dir,0.78*radius*sin(a)),radius*0.78*cos(a))
+    }
+    loft(mut out,at,rows,across,14)
+}
+
+test "the fingertip path goes through all knuckles" {
+    let points=[v(0.0,0.0,0.0),v(0.17,0.2,0.0),v(0.23,0.19,0.006),v(0.16,0.12,0.11)]
+    for i in 0..4 {
+        assert norm(minus(points[i],knuckle(points,i.to_f64()/3.0)))<0.000000001
+    }
+}

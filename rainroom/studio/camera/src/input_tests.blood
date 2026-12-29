@@ -1,0 +1,132 @@
+namespace rainroom.camera
+
+priv const DIAG_TEST: f64 = 0.7071067811865476
+
+test "state size is nonzero and a cleared state is at rest" {
+    assert inputs_size() > 0u32
+    let p = input_blank()
+    input_clear(mut p)
+    assert input_side(p) == 0.0
+    assert input_forward(p) == 0.0
+}
+
+test "each held direction ramps to its signed full speed" {
+    let f = input_blank()
+    input_key(mut f, 0u32, true)
+    input_step(mut f, 1.0 / 12.0)
+    assert input_forward(f) == 1.0
+    assert input_side(f) == 0.0
+    let b = input_blank()
+    input_key(mut b, 1u32, true)
+    input_step(mut b, 1.0 / 12.0)
+    assert input_forward(b) == -1.0
+    let l = input_blank()
+    input_key(mut l, 2u32, true)
+    input_step(mut l, 1.0 / 12.0)
+    assert input_side(l) == -1.0
+    let r = input_blank()
+    input_key(mut r, 3u32, true)
+    input_step(mut r, 1.0 / 12.0)
+    assert input_side(r) == 1.0
+}
+
+test "arrow keys alias the WASD axes" {
+    let up = input_blank()
+    input_key(mut up, 4u32, true)
+    input_step(mut up, 1.0 / 12.0)
+    assert input_forward(up) == 1.0
+    let down = input_blank()
+    input_key(mut down, 5u32, true)
+    input_step(mut down, 1.0 / 12.0)
+    assert input_forward(down) == -1.0
+    let left = input_blank()
+    input_key(mut left, 6u32, true)
+    input_step(mut left, 1.0 / 12.0)
+    assert input_side(left) == -1.0
+    let right = input_blank()
+    input_key(mut right, 7u32, true)
+    input_step(mut right, 1.0 / 12.0)
+    assert input_side(right) == 1.0
+}
+
+test "diagonal stride is normalized to unit magnitude" {
+    let p = input_blank()
+    input_key(mut p, 0u32, true)
+    input_key(mut p, 3u32, true)
+    input_step(mut p, 1.0 / 12.0)
+    let s = input_side(p)
+    let f = input_forward(p)
+    assert (s - DIAG_TEST).abs() < 1.0e-12
+    assert (f - DIAG_TEST).abs() < 1.0e-12
+    assert (std.f64.hypot(s, f) - 1.0).abs() < 1.0e-12
+}
+
+test "releasing the keys brakes velocity smoothly back to rest" {
+    let p = input_blank()
+    input_key(mut p, 0u32, true)
+    input_step(mut p, 1.0 / 12.0)
+    assert input_forward(p) == 1.0
+    input_key(mut p, 0u32, false)
+    input_step(mut p, 1.0 / 12.0)
+    let mid = input_forward(p)
+    assert mid > 0.0 && mid < 1.0
+    input_step(mut p, 1.0 / 12.0)
+    assert input_forward(p) == 0.0
+}
+
+test "a quick tap released before the next frame still moves and then brakes" {
+    let p = input_blank()
+    input_key(mut p, 0u32, true)
+    input_key(mut p, 0u32, false)
+    input_step(mut p, 1.0 / 60.0)
+    let v = input_forward(p)
+    assert v > 0.0
+    assert input_side(p) == 0.0
+    input_step(mut p, 1.0 / 60.0)
+    let w = input_forward(p)
+    assert w >= 0.0 && w < v
+    for _ in 0..10 { input_step(mut p, 1.0 / 60.0) }
+    assert input_forward(p) == 0.0
+}
+
+test "a quick side tap is preserved too" {
+    let p = input_blank()
+    input_key(mut p, 3u32, true)
+    input_key(mut p, 3u32, false)
+    input_step(mut p, 1.0 / 60.0)
+    assert input_side(p) > 0.0
+    assert input_forward(p) == 0.0
+}
+
+test "reversing direction decelerates then accelerates the other way" {
+    let p = input_blank()
+    input_key(mut p, 0u32, true)
+    input_step(mut p, 1.0 / 12.0)
+    assert input_forward(p) == 1.0
+    input_key(mut p, 0u32, false)
+    input_key(mut p, 1u32, true)
+    input_step(mut p, 1.0 / 12.0)
+    input_step(mut p, 1.0 / 12.0)
+    assert input_forward(p) == -1.0
+}
+
+test "unknown indices are ignored and clear resets keys and velocity" {
+    let p = input_blank()
+    input_key(mut p, 0u32, true)
+    input_key(mut p, 8u32, true)
+    input_key(mut p, 99u32, true)
+    input_step(mut p, 1.0 / 12.0)
+    assert input_forward(p) == 1.0
+    input_clear(mut p)
+    assert input_forward(p) == 0.0
+    assert input_side(p) == 0.0
+    input_step(mut p, 1.0 / 12.0)
+    assert input_forward(p) == 0.0
+}
+
+test "velocity never overshoots unit magnitude under a large dt" {
+    let p = input_blank()
+    input_key(mut p, 0u32, true)
+    for _ in 0..5 { input_step(mut p, 0.5) }
+    assert input_forward(p) == 1.0
+}

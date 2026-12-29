@@ -1,0 +1,123 @@
+namespace rainroom.camera
+
+priv fn check_shot(c: Camera,target: [f64; 7]) {
+    for k in 0..7 { assert std.f64.abs(c.pose[k]-target[k]) < 0.000001 }
+}
+
+test "optics fit a single pose and ignore out-of-range reads" {
+    let c = Camera { pose: [0.0; 7] }
+    assert camera_state_size() == 56
+    camera_init(mut c)
+    assert camera_get(c,0) == DESK_SHOT[0]
+    assert camera_get(c,7) == 0.0
+}
+
+test "corrected BloodGrip samples meet the calibrated wide and desk poses" {
+    for k in 0..7 {
+        assert std.f64.abs(PUSH[k]-DESK_SHOT[k]) < 0.000001
+        assert std.f64.abs(PUSH[45*7+k]-LAPTOP_SHOT[k]) < 0.000001
+    }
+}
+
+test "arrival leaves the desk in the same pose as the first shoulder sample" {
+    let j = initial()
+    begin(mut j,true)
+    j.lean = 0.0
+    let c = Camera { pose: DESK_SHOT }
+    compose(mut c,j,0.0,0.0)
+    check_shot(c,DESK_SHOT)
+    j.lean = 0.000001
+    compose(mut c,j,0.0,0.0)
+    check_shot(c,DESK_SHOT)
+}
+
+test "Bloodshot handoff reaches the handset and reverses without a cut" {
+    let j = initial()
+    begin(mut j,true)
+    let c = Camera { pose: DESK_SHOT }
+    compose(mut c,j,0.0,0.0)
+    check_shot(c,LAPTOP_SHOT)
+    for n in 1..=60 {
+        j.phone = (if n <= 30 { n } else { 60-n }).to_f64()/30.0
+        let prev = c.pose
+        compose(mut c,j,0.0,0.0)
+        for k in 0..3 { assert std.f64.abs(c.pose[k]-prev[k])<0.10 }
+        if n == 30 { check_shot(c,PHONE_SHOT) }
+    }
+    check_shot(c,LAPTOP_SHOT)
+}
+
+test "the shoulder path clears the seated skull on both legs" {
+    let j = initial()
+    begin(mut j,true)
+    let c = Camera { pose: DESK_SHOT }
+    for i in 0..=200 {
+        j.lean = i.to_f64()/200.0
+        compose(mut c,j,0.0,0.0)
+        if first_person(j.lean,0.0)==0 {
+            assert distance(c.pose[0],c.pose[2]-2.49) > 0.40
+        }
+        assert c.pose[1] > 0.40
+        assert c.pose[1] < 1.60
+        assert c.pose[5] == -1.69
+    }
+}
+
+test "the window approach rises above the cap before switching to first person" {
+    let j = initial()
+    j.time = 20.0
+    j.x = 0.0
+    j.z = -1.58
+    let c = Camera { pose: DESK_SHOT }
+    for i in 0..=180 {
+        j.glass = i.to_f64()/180.0
+        compose(mut c,j,j.x,j.z)
+        if j.glass>=0.66 && j.glass<0.75 { assert c.pose[1]>1.94 }
+        if first_person(0.0,j.glass)==0 {
+            // When horizontal space runs out, the cap is below the lens.
+            assert c.pose[2]-j.z>0.42 || c.pose[1]>1.94
+        }
+        assert c.pose[2] >= -1.701
+    }
+    assert c.pose[1] == 1.30
+}
+
+test "orbital camera springs up at a wall and maintains horizontal clearance" {
+    let c = Camera { pose: DESK_SHOT }
+    let j = initial()
+    j.time = 20.0
+    j.x = -6.04
+    j.z = 8.48
+    for i in 0..180 {
+        j.pan = i.to_f64()*std.f64.PI/90.0
+        compose(mut c,j,j.x,j.z)
+        assert c.pose[1] < 3.12
+        assert c.pose[1]>2.20 || distance(c.pose[0]-j.x,c.pose[2]-j.z)>1.0
+    }
+}
+
+test "inspection of the book preserves the mechanical lid angle" {
+    let j = initial()
+    j.time = 20.0
+    j.subject = 9
+    j.detail = 1.0
+    let f = Frame { samples: [0.0; 22], average: 18.0, span: 0.0, width: 1120 }
+    f.samples[20] = -0.76
+    inspect_prop(mut f,j,0.0,1.0,0.0)
+    assert f.samples[15] == -3.36 && f.samples[20] == -0.76
+    assert f.samples[21] == 45.0
+}
+
+test "both close-ups leave space around the mounted print" {
+    let j = initial()
+    j.time = 20.0
+    j.subject = 8
+    j.detail = 1.0
+    let f = Frame { samples: [0.0; 22], average: 18.0, span: 0.0, width: 1120 }
+    for side in [-1.0f64,1.0] {
+        inspect_prop(mut f,j,1.0,0.0,side)
+        assert (f.samples[17]-(3.41+side*1.05)).abs()<0.0001
+        let height = 2.0*(6.42-f.samples[15])*std.f64.tan(f.samples[21]*std.f64.PI/360.0)
+        assert height>2.65 && height<2.95
+    }
+}

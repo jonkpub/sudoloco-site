@@ -1,0 +1,112 @@
+namespace crowd
+
+// The street cast shares one three-row affine palette per sampled pose.
+// Baked coordinates are signed integers in 1/8192 metre increments.
+priv const TAU: f64 = 6.283185307179586
+
+@repr(C)
+pub struct Rig {
+    bones: [f32; 252]
+    hand: [f32; 3]
+}
+
+@export("rig_size")
+pub fn rig_size() -> u32 { std.mem.size_of<Rig>().to_u32() }
+
+priv fn blend(a: i16, b: i16, t: f64) -> f32 {
+    ((a.to_f64()*(1.0-t)+b.to_f64()*t)/8192.0).to_f32()
+}
+
+@export("palette")
+pub fn palette(mut rig: Rig, clip: [i16], hands: [i16], phase: f64, id: u32, kind: u32) -> bool {
+    let count = clip.len()/252
+    if count == 0 || clip.len()%252 != 0 || hands.len() != count*3 { return false }
+    let cycle = phase-std.f64.floor(phase)
+    let sample = cycle*count.to_f64()
+    let frame = std.f64.floor(sample).to_u64()
+    let next = (frame+1)%count
+    if frame >= count { return false }
+    let t = sample-frame.to_f64()
+    for k in 0..252 {
+        rig.bones[k] = blend(clip[frame*252+k],clip[next*252+k],t)
+    }
+    for k in 0..3 {
+        rig.hand[k] = blend(hands[frame*3+k],hands[next*3+k],t)
+    }
+    let beat = cycle*TAU+id.to_f64()*2.4
+    let yaw = (if kind == 2 { 0.133 } else { 0.039 })*std.f64.sin(beat)
+    let pitch = (if kind == 2 { 0.038 } else { 0.019 })*std.f64.sin(beat*2.0-0.6)
+    let c = std.f64.cos(yaw)
+    let s = std.f64.sin(yaw)
+    let a = std.f64.cos(pitch)
+    let b = std.f64.sin(pitch)
+    for row in 0..3 {
+        let k = 48+4*row
+        let x = rig.bones[k].to_f64()
+        let y = rig.bones[k+1].to_f64()
+        let z = rig.bones[k+2].to_f64()
+        let lateral = y*c-x*s
+        rig.bones[k] = (x*c+y*s).to_f32()
+        rig.bones[k+1] = (lateral*a+z*b).to_f32()
+        rig.bones[k+2] = (z*a-lateral*b).to_f32()
+        rig.bones[k+3] = (rig.bones[k+3].to_f64()+((y-rig.bones[k+1].to_f64())*(-0.025)+(z-rig.bones[k+2].to_f64())*1.536)).to_f32()
+    }
+    true
+}
+
+// Evaluate the weighted sum in the same order as the original drawing,
+// rounding only at the output vertex. Short creases on the face can have
+// nearly zero area; intermediate f32 rounds change their lighting.
+priv fn coord(r: Rig,k: u64,x: f64,y: f64,z: f64) -> f64 {
+    r.bones[k].to_f64()*x+r.bones[k+1].to_f64()*y+r.bones[k+2].to_f64()*z+r.bones[k+3].to_f64()
+}
+
+@export("deform")
+pub fn deform(rig: Rig, xyz: [f32], weights: [u8], mut out: [f32]) -> bool {
+    if xyz.len()%3 != 0 || xyz.len() != weights.len() || out.len() != xyz.len() { return false }
+    for vertex in 0..xyz.len()/3 {
+        let k = vertex*3
+        let x = xyz[k].to_f64()
+        let y = xyz[k+1].to_f64()
+        let z = xyz[k+2].to_f64()
+        let left = weights[k].to_u64()*12
+        let right = weights[k+1].to_u64()*12
+        if left >= 252 || right >= 252 { return false }
+        let w = weights[k+2].to_f64()/255.0
+        for axis in 0..3 {
+            let main = coord(rig,left+axis*4,x,y,z)
+            out[k+axis] = (if w == 1.0 { main } else { w*main+(1.0-w)*coord(rig,right+axis*4,x,y,z) }).to_f32()
+        }
+    }
+    true
+}
+
+@export("sway")
+pub fn sway(mut out: [f32], spring: [f32], phase: f64,id: u32,kind: u32) {
+    let strength: f64 = if kind == 1 { 0.0021 } else if kind == 0 { 0.0012 } else { 0.00052 }
+    let amplitude = strength*std.f64.sin(TAU*phase+id.to_f64()*2.4-0.7)
+    for i in 0..spring.len()/2 {
+        let k = spring[i*2].to_u64()+2
+        if k < out.len() { out[k] = (out[k].to_f64()+spring[i*2+1].to_f64()*amplitude).to_f32() }
+    }
+}
+
+test "weighted translation follows the source palette" {
+    let rig = Rig { bones: [0.0; 252],hand: [0.0; 3] }
+    let clip: [i16; 252] = [0; 252]
+    clip[0] = 8192
+    clip[15] = 24576
+    let hand: [i16; 3] = [4096,0,0]
+    assert palette(mut rig,clip,hand,-0.25,1,1)
+    assert rig.hand[0] == 0.5
+    let xyz: [f32; 3] = [1.0,0.0,0.0]
+    let weights: [u8; 3] = [0,1,255]
+    let out: [f32; 3] = [0.0; 3]
+    assert deform(rig,xyz,weights,mut out)
+    assert out[0] == 1.0
+    weights[2] = 0
+    assert deform(rig,xyz,weights,mut out)
+    assert out[0] == 3.0
+    weights[1] = 21
+    assert !deform(rig,xyz,weights,mut out)
+}

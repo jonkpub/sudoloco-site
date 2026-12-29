@@ -1,0 +1,49 @@
+// Retarget the 72 recorded head turns and nods to the head joint. Rotate
+// around the base of the skull in the current pose, never the room origin.
+// Preserve the gait's counter-rotation and use the eyes to lead the opening.
+priv fn gaze(t: f64) -> [f64; 2] {
+    let f = (t%3.0)*24.0
+    let a = std.f64.floor(f).to_u64()%72
+    let b = (a+1)%72
+    let w = f-std.f64.floor(f)
+    [mix(GAZE[2*a],GAZE[2*b],w),mix(GAZE[2*a+1],GAZE[2*b+1],w)]
+}
+
+priv fn gaze_pose(head: M,still: f64,t: f64,desk: f64,lid: f64,couch: f64) -> M {
+    let sample = gaze(t)
+    let base = m_point(head,0.0,-0.015,1.52)
+    let neutral = std.f64.atan2(-head.a[1],head.a[5])
+    let seated = desk+couch
+    let look = 1.0-smooth(lid,0.17,0.91)
+    let yaw = -neutral*still+sample[0]*(0.37+0.63*seated)
+        - 0.126*desk*look+0.11*std.f64.sin(t*0.61)*couch
+    let pitch = desk*(0.215+0.139*look)+sample[1]*(0.42+0.58*seated)+0.042*couch
+    let c = std.f64.cos(yaw)
+    let s = std.f64.sin(yaw)
+    let turn = M { a: [
+        c,-s,0.0,base.x*(1.0-c)+s*base.y,
+        s, c,0.0,base.y*(1.0-c)-s*base.x,
+        0.0,0.0,1.0,0.0
+    ] }
+    m_mul(turn,m_mul(rot_x_about(base,pitch),head))
+}
+
+test "gaze wraps continuously around a fixed neck pivot" {
+    let start = gaze(0.0)
+    let finish = gaze(3.0)
+    assert start[0]==finish[0] && start[1]==finish[1]
+    let prev = start
+    let motion = 0.0
+    for i in 0..=240 {
+        let t = i.to_f64()/60.0
+        let next = gaze(t)
+        assert (prev[0]-next[0]).abs()<0.002 && (prev[1]-next[1]).abs()<0.002
+        motion += (next[0]-prev[0]).abs()
+        prev = next
+        let h = gaze_pose(m_identity(),1.0,t,1.0,t/4.0,0.0)
+        let o = vec(0.0,-0.015,1.52)
+        assert len(sub(m_pointp(h,o),o))<0.000001
+        assert (len(axis(h,2))-1.0).abs()<0.000001
+    }
+    assert motion>0.08
+}

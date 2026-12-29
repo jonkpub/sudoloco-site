@@ -1,0 +1,429 @@
+namespace studio
+
+// Continuous theme dimmer for the studio page. 0.0 is the light cream theme
+// (sun) and 1.0 is the warm charcoal theme (moon). Every value in between is
+// valid; the host only forwards numbers and CSS hex strings come from dial_color.
+
+priv const DIAL_SLOT_BG: u32 = 0
+priv const DIAL_SLOT_INK: u32 = 1
+priv const DIAL_SLOT_MUTED: u32 = 2
+priv const DIAL_SLOT_SURFACE: u32 = 3
+priv const DIAL_SLOT_LINE: u32 = 4
+priv const DIAL_SLOT_ACCENT: u32 = 5
+priv const DIAL_SLOT_STAGE: u32 = 6
+priv const DIAL_SLOT_INVERSE: u32 = 7
+priv const DIAL_SLOT_INVERSE_INK: u32 = 8
+priv const DIAL_SLOT_FACE: u32 = 9
+
+/// Relative luminance where black and white text are equally legible.
+priv const DIAL_MODE_LUM: f64 = 0.179129
+priv const DIAL_AA: f64 = 4.6
+priv const DIAL_LINE: f64 = 3.1
+priv const DIAL_DRAG_SPAN: f64 = 200.0
+priv const DIAL_NUDGE: f64 = 0.05
+priv const DIAL_PAGE: f64 = 0.1
+
+@derive(Copy)
+priv struct DialRgb {
+    r: f64
+    g: f64
+    b: f64
+}
+
+priv fn dial_rgb(hex: u32) -> DialRgb {
+    DialRgb {
+        r: std.u32.to_f64((hex >> 16u32) & 0xffu32),
+        g: std.u32.to_f64((hex >> 8u32) & 0xffu32),
+        b: std.u32.to_f64(hex & 0xffu32),
+    }
+}
+
+priv fn dial_mix(a: DialRgb, b: DialRgb, t: f64) -> DialRgb {
+    let k = std.num.clamp(t, 0.0, 1.0)
+    DialRgb {
+        r: a.r + (b.r - a.r) * k,
+        g: a.g + (b.g - a.g) * k,
+        b: a.b + (b.b - a.b) * k,
+    }
+}
+
+priv fn dial_pack(c: DialRgb) -> u32 {
+    let r = std.f64.to_u32_sat(std.f64.round(std.num.clamp(c.r, 0.0, 255.0)))
+    let g = std.f64.to_u32_sat(std.f64.round(std.num.clamp(c.g, 0.0, 255.0)))
+    let b = std.f64.to_u32_sat(std.f64.round(std.num.clamp(c.b, 0.0, 255.0)))
+    (r << 16u32) | (g << 8u32) | b
+}
+
+priv fn dial_chan(c: f64) -> f64 {
+    let s = std.num.clamp(c, 0.0, 255.0) / 255.0
+    if s <= 0.04045 { s / 12.92 } else { std.f64.pow((s + 0.055) / 1.055, 2.4) }
+}
+
+/// WCAG relative luminance of an sRGB color.
+priv fn dial_lum(c: DialRgb) -> f64 {
+    0.2126 * dial_chan(c.r) + 0.7152 * dial_chan(c.g) + 0.0722 * dial_chan(c.b)
+}
+
+/// WCAG contrast ratio between two sRGB colors.
+priv fn dial_contrast(a: DialRgb, b: DialRgb) -> f64 {
+    let la = dial_lum(a)
+    let lb = dial_lum(b)
+    let hi = std.num.max(la, lb)
+    let lo = std.num.min(la, lb)
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// Blend base toward ink only as far as needed to reach target contrast on bg.
+priv fn dial_ensure(bg: DialRgb, base: DialRgb, ink: DialRgb, target: f64) -> DialRgb {
+    if dial_contrast(base, bg) >= target { return base }
+    for step in 1..=32u64 {
+        let candidate = dial_mix(base, ink, std.u64.to_f64(step) / 32.0)
+        if dial_contrast(candidate, bg) >= target { return candidate }
+    }
+    ink
+}
+
+priv fn dial_ramp(v: f64, keys: [f64], stops: [u32]) -> DialRgb {
+    let n = keys.len()
+    if n == 0 { return dial_rgb(0) }
+    if v <= keys[0] { return dial_rgb(stops[0]) }
+    for i in 1..n {
+        if v <= keys[i] {
+            let span = keys[i] - keys[i - 1]
+            let t = if span > 0.0 { (v - keys[i - 1]) / span } else { 0.0 }
+            return dial_mix(dial_rgb(stops[i - 1]), dial_rgb(stops[i]), t)
+        }
+    }
+    dial_rgb(stops[n - 1])
+}
+
+priv fn dial_bg(v: f64) -> DialRgb {
+    dial_ramp(v, [0.0, 0.34, 0.56, 0.72, 1.0],
+        [0xfff9ed, 0xfef7e9, 0xc39a6d, 0x3b2d22, 0x1b1815])
+}
+
+priv fn dial_surface(v: f64) -> DialRgb {
+    dial_ramp(v, [0.0, 0.34, 0.56, 0.72, 1.0],
+        [0xfffdf7, 0xfcf1de, 0xd9b98f, 0x4b3b2d, 0x28231e])
+}
+
+priv fn dial_stage(v: f64) -> DialRgb {
+    dial_ramp(v, [0.0, 0.34, 0.56, 0.72, 1.0],
+        [0xe9dfcf, 0xead8bd, 0xa48462, 0x2f2821, 0x27221d])
+}
+
+priv fn dial_face(v: f64) -> DialRgb {
+    dial_ramp(v, [0.0, 0.34, 0.56, 0.72, 1.0],
+        [0xf3e4cc, 0xedd9b9, 0xb9946c, 0x45382d, 0x3a322b])
+}
+
+priv fn dial_accent(v: f64, dark: bool) -> DialRgb {
+    if dark {
+        dial_ramp(v, [0.62, 0.72, 1.0], [0xffe2a8, 0xf9c16c, 0xf4b65f])
+    } else {
+        dial_ramp(v, [0.0, 0.34, 0.62], [0xa34b10, 0x9a440d, 0x6e2e06])
+    }
+}
+
+/// Warm ink that blends toward pure black/white only when the dusk background
+/// needs it to keep 4.5:1 contrast.
+priv fn dial_ink(bg: DialRgb, dark: bool) -> DialRgb {
+    if dark {
+        dial_ensure(bg, dial_rgb(0xfffaf0), dial_rgb(0xffffff), DIAL_AA)
+    } else {
+        dial_ensure(bg, dial_rgb(0x100d0a), dial_rgb(0x000000), DIAL_AA)
+    }
+}
+
+// ---- Interaction exports (continuous 0..1) ---------------------------------
+
+/// Clamp and sanitize a value to the continuous 0..1 dial range (NaN -> 0).
+priv fn dial_clamp_core(value: f64) -> f64 {
+    if std.f64.is_nan(value) { 0.0 } else { std.num.clamp(value, 0.0, 1.0) }
+}
+
+@export("dial_clamp")
+pub fn dial_clamp(value: f64) -> f64 {
+    dial_clamp_core(value)
+}
+
+priv fn dial_delta(d: f64) -> f64 {
+    if std.f64.is_finite(d) { d } else { 0.0 }
+}
+
+/// Apply a relative pointer drag in CSS pixels. Dragging right or up raises the
+/// value, left or down lowers it; 200 px of travel spans light to dark.
+@export("dial_drag")
+pub fn dial_drag(value: f64, dx: f64, dy: f64) -> f64 {
+    let moved = (dial_delta(dx) - dial_delta(dy)) / DIAL_DRAG_SPAN
+    dial_clamp_core(dial_clamp_core(value) + moved)
+}
+
+/// Apply a keyboard/slider action code:
+/// 1 nudge down, 2 nudge up, 3 page down, 4 page up, 5 light, 6 dark, 7 toggle.
+@export("dial_key")
+pub fn dial_key(value: f64, action: u32) -> f64 {
+    let v = dial_clamp_core(value)
+    if action == 1 { dial_clamp_core(v - DIAL_NUDGE) }
+    else if action == 2 { dial_clamp_core(v + DIAL_NUDGE) }
+    else if action == 3 { dial_clamp_core(v - DIAL_PAGE) }
+    else if action == 4 { dial_clamp_core(v + DIAL_PAGE) }
+    else if action == 5 { 0.0 }
+    else if action == 6 { 1.0 }
+    else if action == 7 { dial_tap_core(v) }
+    else { v }
+}
+
+priv fn dial_tap_core(value: f64) -> f64 {
+    if dial_clamp_core(value) < 0.5 { 1.0 } else { 0.0 }
+}
+
+/// Tap/Enter toggles between the light and dark ends of the dial.
+@export("dial_tap")
+pub fn dial_tap(value: f64) -> f64 {
+    dial_tap_core(value)
+}
+
+// ---- Theme color mapping (0xRRGGBB packed) ---------------------------------
+
+/// Return one theme color (0xRRGGBB) for value in 0..1. Slots:
+/// 0 bg, 1 ink, 2 muted, 3 surface, 4 line, 5 accent, 6 stage, 7 inverse,
+/// 8 inverse-ink, 9 knob face. Invalid slots return 0.
+@export("dial_color")
+pub fn dial_color(value: f64, slot: u32) -> u32 {
+    let v = dial_clamp_core(value)
+    let bg = dial_bg(v)
+    let dark = dial_lum(bg) < DIAL_MODE_LUM
+    let ink = dial_ink(bg, dark)
+    let color = if slot == DIAL_SLOT_BG { bg }
+        else if slot == DIAL_SLOT_INK { ink }
+        else if slot == DIAL_SLOT_MUTED {
+            dial_ensure(bg, dial_mix(bg, ink, 0.70), ink, DIAL_AA)
+        }
+        else if slot == DIAL_SLOT_SURFACE { dial_surface(v) }
+        else if slot == DIAL_SLOT_LINE {
+            dial_ensure(bg, dial_mix(bg, ink, 0.42), ink, DIAL_LINE)
+        }
+        else if slot == DIAL_SLOT_ACCENT {
+            dial_ensure(bg, dial_accent(v, dark), ink, DIAL_AA)
+        }
+        else if slot == DIAL_SLOT_STAGE { dial_stage(v) }
+        else if slot == DIAL_SLOT_INVERSE {
+            if dark { dial_rgb(0xf6ead6) } else { dial_rgb(0x211f1e) }
+        }
+        else if slot == DIAL_SLOT_INVERSE_INK {
+            if dark { dial_rgb(0x211f1e) } else { dial_rgb(0xfff9ed) }
+        }
+        else if slot == DIAL_SLOT_FACE { dial_face(v) }
+        else { dial_rgb(0x000000) }
+    dial_pack(color)
+}
+
+// ---- Room lights -----------------------------------------------------------
+
+priv fn dial_smooth(edge0: f64, edge1: f64, x: f64) -> f64 {
+    let t = dial_clamp_core((x - edge0) / (edge1 - edge0))
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Continuous room light level 0..1 for value 0..1. Rooms: 0 desk, 1 kitchen,
+/// 2 lounge, 3 gallery. At 0 (cream daylight) all are 0; as the theme moves to
+/// charcoal night each lamp eases in on a staggered curve, all 1 at value 1.
+@export("dial_light")
+pub fn dial_light(value: f64, room: u32) -> f64 {
+    let v = dial_clamp_core(value)
+    if room == 0 { dial_smooth(0.03, 0.36, v) }
+    else if room == 1 { dial_smooth(0.34, 0.82, v) }
+    else if room == 2 { dial_smooth(0.06, 0.40, v) }
+    else if room == 3 { dial_smooth(0.52, 0.96, v) }
+    else { 0.0 }
+}
+
+// ---- Page fragments (insert inside .bar / after style()) -------------------
+
+/// Markup for the dimmer, to be inserted inside #bar (.bar) under #viewport.
+/// No data-draw attribute: the dial is plain DOM, not an ink texture.
+priv fn dial_html() -> str {
+    r#"
+<div id="dial" class="dial" data-tone="light">
+  <button type="button" class="dial-end dial-sun" aria-label="Light theme" title="Light"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg></button>
+  <div id="dial-knob" class="dial-knob" role="slider" tabindex="0" aria-label="Theme dimmer" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-valuetext="Light, 0%">
+    <span class="dial-ring" aria-hidden="true"></span>
+    <span class="dial-face" aria-hidden="true"><i class="dial-marker"></i></span>
+  </div>
+  <button type="button" class="dial-end dial-moon" aria-label="Dark theme" title="Dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.2A8.6 8.6 0 0 1 9.8 3.6a8.6 8.6 0 1 0 10.6 10.6Z"/></svg></button>
+  <input id="dial-range" class="dial-range" type="range" min="0" max="1" step="0.005" value="0" aria-label="Theme dimmer range">
+</div>
+"#
+}
+
+/// Theme overrides plus the rotary knob, sun/moon ends, range fallback and
+/// mobile layout. Insert after the existing page style.
+priv fn dial_css() -> str {
+    r#"
+html:root{color-scheme:light;--dimmer-bg:#fff9ed;--dimmer-ink:#100d0a;--dimmer-muted:#58544e;--dimmer-surface:#fffdf7;--dimmer-line:#928d85;--dimmer-accent:#a34b10;--dimmer-stage:#e9dfcf;--dimmer-inverse:#211f1e;--dimmer-inverse-ink:#fff9ed;--dimmer-face:#f3e4cc;color:var(--dimmer-ink);background:var(--dimmer-bg)}
+html body{background:var(--dimmer-bg);color:var(--dimmer-ink)}
+html button:not(:disabled):hover,html .bar button[aria-pressed=true]{color:var(--dimmer-inverse-ink);background:var(--dimmer-inverse);border-color:var(--dimmer-inverse)}
+html :is(#hint,.hint):hover,html .repo:hover{color:var(--dimmer-accent)}
+html button:focus-visible,html select:focus-visible,html a:focus-visible{outline-color:var(--dimmer-accent)}
+html #viewport{background:var(--dimmer-stage)}
+html #load{background:var(--dimmer-surface);color:var(--dimmer-ink);border:1px solid var(--dimmer-line)}
+html .guide{border-top-color:var(--dimmer-line)}
+html .guide p{color:var(--dimmer-muted)}
+html .bar select{background:var(--dimmer-surface);color:var(--dimmer-ink)}
+html .bar option{color:var(--dimmer-ink);background:var(--dimmer-surface)}
+html dialog,html #lights{background:var(--dimmer-surface);color:var(--dimmer-ink);border-color:var(--dimmer-line)}
+dialog::backdrop{background:#120f0dbf}
+html textarea{background:var(--dimmer-surface);color:var(--dimmer-ink);border:1px solid var(--dimmer-line)}
+html #lights input{accent-color:var(--dimmer-accent)}
+html ::selection{background:var(--dimmer-accent);color:var(--dimmer-bg)}
+.dial{--dial-value:0;--dial-angle:-135deg;display:flex;align-items:center;gap:6px;flex:none;padding:3px 10px 3px 5px;border:1.7px solid var(--dimmer-line);border-radius:40px;background:var(--dimmer-surface);color:var(--dimmer-ink);font-size:15px;line-height:1;cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.bar>.dial{padding:3px 10px 3px 5px;font-size:15px}
+.dial .dial-end{display:grid;place-items:center;width:28px;height:28px;flex:none;padding:0;border:0;border-radius:50%;background:transparent;color:var(--dimmer-muted);box-shadow:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dial .dial-end svg{display:block;width:18px;height:18px;pointer-events:none}
+html .dial .dial-end:hover{background:transparent;color:var(--dimmer-accent)}
+.dial[data-tone=light] .dial-sun,.dial[data-tone=dark] .dial-moon{color:var(--dimmer-accent)}
+.dial .dial-end:active{transform:scale(.92)}
+.dial .dial-end:focus-visible{outline:3px solid var(--dimmer-accent);outline-offset:2px}
+.dial-knob{position:relative;flex:none;width:42px;height:42px;border-radius:50%;cursor:grab;touch-action:none;outline:none;-webkit-tap-highlight-color:transparent}
+.dial-knob:active,.dial.dialing .dial-knob{cursor:grabbing}
+.dial-knob:focus-visible{outline:3px solid var(--dimmer-accent);outline-offset:3px}
+.dial-ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 225deg,var(--dimmer-accent) 0 calc(var(--dial-value,0)*270deg),var(--dimmer-line) calc(var(--dial-value,0)*270deg) 270deg,transparent 0);pointer-events:none}
+.dial-ring::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--dimmer-surface)}
+.dial-face{position:absolute;inset:5px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#ffffff47,transparent 58%),var(--dimmer-face);box-shadow:inset 0 1px 0 #ffffff55,inset 0 -2px 4px #00000033,0 2px 5px #0000002b;border:1px solid color-mix(in srgb,var(--dimmer-ink) 16%,transparent);pointer-events:none}
+.dial-marker{position:absolute;inset:0;transform:rotate(var(--dial-angle,-135deg));transform-origin:50% 50%;transition:transform .12s ease-out}
+.dial.dialing .dial-marker{transition:none}
+.dial-marker::before{content:"";position:absolute;left:50%;top:4px;width:4px;height:11px;margin-left:-2px;border-radius:4px;background:var(--dimmer-accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--dimmer-surface) 55%,transparent)}
+.dial-range{-webkit-appearance:none;appearance:none;flex:none;width:62px;height:24px;margin:0;padding:0;background:transparent;cursor:pointer;accent-color:var(--dimmer-accent);-webkit-tap-highlight-color:transparent}
+.dial-range::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--dimmer-accent) 0 calc(var(--dial-value,0)*100%),var(--dimmer-line) calc(var(--dial-value,0)*100%) 100%)}
+.dial-range::-moz-range-track{height:4px;border-radius:4px;background:var(--dimmer-line)}
+.dial-range::-moz-range-progress{height:4px;border-radius:4px;background:var(--dimmer-accent)}
+.dial-range::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;border:2px solid var(--dimmer-accent);background:var(--dimmer-surface);box-shadow:0 1px 3px #0003;cursor:grab}
+.dial-range::-moz-range-thumb{width:10px;height:10px;border-radius:50%;border:2px solid var(--dimmer-accent);background:var(--dimmer-surface);box-shadow:0 1px 3px #0003;cursor:grab}
+.dial-range:focus-visible{outline:3px solid var(--dimmer-accent);outline-offset:3px;border-radius:12px}
+@media(max-width:920px){.bar>.dial{gap:5px;font-size:14px}}
+@media(max-width:630px){.bar>.dial{gap:4px;padding:2px 7px 2px 3px;font-size:13px}.dial .dial-end{width:26px;height:26px}.dial-knob{width:40px;height:40px}.dial-range{width:54px}}
+@media(prefers-reduced-motion:reduce){.dial-marker{transition:none}}
+"#
+}
+
+test "dial input clamps and sanitizes continuous values" {
+    assert dial_clamp(0.0) == 0.0
+    assert dial_clamp(1.0) == 1.0
+    assert dial_clamp(-4.0) == 0.0
+    assert dial_clamp(4.0) == 1.0
+    assert dial_clamp(std.f64.NAN) == 0.0
+    assert dial_clamp(std.f64.INFINITY) == 1.0
+    assert dial_clamp(std.f64.NEG_INFINITY) == 0.0
+    assert std.f64.abs(dial_clamp(0.4321) - 0.4321) < 1e-12
+}
+
+test "dial drag is continuous, directional and clamped" {
+    assert std.f64.abs(dial_drag(0.5, 20.0, 0.0) - 0.6) < 1e-9
+    assert std.f64.abs(dial_drag(0.5, -20.0, 0.0) - 0.4) < 1e-9
+    assert std.f64.abs(dial_drag(0.5, 0.0, -20.0) - 0.6) < 1e-9
+    assert std.f64.abs(dial_drag(0.5, 0.0, 20.0) - 0.4) < 1e-9
+    assert dial_drag(0.5, 0.0, 0.0) == 0.5
+    assert dial_drag(0.8, 100.0, 0.0) == 1.0
+    assert dial_drag(0.2, -100.0, 0.0) == 0.0
+    assert dial_drag(0.5, 1e9, 0.0) == 1.0
+    assert dial_drag(0.5, std.f64.NAN, 0.0) == 0.5
+    assert dial_drag(0.5, std.f64.INFINITY, 0.0) == 0.5
+}
+
+priv fn dial_close(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) < 1e-9
+}
+
+test "dial key actions nudge, page, jump and toggle" {
+    assert dial_close(dial_key(0.5, 1), 0.45)
+    assert dial_close(dial_key(0.5, 2), 0.55)
+    assert dial_close(dial_key(0.5, 3), 0.4)
+    assert dial_close(dial_key(0.5, 4), 0.6)
+    assert dial_key(0.7, 5) == 0.0
+    assert dial_key(0.2, 6) == 1.0
+    assert dial_key(0.2, 7) == 1.0
+    assert dial_key(0.8, 7) == 0.0
+    assert dial_key(0.37, 99) == 0.37
+    assert dial_key(1.0, 2) == 1.0
+    assert dial_key(0.0, 1) == 0.0
+    assert dial_tap(0.49) == 1.0
+    assert dial_tap(0.5) == 0.0
+    assert dial_tap(1.0) == 0.0
+    assert dial_tap(0.0) == 1.0
+}
+
+test "dial lights are continuous, monotonic, staggered and bounded" {
+    for room in 0..4u32 {
+        assert dial_light(0.0, room) == 0.0
+        assert dial_light(1.0, room) == 1.0
+        let previous = 0.0
+        for i in 0..=100u64 {
+            let v = std.u64.to_f64(i) / 100.0
+            let level = dial_light(v, room)
+            assert level >= 0.0 && level <= 1.0
+            assert level >= previous
+            previous = level
+        }
+    }
+    assert dial_light(0.5, 0) > 0.0
+    assert dial_light(0.5, 3) == 0.0
+    assert dial_light(0.5, 9) == 0.0
+}
+
+test "dial colors run cream to charcoal and keep contrast across the range" {
+    let bg0 = dial_color(0.0, DIAL_SLOT_BG)
+    let bg1 = dial_color(1.0, DIAL_SLOT_BG)
+    assert bg0 == 0xfff9ed
+    assert bg1 == 0x1b1815
+    let light_expected = [
+        0xfff9edu32, 0x100d0a, 0x58544e, 0xfffdf7, 0x928d85,
+        0xa34b10, 0xe9dfcf, 0x211f1e, 0xfff9ed, 0xf3e4cc
+    ]
+    let dark_expected = [
+        0x1b1815u32, 0xfffaf0, 0xbbb6ae, 0x28231e, 0x7b7771,
+        0xf4b65f, 0x27221d, 0xf6ead6, 0x211f1e, 0x3a322b
+    ]
+    for slot in 0..10u32 {
+        assert dial_color(0.0, slot) == light_expected[slot]
+        assert dial_color(1.0, slot) == dark_expected[slot]
+        assert dial_color(-1.0, slot) == light_expected[slot]
+        assert dial_color(2.0, slot) == dark_expected[slot]
+    }
+    assert dial_color(0.5, 77) == 0
+    for i in 0..=200u64 {
+        let v = std.u64.to_f64(i) / 200.0
+        let bg = dial_rgb(dial_color(v, DIAL_SLOT_BG))
+        assert dial_contrast(dial_rgb(dial_color(v, DIAL_SLOT_INK)), bg) >= 4.5
+        assert dial_contrast(dial_rgb(dial_color(v, DIAL_SLOT_MUTED)), bg) >= 4.5
+        assert dial_contrast(dial_rgb(dial_color(v, DIAL_SLOT_ACCENT)), bg) >= 4.5
+        assert dial_contrast(dial_rgb(dial_color(v, DIAL_SLOT_LINE)), bg) >= 3.0
+    }
+}
+
+test "dial markup and styles carry light initial, moon/sun and accessible controls" {
+    let html = dial_html()
+    assert html.contains("id=\"dial\"")
+    assert html.contains("class=\"dial\"")
+    assert html.contains("id=\"dial-knob\"")
+    assert html.contains("role=\"slider\"")
+    assert html.contains("tabindex=\"0\"")
+    assert html.contains("aria-valuemin=\"0\"")
+    assert html.contains("aria-valuemax=\"1\"")
+    assert html.contains("aria-valuenow=\"0\"")
+    assert html.contains("aria-valuetext=\"Light, 0%\"")
+    assert html.contains("dial-sun")
+    assert html.contains("dial-moon")
+    assert html.contains("type=\"range\"")
+    assert html.contains("value=\"0\"")
+    assert !html.contains("data-draw")
+    let css = dial_css()
+    assert css.contains("--dimmer-bg:#fff9ed")
+    assert css.contains("--dimmer-ink:#100d0a")
+    assert css.contains(".dial-knob")
+    assert css.contains("conic-gradient")
+    assert css.contains("touch-action:none")
+    assert css.contains("prefers-reduced-motion")
+    assert css.contains("@media(max-width:630px)")
+    assert !css.contains("data-draw")
+}

@@ -1,0 +1,552 @@
+// Seated/standing actor motion solver for the Rain Room studio apartment.
+//
+// One allocation holds the interpolated walk, relaxed pose, transition state
+// and output palette. actor_read_out writes 25 scalars followed by 51
+// column-major Matrix4 transforms for the host's skinned meshes.
+//
+// All transition paths, easing, chair slide, body kinematics, arm reach,
+// laptop lid angle, foot contact shadows and visibility decisions live here.
+
+priv const BONES: u64 = 51u64
+priv const MAT_IN: u64 = 612u64       // 51 * 12 row-major 3x4
+priv const MAT_OUT: u64 = 816u64      // 51 * 16 column-major 4x4
+priv const OUT_COUNT: u64 = 25u64
+priv const PI: f64 = 3.14159265358979323846
+
+priv const FLOOR_Y: f64 = -1.18
+priv const CHAIR_BASE_Z: f64 = 2.54
+priv const SEAT_OFFSET_Z: f64 = -0.03
+priv const RIG_SCALE: f64 = 1.56
+priv const SLIDE_MAX: f64 = 0.34
+priv const SIT_DROP: f64 = 0.45
+priv const SIT_LEAN: f64 = 0.13
+priv const COUCH_DROP: f64 = 0.515
+priv const COUCH_LEAN: f64 = -0.024
+
+// Output scalar indices (actor_read_out copies these before the matrices).
+//  0 rootX  1 rootY  2 rootZ  3 rootYaw  4 modelX  5 chairSlide  6 lidAngle
+//  7 seated 8 walkerVisible 9 headHidden 10 reach
+// 11 padL.x 12 padL.z 13 padL.yaw 14 padL.opacity
+// 15 padR.x 16 padR.z 17 padR.yaw 18 padR.opacity
+// 19 depth 20 standBlend 21 sit 22 lid 23 couch 24 chairYaw
+
+struct M { a: [f64; 12] }
+
+@derive(Copy)
+struct P { x: f64, y: f64, z: f64 }
+
+@derive(Copy)
+struct Pad { x: f64, z: f64, yaw: f64, opacity: f64 }
+
+@repr(C)
+pub struct Actor {
+    door: f64
+    entrance: f64
+    started: u32
+    last_ms: f64
+    stand_blend: f64
+    out: [f64; 25]
+    walk: [f64; 612]
+    idle: [f64; 612]
+    mats: [f64; 816]
+}
+
+priv fn blank() -> Actor {
+    Actor {
+        door: 0.0, entrance: 0.0,
+        started: 0u32,
+        last_ms: 0.0,
+        stand_blend: 1.0,
+        out: [0.0; 25],
+        walk: [0.0; 612],
+        idle: [0.0; 612],
+        mats: [0.0; 816],
+    }
+}
+
+priv fn clamp01(x: f64) -> f64 { std.f64.max(0.0, std.f64.min(1.0, x)) }
+
+// Recover the director timeline from its eased sit value.
+priv fn inv_ease(v: f64) -> f64 {
+    let x = clamp01(v)
+    let u = x
+    for _ in 0..5 {
+        let f = u * u * (3.0 - 2.0 * u) - x
+        let d = 6.0 * u * (1.0 - u)
+        if d > 0.0001 { u = clamp01(u - f / d) }
+    }
+    u
+}
+
+priv fn mix(a: f64, b: f64, k: f64) -> f64 { a + (b - a) * k }
+
+priv fn smooth(x: f64, a: f64, b: f64) -> f64 {
+    if b <= a {
+        return if x >= b { 1.0 } else { 0.0 }
+    }
+    let t = clamp01((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn follow(cur: f64, target: f64, dt: f64, tau: f64) -> f64 {
+    if dt <= 0.0 { return cur }
+    let v = cur + (target - cur) * (1.0 - std.f64.exp(-dt / tau))
+    if (target - v).abs() < 0.0004 { target } else { v }
+}
+
+priv fn m_zero() -> M { M { a: [0.0; 12] } }
+
+priv fn m_identity() -> M {
+    M { a: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0] }
+}
+
+priv fn m_mul(p: M, q: M) -> M {
+    let r = m_zero()
+    for row in 0..3u64 {
+        let rb = row * 4u64
+        for col in 0..3u64 {
+            r.a[rb + col] = p.a[rb] * q.a[col]
+                + p.a[rb + 1u64] * q.a[4u64 + col]
+                + p.a[rb + 2u64] * q.a[8u64 + col]
+        }
+        r.a[rb + 3u64] = p.a[rb] * q.a[3]
+            + p.a[rb + 1u64] * q.a[7]
+            + p.a[rb + 2u64] * q.a[11]
+            + p.a[rb + 3u64]
+    }
+    r
+}
+
+priv fn m_point(m: M, x: f64, y: f64, z: f64) -> P {
+    P {
+        x: m.a[0] * x + m.a[1] * y + m.a[2] * z + m.a[3],
+        y: m.a[4] * x + m.a[5] * y + m.a[6] * z + m.a[7],
+        z: m.a[8] * x + m.a[9] * y + m.a[10] * z + m.a[11],
+    }
+}
+
+priv fn m_pointp(m: M, p: P) -> P { m_point(m, p.x, p.y, p.z) }
+
+/// Rotation about the armature X (sagittal) axis through point p.
+priv fn rot_x_about(p: P, ang: f64) -> M {
+    let c = std.f64.cos(ang)
+    let s = std.f64.sin(ang)
+    M {
+        a: [
+            1.0, 0.0, 0.0, 0.0,
+            0.0, c, -s, p.y * (1.0 - c) + s * p.z,
+            0.0, s, c, p.z * (1.0 - c) - s * p.y,
+        ],
+    }
+}
+
+priv fn base_at(s: Actor, i: u64) -> M {
+    let m = m_zero()
+    let b = s.stand_blend
+    let o = i * 12u64
+    for k in 0..12u64 {
+        m.a[k] = mix(s.walk[o + k], s.idle[o + k], b)
+    }
+    m
+}
+
+priv fn arm_to_world(ax: f64, ay: f64, az: f64, root_x: f64, root_y: f64, root_z: f64, rig_yaw: f64, model_x: f64) -> P {
+    let lx = ax * RIG_SCALE + model_x
+    let ly = az * RIG_SCALE
+    let lz = -ay * RIG_SCALE
+    let c = std.f64.cos(rig_yaw)
+    let s = std.f64.sin(rig_yaw)
+    P {
+        x: root_x + c * lx + s * lz,
+        y: root_y + ly,
+        z: root_z - s * lx + c * lz,
+    }
+}
+
+priv fn pad_for(foot: M, bx: f64, by: f64, bz: f64, tx: f64, ty: f64, tz: f64, root_x: f64, root_y: f64, root_z: f64, rig_yaw: f64, model_x: f64) -> Pad {
+    let a = m_point(foot, bx, by, bz)
+    let b = m_point(foot, tx, ty, tz)
+    let pw = arm_to_world(a.x, a.y, a.z, root_x, root_y, root_z, rig_yaw, model_x)
+    let qw = arm_to_world(b.x, b.y, b.z, root_x, root_y, root_z, rig_yaw, model_x)
+    Pad {
+        x: (pw.x + qw.x) * 0.5,
+        z: (pw.z + qw.z) * 0.5,
+        yaw: std.f64.atan2(qw.x - pw.x, qw.z - pw.z),
+        opacity: 1.0 - smooth(pw.y, -1.02, -0.885),
+    }
+}
+
+// The rug is built in four shallow layers. Its outside edge tapers into
+// the floor so a heel crossing it does not snap upward.
+@export("actor_floor")
+pub fn actor_floor(x: f64,z: f64) -> f64 { floor_height(x,z) }
+
+priv fn floor_height(x: f64,z: f64) -> f64 {
+    FLOOR_Y+0.024*smooth(1.975-(x+4.29).abs(),0.0,0.29)*smooth(2.965-(z-4.4).abs(),0.0,0.22)
+}
+
+priv fn step_actor(mut s: Actor, x: f64, z: f64, yaw: f64, stride: f64, sit_in: f64, lid_in: f64, couch_in: f64, walking: i32, first: i32, now_ms: f64) {
+    let first_call = s.started == 0u32
+    let dt = if first_call {
+        0.0
+    } else {
+        std.f64.max(0.0, std.f64.min(0.1, (now_ms - s.last_ms) * 0.001))
+    }
+    // Camera, chair and body share one scene clock. The director already
+    // eases these values, including reversed or interrupted transitions.
+    let sit = clamp01(sit_in)
+    let lid = clamp01(lid_in)
+    let couch = clamp01(couch_in)
+    let p = inv_ease(sit)
+    let blend = if walking!=0 && sit==0.0 && couch==0.0 { 0.0 } else { 1.0 }
+    if first_call || s.entrance==1.0 || now_ms < s.last_ms || sit>0.98 || couch>0.98 {
+        s.stand_blend = blend
+    } else {
+        s.stand_blend = follow(s.stand_blend,blend,dt,0.085)
+    }
+    s.last_ms = now_ms
+    s.started = 1
+    // Approach from the left. First turn the seat to face Rowan, then have
+    // him step back and flex his knees. Rotate around the seat pivot and
+    // pull up to the keyboard. Reversing the timeline gets him out again.
+    let swivel = smooth(p,0.0,0.255)*(1.0-smooth(p,0.54,0.875))
+    let chair_yaw = PI*0.5*swivel
+    let slide = SLIDE_MAX*smooth(p,0.015,0.25)*(1.0-smooth(p,0.745,1.0))
+    let back = smooth(p,0.065,0.29)
+    let lower = smooth(p,0.225,0.545)
+    let turn = inv_ease(couch)
+    let step = sofa_step(turn)
+    let sit_back = smooth(turn,0.476,1.0)
+    let fold = std.f64.max(lower,sit_back)
+    let depth = fold
+    let swing = std.f64.sin(fold*PI*0.5)
+    let angle = if p < 0.54 { yaw } else { chair_yaw }
+    let rig_yaw = angle+PI
+    let seat_x = SEAT_OFFSET_Z*std.f64.sin(chair_yaw)
+    let seat_z = CHAIR_BASE_Z+slide+SEAT_OFFSET_Z*std.f64.cos(chair_yaw)
+    let dx = 0.75*couch-SOFA_STEP*step-0.35*RIG_SCALE*std.f64.sin(sit_back*PI*0.5)
+    let root_x = mix(mix(x+dx,-0.53,back),seat_x,lower)
+    let root_z = mix(mix(z+SOFA_SIDE*(couch-step),CHAIR_BASE_Z+SLIDE_MAX,back),seat_z,lower)
+    let squat = 1.0-std.f64.cos(fold*PI*0.5)
+    let drop = if couch>0.0 { COUCH_DROP } else { SIT_DROP }
+    let rise = floor_height(root_x,root_z)-FLOOR_Y
+    let root_y = FLOOR_Y+rise-(drop+rise)*squat
+    let lean = if couch>0.0 { COUCH_LEAN*depth+0.28*std.f64.sin(fold*PI) } else { SIT_LEAN*depth }
+    // Keep the same skeleton through sitting, opening and standing. The
+    // detailed hand pass starts only after the camera clears the shoulder.
+    let reach = smooth(p,0.795,1.0)*(1.0-smooth(lid,0.82,0.993))
+    let seated_flag = first==1 && sit>=0.99999 && lid>=0.99999
+    let seated = if seated_flag { 1.0 } else { 0.0 }
+    let head_hidden = first!=0
+    let model_x = (1.0-s.entrance)*0.037*std.f64.sin(2.0*PI*stride)*(1.0-s.stand_blend)
+
+    // Base pose blend (idle vs walk cycle), then synthetic sit/lean/reach.
+    let base0 = base_at(s, 0u64)
+    let torso_pivot = m_point(base0, 0.0, 0.0, 0.90)
+    let e_torso = rot_x_about(torso_pivot, lean)
+
+    let left = sofa_foot(arrival_shoe(s,1.0,now_ms*0.001,foot_contact(s,1.0,stride,model_x)),1.0,turn)
+    let right = sofa_foot(arrival_shoe(s,-1.0,now_ms*0.001,foot_contact(s,-1.0,stride,model_x)),-1.0,turn)
+    let posture = pelvis_rise(base0,left,right,fold)
+    let lift = (drop+rise)*squat/RIG_SCALE
+    let reach_foot = (if couch>0.0 { 0.35 } else { 0.34 })*swing
+    let leg_l = solve_leg(base0,1.0,left,posture,lift,reach_foot)
+    let leg_r = solve_leg(base0,-1.0,right,posture,lift,reach_foot)
+
+    let amount = if couch>0.0 { smooth(turn,0.34,0.94) } else { smooth(p,0.115,0.535) }
+    let seconds = now_ms*0.001
+    let arms_l = if s.entrance>0.0 { landing_arm(s,true,seconds,posture,root_x,root_z,rig_yaw) }
+        else { arm(s,e_torso,true,amount,couch>0.0,reach,lid) }
+    let arms_r = if s.entrance>0.0 { landing_arm(s,false,seconds,posture,root_x,root_z,rig_yaw) }
+        else { arm(s,e_torso,false,amount,couch>0.0,reach,lid) }
+    let relax = if s.entrance>0.0 { smooth(seconds,5.93,6.27) } else { 1.0 }
+
+    let from_left = inverse_rigid(base_at(s,8))
+    let foot_l = m_identity()
+    let foot_r = m_identity()
+    for i in 0..BONES {
+        let b = base_at(s, i)
+        if i>=28 && i<=42 { b = unpinch(s,b,i,from_left,relax) }
+        let fin = m_zero()
+        if i == 4u64 {
+            fin = gaze_pose(m_mul(e_torso,b),s.stand_blend,now_ms*0.001,lower,lid,couch)
+        } else if i == 0u64 {
+            fin = b
+        } else if i >= 43u64 {
+            fin = match i {
+                43 => leg_l.thigh
+                44 => leg_l.shin
+                47 => leg_r.thigh
+                48 => leg_r.shin
+                45 | 46 => leg_l.foot
+                _ => leg_r.foot
+            }
+        } else {
+            let tb = m_mul(e_torso, b)
+            if i == 25u64 {
+                fin = m_mul(arms_r.upper, tb)
+            } else if i >= 27u64 && i <= 42u64 {
+                fin = m_mul(arms_r.hand, tb)
+            } else if i == 26u64 {
+                fin = m_mul(arms_r.fore, tb)
+            } else if i == 6u64 {
+                fin = m_mul(arms_l.upper, tb)
+            } else if i >= 7u64 && i <= 23u64 {
+                fin = if i==7 { m_mul(arms_l.fore,tb) } else { m_mul(arms_l.hand,tb) }
+            } else {
+                fin = tb
+            }
+        }
+        if i<43 { fin.a[11] += posture }
+        if i == 45u64 { foot_l = fin }
+        if i == 49u64 { foot_r = fin }
+        let o = i * 16u64
+        s.mats[o] = fin.a[0]
+        s.mats[o + 1u64] = fin.a[4]
+        s.mats[o + 2u64] = fin.a[8]
+        s.mats[o + 3u64] = 0.0
+        s.mats[o + 4u64] = fin.a[1]
+        s.mats[o + 5u64] = fin.a[5]
+        s.mats[o + 6u64] = fin.a[9]
+        s.mats[o + 7u64] = 0.0
+        s.mats[o + 8u64] = fin.a[2]
+        s.mats[o + 9u64] = fin.a[6]
+        s.mats[o + 10u64] = fin.a[10]
+        s.mats[o + 11u64] = 0.0
+        s.mats[o + 12u64] = fin.a[3]
+        s.mats[o + 13u64] = fin.a[7]
+        s.mats[o + 14u64] = fin.a[11]
+        s.mats[o + 15u64] = 1.0
+    }
+
+    let pad_l = pad_for(foot_l, 0.132, 0.0, 0.102, 0.206, -0.146, 0.042, root_x, root_y, root_z, rig_yaw, model_x)
+    let pad_r = pad_for(foot_r, -0.132, 0.0, 0.102, -0.206, -0.146, 0.042, root_x, root_y, root_z, rig_yaw, model_x)
+
+    s.out[0] = root_x
+    s.out[1] = root_y
+    s.out[2] = root_z
+    s.out[3] = rig_yaw
+    s.out[4] = model_x
+    s.out[5] = slide
+    s.out[6] = -1.69 * lid
+    s.out[7] = seated
+    s.out[8] = if head_hidden { 0.0 } else { 1.0 }
+    s.out[9] = if head_hidden { 1.0 } else { 0.0 }
+    s.out[10] = reach
+    s.out[11] = pad_l.x
+    s.out[12] = pad_l.z
+    s.out[13] = pad_l.yaw
+    s.out[14] = pad_l.opacity
+    s.out[15] = pad_r.x
+    s.out[16] = pad_r.z
+    s.out[17] = pad_r.yaw
+    s.out[18] = pad_r.opacity
+    s.out[19] = depth
+    s.out[20] = s.stand_blend
+    s.out[21] = sit
+    s.out[22] = lid
+    s.out[23] = couch
+    s.out[24] = chair_yaw
+}
+
+// ---------------------------------------------------------------------------
+// wasm32 C ABI exports.
+
+@export("actor_state_size")
+pub fn actor_state_size() -> u32 { std.mem.size_of<Actor>().to_u32() }
+
+priv fn actor_read_out(s: Actor, mut dst: [f64]) {
+    if dst.len() < OUT_COUNT + MAT_OUT { return }
+    for i in 0..OUT_COUNT { dst[i] = s.out[i] }
+    for i in 0..MAT_OUT { dst[OUT_COUNT + i] = s.mats[i] }
+}
+
+pub fn main() -> u8 { 0 }
+
+priv fn rig_identity(mut s: Actor) {
+    for b in 0..BONES {
+        let o = b * 12u64
+        for k in 0..12u64 {
+            s.walk[o + k] = 0.0
+            s.idle[o + k] = 0.0
+        }
+        s.walk[o] = 1.0
+        s.walk[o + 5u64] = 1.0
+        s.walk[o + 10u64] = 1.0
+        s.idle[o] = 1.0
+        s.idle[o + 5u64] = 1.0
+        s.idle[o + 10u64] = 1.0
+    }
+}
+
+test "stand at the anchor faces -Z with walker visible" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -1.6, 7.42, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0)
+    assert (s.out[0] + 1.6).abs() < 1.0e-9
+    assert (s.out[1] + 1.18).abs() < 1.0e-9
+    assert (s.out[2] - 7.42).abs() < 1.0e-9
+    assert (s.out[3] - PI).abs() < 1.0e-9
+    assert s.out[7] == 0.0 && s.out[8] == 1.0 && s.out[6] == 0.0
+    assert s.out[14] > 0.9 && s.out[18] > 0.9
+}
+
+test "seated pose lands on the chair with the laptop open" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, 1.0, 1.0, 0.0, 0, 1, 0.0)
+    assert s.out[7] == 1.0 && s.out[8] == 0.0
+    assert (s.out[0]).abs() < 1.0e-9
+    assert (s.out[2] - 2.51).abs() < 1.0e-9
+    assert (s.out[1] + 1.63).abs() < 1.0e-9
+    assert (s.out[6] + 1.69).abs() < 1.0e-9
+    assert s.out[5].abs() < 1.0e-9
+    // Seated soles settle on the floor.
+    assert (s.out[14] - 1.0).abs() < 0.05
+}
+
+test "chair slides back during the descent and returns under the actor" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0)
+    let t: f64 = 0.0
+    let peak: f64 = 0.0
+    let peak_yaw: f64 = 0.0
+    let detour_clear: f64 = 0.0
+    for i in 0..45 {
+        t += 33.0
+        let lin = clamp01((i.to_f64() + 1.0) / 45.0)
+        let sit = lin * lin * (3.0 - 2.0 * lin)
+        step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, sit, 0.0, 0.0, 0, 0, t)
+        if s.out[5] > peak { peak = s.out[5] }
+        if s.out[24] > peak_yaw { peak_yaw = s.out[24] }
+        // While the chair is rolled out, the walker is left of its backrest.
+        if s.out[5] > 0.02 && s.out[0] < detour_clear { detour_clear = s.out[0] }
+    }
+    assert peak > 0.25
+    assert peak < 0.43
+    assert detour_clear < -0.9
+    // The chair swivels aside for the seat-down and returns under the actor.
+    assert peak_yaw > 1.2
+    assert s.out[24].abs() < 0.01
+}
+
+test "lid opening drives the reach arm gesture before handing over" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0)
+    let t: f64 = 0.0
+    let max_reach: f64 = 0.0
+    for i in 0..40 {
+        t += 33.0
+        let sit = std.f64.min(1.0, (i.to_f64() + 1.0) / 12.0)
+        let lid_t = if i >= 12 { (i.to_f64() - 11.0) / 20.0 } else { 0.0 }
+        step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, sit, lid_t, 0.0, 0, 0, t)
+        if s.out[10] > max_reach { max_reach = s.out[10] }
+        if i < 12 { assert s.out[7] == 0.0 }
+    }
+    assert max_reach > 0.5
+    for _ in 0..60 {
+        t += 33.0
+        step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, 1.0, 1.0, 0.0, 0, 1, t)
+    }
+    assert s.out[7] == 1.0
+    assert s.out[10] < 0.001
+}
+
+test "a single body remains visible through opening and rising" {
+    let s = blank()
+    rig_identity(mut s)
+    for i in 0..=120 {
+        let lid = i.to_f64()/120.0
+        step_actor(mut s,0.0,2.855,PI/2.0,0.0,1.0,lid,0.0,0,0,i.to_f64()*16.0)
+        assert s.out[7]==0.0 && s.out[8]==1.0 && s.out[9]==0.0
+    }
+    step_actor(mut s,0.0,2.855,PI/2.0,0.0,1.0,1.0,0.0,0,1,1950.0)
+    assert s.out[7]==1.0 && s.out[8]==0.0 && s.out[9]==1.0
+    step_actor(mut s,0.0,2.855,PI/2.0,0.0,0.0,1.0,0.0,0,2,2100.0)
+    assert s.out[7]==0.0 && s.out[8]==0.0 && s.out[9]==1.0
+}
+
+test "a journey reset jump snaps between standing and seated without travel" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -1.6, 7.42, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0)
+    // Skip straight to the desk while still at the landing.
+    step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, 1.0, 1.0, 0.0, 0, 1, 33.0)
+    assert s.out[7] == 1.0 && s.out[8] == 0.0
+    assert (s.out[2]-2.51).abs()<0.000001 && s.out[5] == 0.0
+    // Replay straight back to the landing.
+    step_actor(mut s, -1.6, 7.42, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 66.0)
+    assert s.out[7] == 0.0 && s.out[8] == 1.0
+    assert (s.out[0] + 1.6).abs() < 1.0e-9
+    assert (s.out[2] - 7.42).abs() < 1.0e-9
+    assert s.out[1] == FLOOR_Y
+    // Sitting down at the desk again uses the desk anchor, not the landing.
+    step_actor(mut s, -1.065, 2.855, PI*0.5, 0.0, 1.0, 1.0, 0.0, 0, 1, 99.0)
+    assert (s.out[2]-2.51).abs()<0.000001
+}
+
+test "couch pose sits on the sofa without moving the desk chair" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -4.89, 5.805, -PI * 0.5, 0.0, 0.0, 0.0, 1.0, 0, 0, 0.0)
+    assert (s.out[0] + 4.89).abs() < 1.0e-9
+    assert (s.out[1] - FLOOR_Y + COUCH_DROP).abs() < 1.0e-9
+    assert (s.out[2] - 5.805).abs() < 1.0e-9
+    assert (s.out[3] - PI * 0.5).abs() < 1.0e-9
+    assert s.out[5].abs() < 1.0e-9
+    assert s.out[7] == 0.0 && s.out[8] == 1.0
+    assert (s.out[19] - 1.0).abs() < 1.0e-9
+    assert s.out[23] == 1.0
+}
+
+test "couch ease folds the walker in place and leaves the chair parked" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -4.14, 6.24, -PI * 0.5, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0)
+    let t: f64 = 0.0
+    for i in 0..60 {
+        t += 33.0
+        let c = std.f64.min(1.0, (i.to_f64() + 1.0) / 30.0)
+        let x = mix(-4.14, -4.89, c)
+        step_actor(mut s, x, mix(6.24,5.805,c), -PI * 0.5, 0.0, 0.0, 0.0, c, 0, 0, t)
+        assert s.out[5].abs() < 1.0e-9
+        assert s.out[7] == 0.0 && s.out[8] == 1.0
+        assert s.out[0]>= -4.8901 && s.out[0]<= -4.1399
+        assert s.out[2]>=5.8049 && s.out[2]<=6.2401
+        assert std.f64.is_finite(s.out[1])
+    }
+    step_actor(mut s, -4.89, 5.805, -PI * 0.5, 0.0, 0.0, 0.0, 1.0, 0, 0, t + 100.0)
+    assert (s.out[1] - FLOOR_Y + COUCH_DROP).abs() < 1.0e-3
+    assert s.out[19] > 0.99
+    assert s.out[23] > 0.99
+}
+
+test "leaving the couch restores standing height and walk blend" {
+    let s = blank()
+    rig_identity(mut s)
+    step_actor(mut s, -4.89, 5.805, -PI * 0.5, 0.0, 0.0, 0.0, 1.0, 0, 0, 0.0)
+    let t: f64 = 0.0
+    for i in 0..60 {
+        t += 33.0
+        let c = 1.0 - std.f64.min(1.0, (i.to_f64() + 1.0) / 30.0)
+        step_actor(mut s, -4.6, 5.805, -PI * 0.5, 0.17, 0.0, 0.0, c, 1, 0, t)
+    }
+    step_actor(mut s, -4.6, 5.805, -PI * 0.5, 0.17, 0.0, 0.0, 0.0, 1, 0, t + 500.0)
+    assert (s.out[1] + 1.156).abs() < 1.0e-3
+    assert s.out[19] < 0.01
+    assert s.out[20] < 0.01
+    assert s.out[23] < 0.01
+}
+
+test "out buffer includes the last element of bone 51" {
+    let s = blank()
+    let short = [0.0f64; 840]
+    let full = [0.0f64; 841]
+    s.out[1] = 4.0
+    s.mats[815] = 1.0
+    actor_read_out(s,mut short)
+    actor_read_out(s,mut full)
+    assert short[1]==0.0 && full[1]==4.0 && full[840]==1.0
+}
