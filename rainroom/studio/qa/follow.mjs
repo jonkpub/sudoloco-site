@@ -117,6 +117,15 @@ try{
  await snap('still',89)
  await snap('rest',105)
  await p.setViewportSize({width:390,height:844})
+ // setViewportSize updates layout before ResizeObserver delivers the new
+ // size. With the scene clock paused, step until the drawing buffer has
+ // actually adopted the portrait framing before beginning the walk.
+ await p.waitForFunction(()=>{
+   step(1)
+   const canvas=document.querySelector('#viewport>canvas')
+   const {width,height}=canvas.getBoundingClientRect()
+   return width<height&&Math.abs(canvas.height-Math.round(canvas.width*height/width))<=1
+ },null,{timeout:8000})
  await start(-2.12,4.26)
  await p.keyboard.down('d')
  await snap('portrait',64)
