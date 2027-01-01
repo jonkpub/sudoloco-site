@@ -1,4 +1,16 @@
-# Sudoloco after dark
+# SudoLoco website
+
+The current Field Guide and interactive Rain Room live in
+[`rainroom/studio`](rainroom/studio/README.md). Start there for the
+website build, controls and browser checks. The reading pages work on
+their own; `/demo/` loads the apartment and the disposable Linux guest.
+See the [Bloodshot and BloodGrip notes](rainroom/studio/motion/README.md)
+to reproduce the animation.
+
+## Earlier After Dark review site
+
+The following walkthrough and build commands describe the earlier review
+site. Its standalone Worker is offline.
 
 [Try the interactive apartment and phone demo](DESK.md).
 
@@ -48,7 +60,7 @@ The last command checks the Cloudflare build and refuses a Worker with a domain,
 
 For the earlier terminal-only flow, open /#linux and select **Pair a phone**, then generate a fresh invitation. Scan it on another device or use the same-browser link. Keep both pages open. Send a request with the UI or type `sudoloco request` in the guest. The response appears in Linux. The first phone to join consumes the invitation. Reopening the demo starts over.
 
-The browser boots Linux 6.8.12 using v86 and xterm.js. The demo shell function waits for a fixed yes/no response. The in-memory Worker room expires after ten minutes and relays only fixed demo events. No PAM changes, real sudo authority, passkeys, command forwarding or host network bridge are involved. For the separate real product workflow see the [project guide](../README.md). The PWA recording ends at the pairing form. The feature reel uses project sample data.
+The browser boots Linux 6.8.12 using v86 and xterm.js. The demo shell function waits for a fixed yes/no response. The in-memory Worker room expires after ten minutes and relays only fixed demo events. No PAM changes, real sudo authority, passkeys, command forwarding or host network bridge are involved. For the separate real product workflow see the [SudoLoco project guide](https://github.com/jonkpub/sudoloco/tree/dev). The PWA recording ends at the pairing form. The feature reel uses project sample data.
 
 [Linux sources and notices](public/linux/sources.txt) document the guest and firmware. Before production redistribution verify availability of complete corresponding source for the exact upstream guest binary.
 
@@ -64,7 +76,7 @@ The browser boots Linux 6.8.12 using v86 and xterm.js. The demo shell function w
 
 The quoted social post, corporate characters and invoice are fictional satire.
 
-The current review URL is https://sudoloco-noir-review.newbpwn.workers.dev/. Set DEMO_URL to that URL with #demo appended when rebuilding the review film. Otherwise the film artwork uses the intended sudolo.co launch hostname. The browser bottle always uses its current origin. Film speech is synthetic and the QR in the film opens the walkthrough. Only the Linux sandbox issues a live pairing invitation.
+The old Noir review Worker is offline. The [Field Guide](https://sudoloco-rainroom.newbpwn.workers.dev/) links to the [interactive Rain Room](https://sudoloco-rainroom.newbpwn.workers.dev/demo/). Set DEMO_URL to a running walkthrough URL with #demo appended when rebuilding the review film. Otherwise the film artwork uses the intended sudolo.co launch hostname. The browser bottle always uses its current origin. Film speech is synthetic and the QR in the film opens the walkthrough. Only the Linux sandbox issues a live pairing invitation.
 
 ## Homepage workstation
 

@@ -33,7 +33,7 @@ try{
    const {bytes,pose,label}=await p.evaluate(d=>{
      render(d)
      const bytes=document.querySelector('#viewport>canvas').toDataURL('image/jpeg',.975).split(',')[1]
-     return {bytes,pose:[...take.pose],label:document.getElementById('use').textContent}
+     return {bytes,pose:[...take.pose],label:window.propLabel('art')}
    },name==='both'?0.05:1.26)
    writeFileSync(resolve(out,name+'.jpg'),Buffer.from(bytes,'base64'))
    assert(pose.every(Number.isFinite))

@@ -3,10 +3,9 @@
 // Two responsibilities:
 //   1. makeCityMotion(exports) builds the window.cityMotion API over the
 //      city.wasm exports, using one blood_alloc'd state and batched results.
-//   2. citySource(source, filename) rewrites street.js / tokyo.js so their
-//      per-frame vehicle and weather math reads window.cityMotion instead of
-//      the JavaScript closures. Import it from build.mjs and run it on the two
-//      city files (filename may be a basename or a full path).
+//   2. citySource(source, filename) connects the shared viewer and district
+//      modules to Blood's motion tables and material colours during the
+//      studio build. Each adapter checks its source anchors.
 
 const FLEET_CARS = 24;
 const FLEET_STRIDE = 6;
@@ -121,6 +120,7 @@ export function makeCityMotion(exports) {
       }
       return fleet;
     },
+    arcade: exports.arcade_light,
     // Tokyo neon flicker (one wasm call computes all seven + spill).
     flicker(t, i) {
       sync();
@@ -297,6 +297,20 @@ function skylineSource(source){
 
 export function citySource(source, filename) {
   const name = String(filename);
+  const optics = "import optics from 'studio:optics' with {type:'json'}\n";
+  if (name.endsWith("arcade.js")) {
+    return cut(source,"  const current=t=>{","  pulse(face,current);",
+      "  const current=t=>window.cityMotion.arcade(t,id)\n");
+  }
+  if (name.endsWith("entry.js")) {
+    return optics + mustReplace(source,
+      "strip(at+j*.083,.77,.035,.037,3.99,.036,trim)",
+      "strip(at+j*.083,.77,.035,.037,3.99,.036,optics.slats)", "lantern slats");
+  }
+  if (name.endsWith("railway.js")) {
+    return optics + mustReplace(source, "const tex=carriage(k)",
+      "const tex=carriage(k)\n  tex.color.setHex(optics.carriage)", "carriage glass");
+  }
   if (name.endsWith("city.js")) return skylineSource(source);
   if (name.endsWith("projection.js")) return projectionSource(source);
   if (name.endsWith("tequila.js")) return tequilaSource(source);

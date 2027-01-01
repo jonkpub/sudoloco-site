@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Rebuild rainroom/studio/motion/moves.json from pinned upstream Bloodshot + BloodGrip.
+# Rebuild the camera and Field Guide from pinned Bloodshot + BloodGrip.
+# Set MOTION_CHECK=1 to compare all seven outputs without modifying the checkout.
 #
 # Nothing global is installed and no existing checkout is edited: Bloodshot, BloodGrip,
 # Blood's pinned 0.0.23 toolchain and the workspace packages all live in a fresh temp
@@ -17,7 +18,7 @@ BLOODSHOT_REV="b5452c9463d5064c123501a583022acd6cca3ef4"
 BLOODGRIP_URL="${MOTION_BLOODGRIP_URL:-https://github.com/IchoTolotos/bloodgrip.git}"
 BLOODGRIP_REV="11d4df0433af5e434c621bf3ec02e1b52d9391e2"
 
-for tool in git node; do
+for tool in git node magick cwebp rsvg-convert; do
   command -v "$tool" >/dev/null 2>&1 || { echo "build: missing $tool on PATH" >&2; exit 1; }
 done
 
@@ -105,14 +106,30 @@ fi
 
 node "$here/verify.mjs" "$work/moves.json" "$work/reports.txt"
 
-install_tmp="$here/.moves.json.tmp.$$"
-cp "$work/moves.json" "$install_tmp"
-mv -f "$install_tmp" "$here/moves.json"
-install_tmp="$here/.reports.txt.tmp.$$"
-cp "$work/reports.txt" "$install_tmp"
-mv -f "$install_tmp" "$here/reports.txt"
+# The reading pages and the VM use timing from the same Bloodshot checkout.
+# Render in the temporary tree. Do not publish partial results on lint failure.
+echo "build: verifying and printing the Bloodshot operator" >&2
+bash "$here/../cinema/print.sh" "$work/bloodshot" "$blood" --stage
+frames="$work/bloodshot/target/exchange"
 
-cp "$work/handoff.json" "$here/../cinema/.handoff.json.tmp.$"
-mv -f "$here/../cinema/.handoff.json.tmp.$" "$here/../cinema/handoff.json"
-
-echo "build: wrote $here/moves.json and reports.txt" >&2
+emit() {
+  local source="$1" destination="$2"
+  if [[ "${MOTION_CHECK:-0}" == 1 ]]; then
+    cmp "$source" "$destination"
+  else
+    cp "$source" "$destination.tmp.$$"
+    mv -f "$destination.tmp.$$" "$destination"
+  fi
+}
+emit "$work/moves.json" "$here/moves.json"
+emit "$work/reports.txt" "$here/reports.txt"
+emit "$work/handoff.json" "$here/../cinema/handoff.json"
+emit "$frames/score.css" "$here/../cinema/operator.css"
+emit "$frames/pages.css" "$here/../cinema/pages.css"
+emit "$frames/pour.json" "$here/../cinema/pour.json"
+emit "$frames/operator.webp" "$here/../guide/field/operator.webp"
+if [[ "${MOTION_CHECK:-0}" == 1 ]]; then
+  echo "build: seven pinned motion outputs match" >&2
+else
+  echo "build: wrote camera moves, reports, handoff, two motion stylesheets, pour samples and operator plate" >&2
+fi

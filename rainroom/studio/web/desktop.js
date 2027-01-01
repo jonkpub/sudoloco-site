@@ -2,12 +2,12 @@ import {response,responseAt} from './focus.js'
 import {createHandset} from './handset.js'
 import {companion} from './pairing.js'
 import {workspace} from './workspace.js'
-import {moduleAt} from './wasm.js'
-const [runtime,plan]=await Promise.all([moduleAt('session'),fetch('./session.json').then(r=>r.json())])
-const {hints}=plan
+import {moduleAt,readAsset} from './wasm.js'
+const [runtime,plan]=await Promise.all([moduleAt('session'),readAsset('./session.json',r=>r.json())])
 const $=s=>document.querySelector(s)
-const frame=$('#handset'),hint=$('#hint'),shell=$('#shell'),cursor=$('#pointer')
-let focused='',captured=null
+const frame=$('#handset'),cursor=$('#pointer')
+const navigation=$('.site-nav')
+let focused='',captured=null,arrivalFocus=false
 // The only visible surface is the WebGL scene. Composite real guest pixels
 // in a drawable subtree before uploading that canvas to the display material.
 function texture(id){
@@ -58,18 +58,18 @@ function rune(){
 }
 let phoneObserver,phoneSource,ready=false,connection,armed='local'
 const queued=[]
-const available=mode=>focused===mode&&!document.body.hasAttribute('data-guide')
+const available=mode=>focused===mode&&!navigation.matches(':focus-within')
 const device=createHandset({
  viewport:$('#viewport'),frame,paint:phone.write,
  app:()=>ready&&(phoneSource?.isConnected?phoneSource:(phoneSource=rune())),
  monitor:()=>lcd.canvas,scanner:()=>connection?.image()||lcd.canvas,
  fields:()=>({
    '@host':'Unkernel · Rain Room',
-   '@sound':$('#sound')?.getAttribute('aria-pressed')==='true'?'On':'Off',
+   '@sound':ambience?.enabled?'On':'Off',
    '@terminal':state===5?'Quick Shell':'Pair and approve forwarding first',
    ...connection?.fields()
  }),
- effect:deviceEffect,scope:focusScope
+ effect:deviceEffect,scope:focusScope,onReopen:renew
 })
 function markPhone(){device.rune()}
 function deviceEffect(action){
@@ -98,7 +98,7 @@ function deviceEffect(action){
      viewport.toggleAttribute('data-torch',!!device.value(10))
      window.roomTorch?.(!!device.value(10));break
    case 13:
-     $('#sound')?.click()
+     ambience?.toggle()
      device.request();break
    case 15:
      if(runtime.can_shell(state,policy.can_shell(phase))){device.event(214);tell('tour','shell')}
@@ -127,7 +127,7 @@ function observePhone(){
    if(focused!=='phone'||e.isComposing||frame.inert)return
    if(e.key==='Tab'){device.tab(e);return}
    if(e.ctrlKey&&e.shiftKey&&e.code==='Slash'){
-     e.preventDefault();e.stopImmediatePropagation();window.openRoomGuide?.()
+     e.preventDefault();e.stopImmediatePropagation();window.focusNavigation?.()
    }else if(e.key==='Escape'&&(e.shiftKey||!e.target.closest?.('input,textarea,[contenteditable=true]'))){
      e.preventDefault();e.stopImmediatePropagation();chosen(e.shiftKey?'Rowan':'laptop')
    }
@@ -145,7 +145,7 @@ function observePhone(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){markPhone();renderer?.snapshot()}})
 const computer=$('#computer')
-let renderer,vm,kw,chosen,started=false
+let renderer,vm,kw,chosen,ambience,started=false
 const viewport=$('#viewport')
 let lastMouse
 function takeover(hit){
@@ -195,21 +195,19 @@ viewport.addEventListener('lostpointercapture',e=>{
 // taking the room's keyboard focus when its own first view mounts.
 export function pairingHint(visible){connection?.hint(visible&&!device.show(22))}
 export function focusScope(){
- const guide=document.body.hasAttribute('data-guide')
  const active=available('phone')
  device.active(active)
  frame.inert=!active||!device.available()||!ready
  if(!active||!device.camera())connection?.leave()
- computer.inert=guide||focused!=='laptop'
- if(guide||focused!=='laptop')connection?.hint(false)
- if(guide)cancelDevice()
+ computer.inert=!available('laptop')
+ if(computer.inert)connection?.hint(false)
+ if(navigation.matches(':focus-within'))cancelDevice()
 }
 function reclaim(){
  if(!document.hasFocus())return
  const el=document.activeElement
  if(el!==frame&&el!==computer||!el.inert)return
- if(document.body.hasAttribute('data-guide'))$('#return').focus({preventScroll:true})
- else focusShell()
+ if(!navigation.matches(':focus-within'))focusShell()
 }
 addEventListener('blur',()=>{
  // Focusing the pressed device blurs the top-level document synchronously.
@@ -223,7 +221,7 @@ function setup(){
  started=true
  kw.term.setFontSize(18)
  kw.windows.send(0,'sudo loco status\r')
- if(focused==='laptop')focusShell()
+ if(focused==='laptop')focusShell(true)
 }
 export function surface(view){
  cancelDevice()
@@ -235,11 +233,12 @@ export function surface(view){
  if(view==='phone'){device.request();connection?.visible()}
  else window.rowanTouch?.(4)
  setup()
- if(view==='laptop')focusShell()
+ if(view==='laptop')focusShell(true)
 }
 
-export function focusShell(){
- if(document.body.hasAttribute('data-guide'))return
+export function focusShell(automatic=false){
+ if(automatic&&navigation.matches(':focus-within'))return
+ arrivalFocus=automatic
  if(kw&&focused==='laptop'){
    computer.focus({preventScroll:true})
    if(!computer.contentDocument.querySelector('#loco-panel:not([hidden])')&&computer.contentDocument.querySelector('.wm-win[data-focused=true] .wterm'))kw.term.focus()
@@ -275,7 +274,7 @@ function forward(e,x,y,down,up,inside){
  }
 }
 export function deviceInput(e){
- if(document.body.hasAttribute('data-guide'))return false
+ if(navigation.matches(':focus-within'))return false
  const down=e.type==='pointerdown',up=e.type==='pointerup'||e.type==='pointercancel'
  const pointer=e.pointerId
  // A contact belongs to the glass it started on. Releasing a drag over a
@@ -312,6 +311,7 @@ export function deviceInput(e){
    e.target.setPointerCapture(pointer)
  }
  if(id==='laptop'){
+   if(down)arrivalFocus=false
    const x=Math.floor(u*1119),y=Math.floor(v*699)
    takeover(e.type==='pointercancel'||e.pointerType==='touch'?null:hit)
    forward(e,x,y,down,up,inside)
@@ -348,14 +348,6 @@ export function deviceInput(e){
  e.preventDefault()
  return true
 }
-$('#copy').onclick=async()=>{
- const text=$('#instructions textarea')
- try{
-   await navigator.clipboard.writeText(text.value)
-   $('#copy').textContent='Copied'
-   setTimeout(()=>$('#copy').textContent='Copy agent instructions',1600)
- }catch{$('#instructions').showModal();text.select()}
-}
 function tell(kind,value=''){
  if(!ready){if(queued.length<16)queued.push([kind,value]);return}
  frame.contentWindow.postMessage({kind,value,session:String(sessionId)},location.origin)
@@ -373,20 +365,21 @@ function checkExpiry(){
  phase=policy.step(phase,4)
  tell('receipt','expired')
  event(8)
- status('The forwarding request expired. Ask again on the phone to review it.')
+ status('Request expired. Reopen SudoLoco on the phone to ask again.')
+ device.say('Expired · Reopen SudoLoco to ask again')
  return true
 }
-export function renew(){
+function renew(){
  if(state===8&&available('phone')&&device.page()===8)event(3)
 }
 function event(id){
  const prev=state
  state=runtime.session(state,id)
- hint.textContent=hints[state]
  viewport.dataset.session=state
  window.invalidateScene?.()
- shell.disabled=!runtime.can_shell(state,policy.can_shell(phase))
  if(prev===state)return
+ if(state===5&&runtime.can_shell(state,policy.can_shell(phase)))device.event(217)
+ if(state===7)device.event(218)
  connection?.sync()
  clearTimeout(expiry)
  contact=-1;intent=''
@@ -420,9 +413,13 @@ async function send(type,data){
      const r=await machine.exec('/bin/sh',['-c',data])
      if(machine===vm)tell(r.exitCode===0?'ok':'fail',(r.stdout+r.stderr).slice(0,16000))
    }
- }catch{if(machine===vm){event(7);status('Linux session ended. Restart Linux to retry.')}}
+ }catch{if(machine===vm){event(7);status('Linux session ended. Reload to restart.')}}
 }
+let startup
 function boot(){
+ startup?.abort()
+ startup=new AbortController()
+ const {signal}=startup
  cancelDevice()
  connection?.stop();connection=null
  ready=false;armed='local';queued.length=0
@@ -439,8 +436,8 @@ function boot(){
  phase=policy.step(phase,0)
  event(0)
  status('Starting Unkernel…')
- const id=++sessionId
- frame.src='./phone/index.html?session='+id+'#setup'
+ const id=++sessionId,mobile=window.studioMobile
+ frame.src='./phone/index.html?session='+id+(mobile?'&canvas=2d':'')+'#setup'
  computer.onload=async()=>{
    const w=computer.contentWindow
    if(id!==sessionId||new URL(w.location.href).searchParams.get('session')!==String(id))return
@@ -448,7 +445,16 @@ function boot(){
      renderer=workspace(computer,data=>{lcd.write(data);if(device.camera())device.request()})
      w.addEventListener('keydown',e=>{
        if(focused!=='laptop'||e.isComposing)return
-       if(e.ctrlKey&&e.shiftKey&&e.code==='Slash'){e.preventDefault();e.stopImmediatePropagation();window.openRoomGuide?.();return}
+       if(arrivalFocus&&e.key==='Shift')return
+       // The automatic camera move focuses Linux. Keep the first Tab on
+       // the website until the visitor starts operating the computer.
+       if(arrivalFocus&&e.key==='Tab'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+         e.preventDefault();e.stopImmediatePropagation()
+         navigation.querySelector(e.shiftKey?'#dial-knob':'a').focus()
+         return
+       }
+       arrivalFocus=false
+       if(e.ctrlKey&&e.shiftKey&&e.code==='Slash'){e.preventDefault();e.stopImmediatePropagation();window.focusNavigation?.();return}
        if(e.shiftKey&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();chosen('Rowan');return}
        if(e.ctrlKey&&e.shiftKey&&e.code==='KeyM'){
          e.preventDefault();e.stopImmediatePropagation()
@@ -458,10 +464,12 @@ function boot(){
        window.strokeKey?.(e.code)
      },true)
      const api=await new Promise((resolve,reject)=>{
-       const deadline=performance.now()+30000
+       const deadline=performance.now()+plan.gui_timeout_ms
        function ready(){
          if(id!==sessionId)return reject(Error('Session superseded'))
-         if(w.KW?.ready)return resolve(w.KW)
+         const guest=w.KW
+         if(guest?.errors?.some(e=>e.fatal))return reject(Error('Unkernel failed to initialize'))
+         if(guest?.ready)return resolve(guest)
          if(performance.now()>deadline)return reject(Error('Unkernel startup timeout'))
          requestAnimationFrame(ready)
        }
@@ -471,15 +479,20 @@ function boot(){
      if(id!==sessionId)return
      if(api.config.data||api.config.net)throw Error('Expected a disposable offline guest')
      async function asset(file){
-       const result=await fetch('./guest/'+file)
-       if(!result.ok)throw Error('Missing guest program')
-       const bytes=file.endsWith('.gz')?new Response(result.body.pipeThrough(new DecompressionStream('gzip'))):result
-       return new w.Uint8Array(await bytes.arrayBuffer())
+       const data=await readAsset('./guest/'+file,r=>{
+         const bytes=!mobile&&file.endsWith('.gz')?new Response(r.body.pipeThrough(new DecompressionStream('gzip'))):r
+         return bytes.arrayBuffer()
+       },signal)
+       const bytes=new w.Uint8Array(data)
+       // A read-only computed file lets Unkernel read directly from the
+       // downloaded array instead of duplicating it in its in-memory FS.
+       return mobile?()=>bytes:bytes
      }
      const [loco,site_phone,host]=await Promise.all(['loco.gz','site_phone.gz','host.sh'].map(asset))
      if(id!==sessionId)return
-     const mount=await machine.mount('/mnt/studio',{loco,site_phone,host},{readOnly:true})
-     try{await run(machine,plan.setup)}finally{await mount.unmount()}
+     const files=mobile?{'loco.gz':loco,'site_phone.gz':site_phone,host}:{loco,site_phone,host}
+     const mount=await machine.mount('/mnt/studio',files,{readOnly:true})
+     try{await run(machine,mobile?plan.unpack:plan.setup)}finally{await mount.unmount()}
      const rules=await run(machine,plan.status)
      if(id!==sessionId)return
      connection=companion({computer,machine,blood:runtime,device,monitor:lcd.canvas,choose:chosen,
@@ -489,10 +502,17 @@ function boot(){
      setup()
      status(rules);event(2);reclaim()
    }catch(err){
-     if(id===sessionId){console.error(err);event(7);status('Unable to start Unkernel. Restart Linux to retry.')}
+     if(id!==sessionId)return
+     event(7)
+     if(w.KW?.errors?.some(e=>e.fatal&&e.kind==='preflight')){
+       status('This browser can’t run the Linux laptop. Try the latest version of your browser.')
+     }else{
+       console.error(err)
+       status('Unable to start Unkernel. Reload to restart.')
+     }
    }
  }
- computer.src=plan.computer+'&session='+id
+ computer.src=(mobile?plan.portable:plan.computer)+'&session='+id
 }
 addEventListener('message',({origin,source,data})=>{
  if(origin!==location.origin||source!==frame.contentWindow||!data||data.session!==String(sessionId))return
@@ -517,7 +537,7 @@ addEventListener('message',({origin,source,data})=>{
      case 'configured':if(state===10)device.event(213);break
    }
  }
- if(data.phone==='error'){event(7);status('Phone app unavailable. Restart Linux to retry.')}
+ if(data.phone==='error'){event(7);status('Phone app unavailable. Reload to restart.')}
  if(typeof data.sudoloco==='string'&&data.sudoloco.length<24)device.rune(data.sudoloco)
  if(data.sudoloco||data.phone)markPhone()
  if(state===3&&['allow','deny','reply'].includes(data.phone)){
@@ -535,10 +555,15 @@ addEventListener('message',({origin,source,data})=>{
    else tell('fail','Approve forwarding in Activity first.')
  }
 })
-export async function start(choose,gate){
+// WebKit can cache the room before the Unkernel worker and Rune frame
+// finish starting. Replace an unfinished pair only. The existing session
+// id rejects late replies, and no live pairing or decision is replayed.
+addEventListener('pageshow',event=>{
+ if(event.persisted&&sessionId&&(!ready||!vm))boot()
+})
+export async function start(choose,gate,sound){
  chosen=choose
  policy=gate
- $('#restart').onclick=()=>{choose('laptop');boot()}
- shell.onclick=()=>{if(runtime.can_shell(state,policy.can_shell(phase))){choose('phone');device.event(214);tell('tour','shell')}}
+ ambience=sound
  boot()
 }

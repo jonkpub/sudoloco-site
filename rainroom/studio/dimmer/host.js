@@ -1,6 +1,6 @@
 // Tiny DOM host for the studio dial_* wasm exports (dimmer/control.blood).
 // The page owns the markup/CSS (studio.dial_html() / studio.dial_css()); this
-// wires the knob, keyboard, range, sun/moon taps and the light callback.
+// wires the continuous dial, keyboard and light callback.
 
 const SLOTS = [
   '--dimmer-bg', '--dimmer-ink', '--dimmer-muted', '--dimmer-surface', '--dimmer-line',
@@ -17,12 +17,9 @@ const stageName = v => v < 0.12 ? 'Light' : v < 0.34 ? 'Warm' : v < TONE_AT ? 'D
 
 export function installDial(wasm, apply) {
   const root = document.getElementById('dial')
-  if (!root) throw Error('installDial: #dial markup is missing (render studio.dial_html() in #bar)')
+  if (!root) throw Error('installDial: #dial markup is missing (render studio.dial_html())')
   const knob = root.querySelector('#dial-knob')
-  const range = root.querySelector('#dial-range')
-  const sun = root.querySelector('.dial-sun')
-  const moon = root.querySelector('.dial-moon')
-  if (!knob || !range || !sun || !moon) throw Error('installDial: dial markup is incomplete')
+  if (!knob) throw Error('installDial: dial markup is incomplete')
   if (root.__dial) return root.__dial
   for (const name of EXPORTS) {
     if (typeof wasm?.[name] !== 'function') throw Error('installDial: missing wasm export ' + name + ' (add it to package.blood ffi)')
@@ -42,11 +39,14 @@ export function installDial(wasm, apply) {
     html.style.colorScheme = tone
     knob.setAttribute('aria-valuenow', String(Math.round(value * 1000) / 1000))
     knob.setAttribute('aria-valuetext', stageName(value) + ', ' + Math.round(value * 100) + '%')
-    range.value = String(value)
   }
 
   function set(next) {
+    const wasDark = value >= TONE_AT
     value = wasm.dial_clamp(typeof next === 'number' ? next : Number(next))
+    if (wasDark !== (value >= TONE_AT)) {
+      try { sessionStorage.setItem('guide-ink', value >= TONE_AT ? 'dark' : 'light') } catch {}
+    }
     paint()
     if (typeof apply === 'function') {
       apply(wasm.dial_light(value, 0), wasm.dial_light(value, 1), wasm.dial_light(value, 2), wasm.dial_light(value, 3))
@@ -106,16 +106,25 @@ export function installDial(wasm, apply) {
     set(wasm.dial_key(value, action))
   })
 
-  sun.addEventListener('click', () => set(wasm.dial_key(value, 5)))
-  moon.addEventListener('click', () => set(wasm.dial_key(value, 6)))
-  range.addEventListener('input', () => set(wasm.dial_clamp(parseFloat(range.value))))
-
   const controller = {
     get value() { return value },
     set,
     refresh: paint
   }
   root.__dial = controller
-  set(.30)
+  // The guide and room share just the non-sensitive light/dark preference.
+  function preference() {
+    try { return sessionStorage.getItem('guide-ink') } catch { return null }
+  }
+  set(preference() === 'dark' ? 1 : 0)
+  // A cached room keeps its precise dial position unless the guide changed
+  // the light while we were away. Reapply the new stop to all four lamps.
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return
+    const tone = preference()
+    if ((tone === 'dark' || tone === 'light') && tone !== root.dataset.tone) {
+      set(tone === 'dark' ? 1 : 0)
+    }
+  })
   return controller
 }

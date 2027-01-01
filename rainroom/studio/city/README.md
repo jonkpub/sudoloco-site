@@ -6,7 +6,8 @@ wasm32 Blood library, batched per frame:
 - **Vehicles** (`motorpool.js` `motor(t, d, slot)`): all 24 street.js cars in
   one call, order matching street.js (`d=+1` slots 0..11, then `d=-1`).
 - **Neon** (`tokyo.js` `flicker(t, i)` / `spill(t)`): all seven circuit
-  flickers and the spill mean in one call.
+  flickers and the spill mean in one call. The arcade signs and their
+  halos share a separate clock. Each damaged sign dims once per outage.
 - **Glass drops** (`tokyo.js` live drops): all 42 drops' `[y, x]` in one call.
 
 - Sources: `src/state.blood`, `src/vehicle.blood`, `src/flicker.blood`,
@@ -32,7 +33,7 @@ blood check
 blood lint
 ```
 
-`blood test` runs the native Blood suite (4 tests); `blood check` and
+`blood test` runs the native Blood suite; `blood check` and
 `blood lint` must stay clean.
 
 ## State and ABI
@@ -61,6 +62,7 @@ city_state_len() -> u32
 city_init(s)
 city_fleet(s, t: f64)      // fills fleet[0..143]
 city_lights(s, t: f64)     // fills lights[0..7]
+arcade_light(t: f64, sign: u32) -> f64
 city_drops(s, t: f64)      // fills drops[0..83]
 ```
 
@@ -80,6 +82,7 @@ window.cityMotion = motion;
   runs `city_lights(state, t)`, computing all seven + spill.
 - `spill(t)` → f64 mean of the seven circuits; shares the same `city_lights`
   call as `flicker`.
+- `arcade(t, id)` → intensity for a single sign and its halo.
 - `drop(t, i)` → `[y, x]` for drop `i` (0..41). First call at a new `t`
   runs `city_drops(state, t)`, computing all 42 drops.
 
@@ -96,6 +99,7 @@ so upstream source drift fails the build loudly.
   with `const F=window.cityMotion.fleet(t+1.24)` and indexed reads from `F`.
 - `tokyo.js`: replaces `flicker`/`spill` with `window.cityMotion` calls and
   each glass drop's live closure body with `window.cityMotion.drop(t,i)`.
+- `arcade.js`: passes the sign number and time to `arcade_light`.
 
 ## Verification
 

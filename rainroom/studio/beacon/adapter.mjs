@@ -10,6 +10,16 @@ function replace(source,begin,body){
  return source.replace(begin,()=>body)
 }
 
+// The visible outline is drawn after the private depth comparison.
+// Apply the print curve there, including the specular rim on the fingers.
+export function occlusionSource(source){
+ let s=replace(source,'const proxies=[]','const proxies=[];let figure')
+ s=replace(s,'export function registerFigure(root){','export function registerFigure(root){figure=root;')
+ s=replace(s,'export function renderFigureDepth(renderer,camera){','export function renderFigureDepth(renderer,camera){if(!figure?.visible)return;')
+ const rim='diffuseColor.a=mix(diffuseColor.a,.98,contour);'
+ return "import optics from 'studio:optics' with {type:'json'}\n"+replace(s,rim,rim+'\n     ${optics.contour}')
+}
+
 export function beardSource(source){
  let s=replace(source,'function beard(head,live)','function beard(head,live,beam)')
  s=cut(s,' const geo=new T.PlaneGeometry',' for(const side of [-1,1])',` const [outer,inner]=beam.sheets

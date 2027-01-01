@@ -1,7 +1,7 @@
-import {setup,appTap} from './setup.mjs'
+import {setup,appTap,appPage} from './setup.mjs'
 // Measure the physical displays after real resize events, including mask,
 // safe margin and pointer coverage. Markup alone cannot verify composition.
-import {open,address,mode,session,visit,notes,leaveNotes,studio,glass} from './browser.mjs'
+import {open,address,mode,session,visit,showNav,hideNav,studio,glass} from './browser.mjs'
 import assert from 'node:assert/strict'
 import {resolve} from 'node:path'
 import {mkdirSync,writeFileSync} from 'node:fs'
@@ -9,7 +9,7 @@ const home=resolve(studio,'target',process.env.FRAMES||'framing')
 mkdirSync(home,{recursive:true})
 const browser=await open()
 const errors=[],bad=[],report=[]
-const sizes=[[1360,1050],[1920,1080],[2560,1080],[1280,720],[1024,768],[768,1024],[390,844],[320,568],[844,390],[440,956],[960,900],[720,500]]
+const sizes=[[1360,1050],[1920,1080],[2560,1080],[1280,720],[1024,768],[768,1024],[390,844],[320,568],[844,390],[440,956],[960,900],[720,500],[356,750],[568,320],[288,568],[567,280]]
 try{
  const page=await browser.newPage({viewport:{width:1360,height:1050},reducedMotion:'reduce'})
  page.setDefaultTimeout(65000)
@@ -32,17 +32,20 @@ try{
    await mode(page,id)
    for(const [w,h] of sizes){
      await resize(w,h)
+     await page.mouse.move(w/2,4)
+     await page.waitForSelector('body:not([data-immersive])')
      const sample=await page.evaluate(id=>{
        const viewport=document.querySelector('#viewport')
        const surface=viewport.querySelector(':scope>canvas')
-       const hud=['#signal','#receipt','#notes','#sound','#expand'].map(sel=>document.querySelector(sel)).filter(x=>x&&!x.hidden&&getComputedStyle(x).pointerEvents!=='none')
+       const hud=['.site-nav'].map(sel=>document.querySelector(sel)).filter(x=>x&&!x.hidden&&getComputedStyle(x).pointerEvents!=='none')
        const overlaps=[],layout=[]
        for(const item of hud){
          const r=item.getBoundingClientRect()
-         if(r.x<0||r.y<0||r.right>innerWidth+.1||r.bottom>innerHeight+.1)layout.push(item.id)
+         const name=item.id||item.className
+         if(r.x<0||r.y<0||r.right>innerWidth+.1||r.bottom>innerHeight+.1)layout.push(name)
          for(const x of [r.left+1,r.x+r.width/2,r.right-1])for(const y of [r.top+1,r.y+r.height/2,r.bottom-1]){
            const hit=displayHit(x,y)
-           if(hit?.id===id)overlaps.push(`${item.id}:${hit.u.toFixed(2)},${hit.v.toFixed(2)}`)
+           if(hit?.id===id)overlaps.push(`${name}:${hit.u.toFixed(2)},${hit.v.toFixed(2)}`)
          }
        }
        const rect=surface.getBoundingClientRect()
@@ -65,30 +68,27 @@ try{
  await resize(1360,1050)
  await appTap(page,'Approve')
  await session(page,5)
- await page.waitForSelector('#receipt[data-next=shell]')
- await page.focus('#receipt')
+ await appPage(page,'approved')
  for(const [w,h] of sizes){
    await resize(w,h)
-   await shot('receipt',w,h)
    const hit=await page.evaluate(()=>{
-     const e=document.querySelector('#receipt')
-     if(e.hidden)return 'Receipt disappeared'
-     const r=e.getBoundingClientRect()
-     if(r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight)return 'Receipt overflow'
-     for(let x=r.left;x<=r.right;x+=5)for(let y=r.top;y<=r.bottom;y+=5)if(displayHit(x,y)?.id==='phone')return 'Receipt blocks phone'
+     if(document.querySelector('#receipt,#shell,.bar,#activities,#edges'))return 'Detached room UI'
+     if(!document.body.hasAttribute('data-immersive'))return 'Navigation stayed up'
+     return document.querySelector('#viewport').dataset.phone==='approved'?'':'Missing receipt inside Rune'
    })
-   if(hit)bad.push({id:'receipt',w,h,hit})
+   if(hit)bad.push({id:'approved',w,h,hit})
+   await shot('approved',w,h)
  }
- await notes(page)
+ await showNav(page)
  for(const [w,h] of sizes.slice(0,10)){
    await resize(w,h)
-   await shot('notes',w,h)
+   await shot('pill',w,h)
    const over=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
-   if(over>0)bad.push({id:'guide',w,h,over})
+   if(over>0)bad.push({id:'pill',w,h,over})
  }
- await leaveNotes(page)
+ await hideNav(page)
  writeFileSync(resolve(home,'report.json'),JSON.stringify({report,bad,errors},null,2))
- console.log(`${report.length} display fits; ${sizes.length} receipts and ten guide sizes; ${bad.length} issues`,bad.map(r=>[r.id,r.w,r.miss?.length,r.overlaps?.length,r.layout,r.hit||r.over]))
+ console.log(`${report.length} display fits; ${sizes.length} Rune receipts and ten pill sizes; ${bad.length} issues`,bad.map(r=>[r.id,r.w,r.miss?.length,r.overlaps?.length,r.layout,r.hit||r.over]))
  assert.deepEqual(errors,[])
  assert.equal(bad.length,0)
 }finally{await browser.close()}

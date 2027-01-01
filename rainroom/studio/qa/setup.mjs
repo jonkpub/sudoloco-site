@@ -34,11 +34,12 @@ export async function appPoint(p,name){
  const app=handset(p)
  const button=app.getByRole('button',{name,exact:true})
  await button.waitFor({state:'visible'})
- // Rune's sheet can render its new contents before it has measured their
- // height. Follow the current mirror node through that transition. A stale
- // detached node cannot stand in for the final interactive rectangle.
+ // The passkey sheet can hold its first layout for a quarter second
+ // before Rune measures the card and moves both controls. Sample the
+ // live mirror across that transition before projecting onto the phone.
  const [x,y]=await app.evaluate(async name=>{
-   let last='',since=0
+   const settle=name==='Scan a different QR'||name==='Create passkey'?340:110
+   let last='',since=0,frames=0
    for(let i=0;i<180;i++){
      const now=await new Promise(requestAnimationFrame)
      const el=[...document.querySelectorAll('[data-rune-a11y] button')].find(b=>
@@ -47,8 +48,8 @@ export async function appPoint(p,name){
      const r=el?.getBoundingClientRect()
      if(!r||r.height<=0||r.top<0||r.bottom>innerHeight+1){last='';continue}
      const current=[r.x,r.y,r.width,r.height].join(':')
-     if(current!==last){since=now;last=current;continue}
-     if(now-since>110)
+     if(current!==last){since=now;last=current;frames=0;continue}
+     if(++frames>=3&&now-since>=settle)
        return [(r.left+r.width/2)/innerWidth,(50+(r.top+r.height/2)*752/innerHeight)/827]
    }
    throw Error('Moving or clipped Rune control: '+name)
@@ -58,6 +59,35 @@ export async function appPoint(p,name){
 export async function appTap(p,name){
  await p.mouse.click(...await appPoint(p,name))
 }
+// The Terminal tile owns Quick Shell. Verify the same control a visitor
+// sees on the handset, and never substitute a command in the parent page.
+export async function shellLocked(p){
+ const viewport=p.locator('#viewport')
+ assert.notEqual(await viewport.getAttribute('data-session'),'5')
+ assert.notEqual(await viewport.getAttribute('data-phone'),'shell')
+ assert.equal(await p.locator('#phone-actions [data-action="39"],#shell').count(),0)
+}
+export async function phoneHome(p){
+ await tap(p,193,811)
+ await phonePage(p,1)
+}
+export async function terminal(p,allowed){
+ await phoneHome(p)
+ await tap(p,150,205)
+ await phonePage(p,21)
+ const run=p.locator('#phone-actions [data-action="39"]')
+ if(!allowed){
+   await shellLocked(p)
+   await tap(p,190,646)
+   await phonePage(p,21)
+   await shellLocked(p)
+   return
+ }
+ await run.waitFor({state:'attached'})
+ await tap(p,190,646)
+ await phonePage(p,8)
+ await appPage(p,'shell')
+}
 export async function showCode(p){
  await mode(p,'laptop')
  await session(p,9)
@@ -65,7 +95,7 @@ export async function showCode(p){
  await command(p,'open')
  await panel(p,'qr')
  assert.equal(await p.locator('#viewport').getAttribute('data-session'),'9')
- assert(await p.isDisabled('#shell'))
+ await shellLocked(p)
 }
 export async function install(p,{typed=true,touch=false,edit=false}={}){
  const at=n=>phonePage(p,n)
@@ -122,14 +152,14 @@ export async function request(p){
  await phonePage(p,13)
  await panel(p,'verify')
  assert.equal(await p.locator('#viewport').getAttribute('data-session'),'9')
- assert(await p.isDisabled('#shell'))
+ await shellLocked(p)
  await tap(p,190,683);await mode(p,'laptop')
 }
 export async function approveHost(p,{alerts=true}={}){
  await command(p,'accept')
  await panel(p,'paired')
  await session(p,10)
- assert(await p.isDisabled('#shell'))
+ await shellLocked(p)
  assert.match(await p.innerText('#system'),/forward=false/)
  await command(p,'read');await mode(p,'phone')
  await phonePage(p,16);await tap(p,191,555)
@@ -140,7 +170,7 @@ export async function approveHost(p,{alerts=true}={}){
  await phonePage(p,8);await session(p,3);await appPage(p,'pending')
  await handset(p).waitForFunction(()=>document.querySelector('[data-rune-a11y]')?.innerText.includes('loco toggle --forward true'))
  assert(!(await handset(p).locator('[data-rune-a11y]').innerText()).includes('Remote sudo disarmed'))
- assert(await p.isDisabled('#shell'))
+ await shellLocked(p)
 }
 export async function setup(p,options={}){
  await showCode(p)

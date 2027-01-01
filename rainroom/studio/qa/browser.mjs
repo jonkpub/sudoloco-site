@@ -6,8 +6,12 @@ import {resolve} from 'node:path'
 export {studio,city}
 export const labs=createRequire(resolve(city,'package.json'))
 export const {chromium}=labs('playwright')
-export const address=process.env.STUDIO_URL||'http://127.0.0.1:52930/'
+export const origin=new URL('/',process.env.STUDIO_URL||'http://127.0.0.1:52930/').href
+export const address=new URL('demo/',origin).href
 export const open=()=>chromium.launch({executablePath:process.env.CHROME,args:[
+  // Headless Shell on macOS otherwise forces software rasterization even
+  // on a Metal-capable host. Match the installed browser's WebGL backend.
+  ...process.platform==='darwin'&&!process.env.STUDIO_SOFTWARE?['--enable-gpu','--use-angle=metal']:[],
   '--enable-unsafe-swiftshader','--enable-experimental-web-platform-features'
 ]})
 export async function controlClock(p){
@@ -21,24 +25,49 @@ export async function controlClock(p){
  })
 }
 
-// The primary experience contains no navigation bar. These exercise the
-// real focus/resize path used when the visitor asks for the cream guide.
-export async function notes(page){
- if(!await page.locator('body').evaluate(b=>b.hasAttribute('data-guide')))await page.click('#notes')
- await page.waitForSelector('#return',{state:'visible'})
+// Exercise the real keyboard path through the fading pill. No hidden room
+// menu or focusable actions sit on top of the apartment.
+export async function showNav(page){
+ await page.keyboard.press('Control+Shift+Slash')
+ await page.waitForSelector('.site-nav a:focus')
 }
-export async function leaveNotes(page){
- await page.click('#resume')
- await page.waitForSelector('#notes',{state:'visible'})
+export async function hideNav(page){
+ await page.keyboard.press('Escape')
+ await page.waitForSelector('body[data-immersive] .site-nav:not(:focus-within)')
 }
 export async function visit(page,destination){
- await notes(page)
- const menu=page.locator(`#activities [data-view="${destination}"]`)
- if(await menu.count()){
-   if(!await menu.isVisible())await page.click('#explore')
-   await menu.click()
- }else await page.click(`.bar [data-view="${destination}"]`)
- await page.waitForSelector('#notes',{state:'visible'})
+ // Use a bookmark to position repeated framing tests. Interaction probes
+ // pick real surfaces and verify the hit by using the guest afterwards.
+ await page.evaluate(name=>{
+   if(location.hash==='#'+name)history.replaceState(null,'',location.pathname+location.search)
+   location.hash=name
+ },destination)
+ await mode(page,destination==='floor'?'walking':destination)
+}
+export async function directory(page){
+ const menu=page.getByRole('button',{name:'Site navigation'})
+ if(await menu.isVisible())await menu.click()
+}
+
+export function restingPhone(p){
+ return p.evaluate(()=>{
+   // Sample the same visible surfaces as keyboard focus. A coarse pass
+   // usually finds the glass without stalling the compositor mid-shot.
+   const canvas=document.querySelector('#viewport>canvas')
+   const r=canvas.getBoundingClientRect()
+   for(const [dx,dy] of [[r.width/23,r.height/17],[6,7]]){
+     let point,best=Infinity
+     for(let y=r.top+dy/2;y<r.bottom;y+=dy)for(let x=r.left+dx/2;x<r.right;x+=dx){
+       const px=Math.round(x),py=Math.round(y)
+       const hit=window.displayHit(px,py)
+       if(hit?.id!=='phone'||window.roomHit(px,py)?.id!=='phone')continue
+       if(document.elementFromPoint(px,py)!==canvas)continue
+       const d=(hit.u-.5)**2+(hit.v-.5)**2
+       if(d<best){point=[px,py];best=d}
+     }
+     if(point)return point
+   }
+ })
 }
 
 // Locate an actual UV on a moving 3D display. Input checks also ensure
@@ -82,5 +111,7 @@ export async function glass(page,id,u,v){
  },[id,u,v])
 }
 
-export const mode=(p,name)=>p.waitForFunction(key=>document.querySelector('#viewport').dataset.mode===key,name)
-export const session=(p,n)=>p.waitForFunction(id=>document.querySelector('#viewport').dataset.session===String(id),n)
+// The demo navigation can commit while the stylesheet still blocks the parser
+// above #viewport. Keep waiting for the requested state until it exists.
+export const mode=(p,name)=>p.waitForFunction(key=>document.querySelector('#viewport')?.dataset.mode===key,name)
+export const session=(p,n)=>p.waitForFunction(id=>document.querySelector('#viewport')?.dataset.session===String(id),n)

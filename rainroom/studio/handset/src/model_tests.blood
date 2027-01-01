@@ -220,3 +220,24 @@ test "leaving enrollment in Rune allows another scan or paste without accepting 
     let _=handset_action(mut p,42)
     assert handset_event(mut p,216)==NONE && p.stage==2 && p.page==CHECK
 }
+
+test "the Terminal tile waits for a verified Linux receipt" {
+    let p=empty()
+    p.page=TOOLS
+    p.extra=3
+    p.standalone=true
+    p.launched=true
+    assert handset_event(mut p,217)==NONE && !p.forwarding
+    p.stage=4
+    p.authenticated=true
+    assert handset_event(mut p,213)==CONFIGURED
+    assert !handset_show(p,47)
+    assert handset_action(mut p,39)==NONE
+    assert handset_event(mut p,214)==NONE && p.page==TOOLS
+    assert handset_event(mut p,217)==NONE
+    assert handset_show(p,47) && handset_action(mut p,39)==SHELL
+    assert handset_event(mut p,214)==NONE && p.page==APP
+    assert handset_event(mut p,218)==NONE
+    assert !handset_show(p,47)
+    assert handset_action(mut p,39)==NONE
+}

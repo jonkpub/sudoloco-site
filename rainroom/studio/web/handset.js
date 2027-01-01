@@ -1,13 +1,9 @@
 // Host input, screen readers and the Rune iframe. The Blood state machine
 // owns every navigation and authorization transition, including swipes.
 import {appKeys} from './focus.js'
-import {moduleAt} from './wasm.js'
+import {moduleAt,readAsset} from './wasm.js'
 import {glassPainter} from './glass.js'
-const json=async path=>{
- const r=await fetch(path)
- if(!r.ok)throw Error('Missing phone artwork')
- return r.json()
-}
+const json=path=>readAsset(path,r=>r.json())
 const [M,pages,posters]=await Promise.all([moduleAt('handset'),json('./handset.json'),json('./catalog.json')])
 const LOCK=0,HOME=1,ADDRESS=3,SITE=4,SHARE=6,ADD=7,APP=8,SCAN=10,COMPARE=13,PHOTO=20,TOOLS=21,PREVIEW=22,FINDER=25
 const W=390,H=827
@@ -43,7 +39,7 @@ const localActions={
  70:['Hide Distractions','The only item here is the app.','Add it to Home to hide Safari’s toolbar.'],
  71:['Privacy & Security','This phone lives in the Rain Room.','No access to your camera or credentials.']
 }
-export function createHandset({viewport,frame,paint,app,monitor,scanner,effect,fields,scope}){
+export function createHandset({viewport,frame,paint,app,monitor,scanner,effect,fields,scope,onReopen}){
  const ptr=allocate(M.handset_size()),motion=allocate(14*8)
  const channel=new Float64Array(M.memory.buffer,motion,14)
  const value=i=>M.handset_value(ptr,i)
@@ -202,7 +198,11 @@ export function createHandset({viewport,frame,paint,app,monitor,scanner,effect,f
    if(key===36&&current.id===PREVIEW&&!artwork.capture()){
       artwork.notice('The laptop is still starting');return
    }
+   // Expiry never silently restarts a review. A deliberate launch from the
+   // installed icon can request a fresh one, which still needs a new choice.
+   const reopen=current.id===HOME&&key===4&&show(1)
    change(key)
+   if(reopen&&current.id===APP)onReopen()
    if(key===50)artwork.notice(show(22)?'Setup hints paused':'Setup hints on')
  }
  function clock(){
@@ -267,7 +267,7 @@ export function createHandset({viewport,frame,paint,app,monitor,scanner,effect,f
    }
  }
  function keyboard(e){
-   if(!active||!current||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.defaultPrevented||document.querySelector('dialog[open]'))return
+   if(!active||!current||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.defaultPrevented||e.target.closest?.('.site-nav'))return
    if(e.target.closest?.('button,input,textarea,a')&&!actions.contains(e.target))return
    reveal();quiet()
    if(e.key==='Tab')return keys.tab(e,current.id===APP)

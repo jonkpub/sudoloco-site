@@ -1,7 +1,7 @@
 // Replacing a laptop card invalidates a pending paste in the actual Rune
 // editor. A result delivered while locked must not unlock the handset.
 import {address,open,mode,session,visit} from './browser.mjs'
-import {handset,desktop,command,showCode,phonePage,appPage,appTap,panel,tap,install,request} from './setup.mjs'
+import {handset,desktop,command,showCode,phonePage,appPage,appTap,panel,tap,install,request,shellLocked} from './setup.mjs'
 import assert from 'node:assert/strict'
 const b=await open()
 try{
@@ -21,7 +21,7 @@ try{
      return [r.exitCode,Number(r.stdout.match(/^paired peers *: (\d+)$/m)?.[1]),r.stdout.includes('forward=false')]
    })
    assert.deepEqual(result,[0,n,true])
-   assert(await p.isDisabled('#shell'))
+   await shellLocked(p)
  }
  const pick=async()=>{await command(p,'read');await mode(p,'phone')}
  const button=()=>handset(p).getByRole('button',{name:'Connect',exact:true})

@@ -2,9 +2,13 @@
 // sudoloco-app (real Rune Activity UI) and exposes a small embedding API.
 import init, * as app from "./phone.js";
 
+const params = new URL(location.href).searchParams;
+// The phone shares a GPU budget with the apartment. On a touch device,
+// let Rune present its CPU frames directly without a second WebGL surface.
+if (params.get("canvas") === "2d") globalThis.RUNE_CPU_GL = false;
 const parentFrame = window.parent !== window ? window.parent : null;
 const targetOrigin = location.origin;
-const session = new URL(location.href).searchParams.get("session");
+const session = params.get("session");
 const pending = [];
 let booted = false;
 let lastScreen = null;

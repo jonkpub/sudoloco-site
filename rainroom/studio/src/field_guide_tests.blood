@@ -1,0 +1,89 @@
+namespace studio
+
+test "every guide stop has a permanent fragment and a path to the VM" {
+    let guide = overview()
+    for id in ["guide", "chapter-1", "chapter-2", "chapter-3", "devices", "train", "incoming", "host",
+               "sample", "draft", "confirm", "approved", "declined", "replied"] {
+        assert guide.split("id=\"$id\"").len()==2
+        assert guide.contains("href=\"#$id\"")
+    }
+    assert guide.contains("href=\"/docs/#pair\"")
+    assert guide.contains("Compare the full fingerprint")
+    for id in ["incoming", "sample", "host", "draft", "confirm", "approved", "declined", "replied"] {
+        let take = reading_stop(id)
+        assert take.contains("href=\"#guide\"")
+        assert take.contains("href=\"/demo/\"")
+    }
+}
+
+test "every desk and phone scene uses the same pair of lamp states" {
+    let guide = overview()
+    for name in ["desk", "phone", "terminal", "pending", "draft", "approved", "declined", "replied"] {
+        let on = guide.split("/guide/field/$name-on.webp").len()
+        let off = guide.split("/guide/field/$name-off.webp").len()
+        assert on>=2
+        assert on==off
+    }
+    for page in [guide, documentation(), troubleshooting(), developers(), security()] {
+        assert page.split("id=\"night\"").len()==2
+        assert page.contains("role=\"switch\"")
+        // History must not replay an older check over the per-tab choice.
+        assert page.contains("id=\"night\" autocomplete=\"off\"")
+        assert page.contains("dial.defaultChecked=dial.checked")
+        assert page.contains(turn_host())
+        assert page.contains("guide-ink")
+        assert !page.contains("localStorage")
+    }
+    assert document().contains(turn_host())
+}
+
+test "the simulated phone requires confirmation and distinguishes all outcomes" {
+    let request = reading_stop("sample")
+    assert request.contains("Sample only")
+    assert !request.contains("href=\"#approved\"")
+    assert request.contains("href=\"#confirm\"")
+    assert request.contains("href=\"#draft\"")
+    assert request.contains("href=\"#declined\"")
+    assert reading_stop("confirm").contains("href=\"#approved\"")
+    assert reading_stop("draft").contains("href=\"#replied\"")
+    assert response_card("host").contains("--armed")
+    assert response_card("approved").contains("forward=true")
+    for terminal in ["declined", "replied"] {
+        assert response_card(terminal).contains("forward=false")
+    }
+    let flow = the_operator()
+    for side_effect in ["<form", "fetch(", "credentials.", "postMessage(", "WebSocket(", "<iframe"] {
+        assert !flow.contains(side_effect)
+    }
+}
+
+test "the Bloodshot relay stays local to the guide and respects reduced motion" {
+    let guide = overview()
+    assert guide.contains("/operator.css")
+    assert !documentation().contains("/operator.css")
+    assert guide.contains("href=\"#sample\">No motion")
+    assert guide.contains("sudopapi.webp")
+    assert guide.contains("class=\"iris entry\"")
+    assert guide.contains("class=\"iris through\"")
+    assert letterpress().contains("The Rain Room.")
+    assert field_style().contains("bs-echo")
+    let film = operator_style()
+    assert film.contains("prefers-reduced-motion:no-preference")
+    assert film.contains("prefers-reduced-motion:reduce")
+    assert film.contains("/guide/field/operator.webp")
+    for asset in ["tequila", "sombrero", "taco", "pour"] {
+        assert film.contains("/guide/field/$asset.svg")
+    }
+    for track in ["bs-print", "bs-gate", "bs-crown", "bs-taco", "bs-bite", "bs-grin"] {
+        assert film.contains(track)
+    }
+    assert film.contains(".spiral,.hub canvas{opacity:var(--bottle-light)}")
+    assert film.contains(".hub:has(canvas) .spiral{visibility:hidden}")
+    for route in ["entry", "through"] {
+        let portal = iris(route)
+        assert portal.split("class=\"arm\"").len()==5
+        assert portal.split("class=\"bottle row-").len()==29
+        assert !portal.contains("dialring.svg")
+    }
+    assert !film.contains("rotate(180deg)")
+}

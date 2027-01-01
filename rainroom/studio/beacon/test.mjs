@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import {city,studio} from '../qa/browser.mjs'
 import {createBeam,parts} from './host.js'
+import {occlusionSource} from './adapter.mjs'
 const T=await import(pathToFileURL(resolve(city,'node_modules/three/build/three.module.js')))
 const read=name=>readFileSync(resolve(name==='giant'||name==='beard'?district:city,name+'.js'),'utf8').replace(/^import .+$/gm,'').replaceAll('export ','')
 const relief=new Function(read('visage')+'\nreturn relief')()
@@ -23,6 +24,12 @@ const beard=(head,live)=>{
  return {mat:h.mat,pose(...p){[jaw,blue]=p;h.pose(...p)}}
 }
 const portrait=(parent)=>add(parent,new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial()))
+const depth=readFileSync(resolve(city,'occlusion.js'),'utf8')
+const ready=occlusionSource(depth)
+assert(ready.includes('if(!figure?.visible)return;'))
+assert(ready.includes('figure=root;'))
+assert(ready.includes('${optics.contour}'))
+assert.throws(()=>occlusionSource(depth.replace(',.98,contour)',',.92,contour)')),/Projection adapter needs updating/)
 const source=read('giant')
 const reference=new Function('T','group','add','expression','beard','portrait','registerFigure',
   source.slice(source.indexOf('const clamp='),source.indexOf('function portrait('))+'\n'+

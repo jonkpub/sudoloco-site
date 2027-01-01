@@ -58,7 +58,7 @@ export function appKeys(frame,viewport,actions,request){
    if(!inside&&index<0&&e.shiftKey)return
    if(!inside&&index===list.length-1&&!e.shiftKey)return
    const next=index<0&&e.shiftKey?list.at(-1):list[index+(e.shiftKey?-1:1)]
-   const target=next||(e.shiftKey?viewport:document.getElementById('notes'))
+   const target=next||(e.shiftKey?viewport:document.querySelector('.site-nav a'))
    e.preventDefault();e.stopImmediatePropagation()
    selected=app.includes(target)?target:null
    turn++

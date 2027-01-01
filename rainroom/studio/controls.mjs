@@ -1,8 +1,8 @@
-import {open,address,visit,notes,leaveNotes,session} from './qa/browser.mjs'
+import {open,address,visit,showNav,hideNav,session} from './qa/browser.mjs'
 import assert from 'node:assert/strict'
 const b=await open()
 try{
- const p=await b.newPage({viewport:{width:1360,height:1050},reducedMotion:'reduce',permissions:['clipboard-read','clipboard-write']})
+ const p=await b.newPage({viewport:{width:1360,height:1050},reducedMotion:'reduce'})
  p.setDefaultTimeout(90000)
  const errors=[]
  p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
@@ -12,10 +12,6 @@ try{
  await session(p,9)
  await p.waitForFunction(()=>document.querySelector('#laptop').getContext('2d').getImageData(250,85,1,1).data[0]>10)
  await p.waitForFunction(()=>document.activeElement===document.querySelector('#computer')&&document.activeElement.contentDocument.activeElement?.tagName==='TEXTAREA')
- await notes(p)
- await p.click('#copy')
- await leaveNotes(p)
- assert.match(await p.evaluate(()=>navigator.clipboard.readText()),/sudo loco status/)
  const viewport=p.locator('#viewport')
  const rect=await viewport.boundingBox()
  await p.mouse.move(rect.x+rect.width*.5,rect.y+rect.height*.42)
@@ -65,14 +61,14 @@ try{
  await p.keyboard.press('Enter')
  const guest=p.frames().find(f=>f.url().includes('/computer/'))
  await guest.waitForFunction(()=>KW.screenText().split('\n').some(line=>line.trim()==='stopped'),null,{timeout:7000})
- await notes(p)
- await p.click('.dial-moon')
- assert(await p.evaluate(()=>roomLights.state.Desk===1&&roomLights.state.Gallery===1))
+ await showNav(p)
+ await p.click('#dial-knob')
+ assert(await p.evaluate(()=>roomLights.state.Desk===0&&roomLights.state.Gallery===0))
  await p.locator('#dial-knob').focus()
  await p.keyboard.press('ArrowLeft')
  assert.equal(await p.locator('#dial-knob').getAttribute('aria-valuenow').then(Number),.95)
- await p.click('.dial-sun')
- assert(await p.evaluate(()=>roomLights.state.Desk===0&&roomLights.state.Gallery===0))
+ await p.click('#dial-knob')
+ assert(await p.evaluate(()=>roomLights.state.Desk===1&&roomLights.state.Gallery===1))
  const click=async id=>{
    const pos=await (await p.waitForFunction(id=>{
      const r=document.querySelector('#viewport').getBoundingClientRect()
@@ -81,7 +77,7 @@ try{
    },id)).jsonValue()
    await p.mouse.click(pos.x,pos.y)
  }
- await leaveNotes(p)
+ await hideNav(p)
  await click('window')
  await mode('window')
  assert(await p.evaluate(()=>!document.querySelector('#mac')))

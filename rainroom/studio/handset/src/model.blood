@@ -86,6 +86,7 @@ pub struct Phone {
     snapshot: bool
     copied: bool
     continued: bool
+    forwarding: bool
     saved_name: [u8; 24]
     saved_len: u32
     stage: u32
@@ -110,7 +111,7 @@ priv fn empty() -> Phone {
     let p = Phone { page:LOCK,prev:LOCK,tab:START,site:false,icon:false,webapp:true,standalone:false,
         launched:false,camera:false,torch:false,authenticated:false,marked:false,ready:false,
         keyboard:false,shift:false,digits:false,selected:false,quiet:false,guide:false,card:false,pasted:false,
-        from_lock:false,snapshot:false,copied:false,continued:false,saved_name:[0;24],saved_len:0,
+        from_lock:false,snapshot:false,copied:false,continued:false,forwarding:false,saved_name:[0;24],saved_len:0,
         stage:0,poster:0,extra:0,scroll:0.0,origin:0.0,down:0,px:0.0,py:0.0,drag:0.0,lift:0.0,release:0.0,travel:0.0,
         typed:[0;64],url_len:0,name:[0;24],name_len:0 }
     default_name(mut p)
@@ -335,7 +336,7 @@ pub fn handset_action(mut p: Phone,key: u32) -> u32 {
         if key==73 && p.poster<6 && !p.from_lock { return HANG }
     }
     if key==74 && page==ADDRESS && p.copied { return browser(mut p) }
-    if key==39 && page==TOOLS && p.stage==5 && p.extra==3 { return SHELL }
+    if key==39 && page==TOOLS && handset_show(p,47) { return SHELL }
     if key==40 && page==CAMERA { p.camera=true; go(mut p,SCAN); return READ_CODE }
     if key==41 && page==SCAN { return READ_CODE }
     if key==42 && page==PASSKEY && p.stage==1 && p.standalone && p.launched && p.card {
@@ -433,7 +434,11 @@ pub fn handset_event(mut p: Phone,event: u32) -> u32 {
         p.stage=5
         return CONFIGURED
     }
-    if event==214 && p.stage==5 { go(mut p,APP) }
+    // A configured app can still be waiting for a decision. The phone
+    // receives a separate receipt only after Linux reports forwarding on.
+    if event==217 && p.stage==5 && p.authenticated { p.forwarding=true }
+    if event==218 { p.forwarding=false }
+    if event==214 && p.page==TOOLS && handset_show(p,47) { go(mut p,APP) }
     NONE
 }
 

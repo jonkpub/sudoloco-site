@@ -1,3 +1,5 @@
+import {readAsset} from './wasm.js'
+
 // Stream directly into the WASM heap to avoid making temporary Blobs for
 // every part and a second full-size concatenation buffer.
 async function stream(m,files,bytes){
@@ -10,9 +12,7 @@ async function stream(m,files,bytes){
  const ptr=m.blood_alloc(bytes,8)>>>0
  if(!ptr||ptr+bytes>m.memory.buffer.byteLength)throw Error('Motion allocation failed')
  const dst=new Uint8Array(m.memory.buffer,ptr,bytes)
- await Promise.all(files.map(async([name,start,size])=>{
-   const r=await fetch(name)
-   if(!r.ok)throw Error('Missing '+name)
+ await Promise.all(files.map(([name,start,size])=>readAsset(name,async r=>{
    const reader=r.body.pipeThrough(new DecompressionStream('gzip')).getReader()
    let at=start
    for(;;){
@@ -22,7 +22,7 @@ async function stream(m,files,bytes){
      dst.set(value,at);at+=value.length
    }
    if(at!==start+size)throw Error('Incomplete motion track')
- }))
+ })))
  return new Int16Array(m.memory.buffer,ptr,bytes/2)
 }
 export async function readTracks(m,layout){

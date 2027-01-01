@@ -1,0 +1,86 @@
+namespace rain
+
+/// Keep the 55 original camera names as stable bookmarks. Each camera is a
+/// composed 2.5D shot; a link visits a complete, independently playable page.
+pub fn cameras() -> Vec<str> {
+    "Rowan|Portrait|Typing|Keys|Watch|Side|Room|Walk in|Door|Kitchen|Sink|Lounge|West|East|Shoggoth|Towers|Origin|Face|Laugh|Giant|Aftermath|Ruin|Arcade|Alley|Upstairs|Saloon|Cinema|Repair|Neon|Prime|Nous|Meta|Microsoft|DeepSeek|GLM|Iroh|Panorama|Express|Market|Midnight|Lanterns|Radio|WestShops|Vinyl|Depot|Corner|Meet|Crowd|Action|Street|Junction|Patrol|Works|Loop|Beam".split("|")
+}
+
+priv fn chapter(i: u64) -> str {
+    if i < 14 { "Apartment" } else if i < 22 { "Skyline" } else if i < 36 { "Arcade" } else if i < 44 { "Night market" } else { "Street" }
+}
+
+priv fn path(view: str) -> str {
+    if view == "Neon" { "index" } else { view.replace(" ", "-") }
+}
+
+priv fn number(i: u64) -> str {
+    if i < 9 { "0${i+1}" } else { "${i+1}" }
+}
+
+priv fn link(view: str, body: str, label: str) -> str {
+    "<a href='./${path(view)}.html' aria-label='$label'>$body</a>"
+}
+
+priv fn controls(views: Vec<str>, i: u64) -> str {
+    let name = views[i]
+    let prev = views[(i + views.len() - 1) % views.len()]
+    let next = views[(i + 1) % views.len()]
+    let out = "<header><span class='rr-mark' aria-hidden='true'><i></i><i></i><i></i></span><strong>Rain Room</strong><span class='rr-divider'></span><span>${chapter(i)}</span></header>"
+    out.push("<div class='rr-aim' role='radiogroup' aria-label='Zoom focus'>")
+    let directions = ["left","up","center","down","right"]
+    let arrows = ["←","↑","◎","↓","→"]
+    for k in 0..5 {
+        let selected = if k == 2 { " checked" } else { "" }
+        let direction = directions[k]
+        out.push("<label><input type='radio' id='aim-$direction' name='aim' aria-label='$direction'$selected>${arrows[k]}</label>")
+    }
+    out.push("</div>")
+    out.push("<nav aria-label='Camera controls'>")
+    out.push(link(prev, "&#8592;", "Previous: $prev"))
+    out.push("<button popovertarget='shots' class='rr-current' aria-label='Choose camera: $name'><small>${number(i)}</small> $name <span>⌃</span></button>")
+    out.push(link(next, "&#8594;", "Next: $next"))
+    out.push("<label for='hold'><span class='rr-running'>Pause</span><span class='rr-paused'>Play</span></label><label for='closeup'>Zoom</label>")
+    if i < 14 { out.push("<button popovertarget='lights'>Lights</button>") }
+    out.push("</nav><section popover id='shots'><button class='rr-close' popovertarget='shots' aria-label='Close cameras'>×</button><h1>Cameras</h1>")
+    for j in 0..views.len() {
+        if j == 0 || chapter(j) != chapter(j-1) {
+            if j > 0 { out.push("</div>") }
+            out.push("<h2>${chapter(j)}</h2><div>")
+        }
+        let here = if j == i { " aria-current='page'" } else { "" }
+        out.push("<a$here href='./${path(views[j])}.html'>${views[j]}</a>")
+    }
+    out.push("</div></section>")
+    if i < 14 {
+        out.push("<section popover id='lights'><h2>Apartment lights</h2>")
+        for room in ["Desk","Lounge","Gallery","Kitchen"] {
+            out.push("<label><input id='light-$room' type='checkbox' checked> $room</label>")
+        }
+        out.push("</section>")
+    }
+    out
+}
+
+priv fn framing(view: str) -> str {
+    match view {
+        "Portrait" => "translate(-220px,186px) scale(1.95)"
+        "Typing" => "translate(-46px,-61px) scale(1.45)"
+        "Keys" => "translate(230px,-445px) scale(3.25)"
+        "Watch" => "translate(54px,-311px) scale(2.68)"
+        "Side" => "translate(-168px,13px) scale(1.31)"
+        "Rowan" => "translate(-35px,24px) scale(1.16)"
+        "West" => "translate(425px,230px) scale(2.1)"
+        "East" => "translate(-435px,240px) scale(2.1)"
+        "Crowd" => "translate(0,-365px) scale(2.04)"
+        "Meet" => "translate(145px,-292px) scale(1.82)"
+        "Action" => "translate(-160px,-249px) scale(1.72)"
+        "Corner" => "translate(285px,-179px) scale(1.47)"
+        "Patrol" => "translate(-270px,-200px) scale(1.53)"
+        "Junction" => "translate(0,-132px) scale(1.37)"
+        "Upstairs" => "translate(0,218px) scale(1.63)"
+        "Loop" => "translate(270px,-80px) scale(1.41)"
+        "Beam" => "translate(-330px,226px) scale(1.94)"
+        _ => "none"
+    }
+}

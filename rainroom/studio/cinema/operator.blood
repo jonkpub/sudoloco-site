@@ -1,0 +1,458 @@
+/// SudoLoco · The operator. The four-beat Bloodshot film prints a separate
+/// ink plate, motion curves and liquid cross-sections. Text stays selectable.
+namespace bloodshot.operator
+
+priv const INK: ui.Color = ui.Color.srgb(26u8, 21u8, 19u8, 1.0)
+priv const EMBER: ui.Color = ui.Color.srgb(223u8, 93u8, 43u8, 1.0)
+priv const TAU: f32 = 6.2831853
+
+priv fn grid() -> bloodshot.BeatGrid { bloodshot.BeatGrid.new(125.0) }
+
+priv const ROWS: u64 = 7
+priv const SAMPLES: u64 = 64
+priv const AMBER: ui.Color = ui.Color.srgb(242u8, 151u8, 49u8, 1.0)
+priv const BRASS: ui.Color = ui.Color.srgb(196u8, 80u8, 22u8, 1.0)
+
+priv fn duration() -> u64 { grid().beat_ns(4) }
+
+priv fn cue(t: u64, start: u64, length: u64, ease: bloodshot.Ease) -> f32 {
+    bloodshot.curve_window(t, start * 1000000, length * 1000000, ease)
+}
+
+@derive(Copy)
+priv struct Flight {
+    radius: f32
+    orbit: f32
+    tilt: f32
+    height: f32
+    stream: f32
+    bend: f32
+    gravity: f32
+    fill: f32
+    spin: f32
+    pitch: f32
+}
+
+// A dark approach and departure put the hard glints on the held pour.
+// At speed the rims stay in the same narrow tonal range as the ink.
+priv fn exposure(t: u64) -> f32 {
+    let rise = cue(t, 752, 208, .CubicInOut)
+    let release = cue(t, 1185, 191, .CubicInOut)
+    0.34 + 0.49 * rise * (1.0 - release)
+}
+
+priv fn flight(t: u64, row: u64) -> Flight {
+    let r = row.to_f32()
+    let u = t.to_f32() / duration().to_f32()
+    let delay = ((row * 2) % 5) * 47
+    let open = cue(t, 0, 540, .CubicOut)
+    let tilt = cue(t, delay, 678, .CubicInOut)
+    let leave = cue(t, 1455 + delay / 2, 450, .CubicIn)
+    let pour = cue(t, 508 + delay, 304, .CubicInOut)
+    let cut = cue(t, 1208 + delay, 265, .CubicInOut)
+    // Wind up, coast on the shared pour and spin away. The eye can
+    // follow one gold label through the still point of the exchange.
+    let wind = cue(t, 0, 860, .CubicOut)
+    let coast = cue(t, 550, 942, .CubicInOut)
+    let escape = cue(t, 1318, 600, .CubicIn)
+    let live = 1.0 - 0.92 * cue(t, 420, 486, .QuadOut) * (1.0 - cue(t, 1285, 372, .CubicIn))
+    let swirl = live * std.f32.sin(14.0 * u + r * 2.18)
+    let step = 0.245 * std.f32.pow(1.251, r)
+    // A small delay between the neck and the free surface makes the liquid
+    // roll over the shoulder before it can reach the rim.
+    let lean = -1.90 + 4.9 * (1.0 - tilt) - 4.10 * leave + 0.12 * swirl
+    let gravity = -1.90 + 4.9 * (1.0 - cue(t, 78 + delay, 678, .CubicInOut))
+        - 4.1 * cue(t, 1540 + delay / 2, 450, .CubicIn) + 0.145 * std.f32.sin(21.0 * u + r)
+    let zoom = 0.17 + 0.83 * open + 0.92 * leave
+    Flight {
+        radius: step * zoom * (1.0 + 0.027 * swirl),
+        orbit: -0.77 + 2.19 * wind + 0.030 * coast + 2.05 * escape - r * 0.515,
+        tilt: lean,
+        height: step * 0.485 * zoom,
+        stream: pour * (1.0 - cut) * (1.0 + 0.06 * swirl),
+        bend: 0.009 * std.f32.cos(u * 27.0 + r),
+        gravity,
+        fill: 0.815 - 0.562 * cue(t, 573 + delay, 782, .CubicInOut),
+        spin: (1.0 - tilt) * TAU + 0.25 * std.f32.cos(10.0 * u + r) + leave * TAU,
+        pitch: 0.15 + 0.095 * std.f32.sin(15.0 * u - r * 1.13)
+    }
+}
+
+// Cross-section of the free cavity, measured from the lip down, in heights.
+// The heavy base, shoulder and neck hold very different volumes.
+priv fn cavity(y: f32) -> f32 {
+    let u = std.num.clamp((y - 0.218) / 0.205, 0.0, 1.0)
+    0.056 + 0.159 * (0.5 - 0.5 * std.f32.cos(u * TAU * 0.5))
+}
+
+// Integrate a circular segment of each horizontal slice, then invert the
+// resulting volume for the signed distance of the free surface. This runs
+// only at print time. Neither the browser nor the camera simulates a pour.
+priv fn volume(gx: f32, gy: f32, plane: f32) -> f32 {
+    let full: f32 = 0.0
+    let wet: f32 = 0.0
+    for i in 0..56u64 {
+        let y = 0.043 + (i.to_f32() + 0.5) * (0.855 / 56.0)
+        let r = cavity(y)
+        let h = std.num.clamp((plane - gy * (y - 0.5)) / (std.f32.abs(gx) * r + 0.00001), -1.0, 1.0)
+        full += r * r
+        wet += r * r * (std.f32.acos(h) - h * std.f32.sqrt(1.0 - h * h)) / (TAU * 0.5)
+    }
+    wet / full
+}
+
+priv fn level(gx: f32, gy: f32, fill: f32) -> f32 {
+    let lo: f32 = -0.55
+    let hi: f32 = 0.55
+    for _ in 0..15u64 {
+        let cut = (lo + hi) * 0.5
+        if volume(gx, gy, cut) > fill { lo = cut } else { hi = cut }
+    }
+    (lo + hi) * 0.5
+}
+
+// Three RGBA texels per exposure. Each arm is a quarter turn of the same
+// spiral, so the four arms share one upload. CSS uses the identical poses.
+priv fn rack() -> str {
+    let data = "{\"steps\":$SAMPLES,\"rows\":$ROWS,\"ms\":${duration() / 1000000},\"samples\":["
+    for row in 0..ROWS {
+        for n in 0..=SAMPLES {
+            let pose = flight(duration() * n / SAMPLES, row)
+            let gx = -std.f32.cos(pose.gravity)
+            let gy = std.f32.sin(pose.gravity)
+            let plane = level(gx, gy, pose.fill)
+            let error = std.f32.abs(volume(gx, gy, plane) - pose.fill)
+            assert error < 0.001
+            if n != 0 || row != 0 { data.push(",") }
+            data.push("${precision(pose.radius)},${precision(pose.orbit)},${precision(pose.tilt)},${precision(pose.height)},")
+            data.push("${precision(gx)},${precision(gy)},${precision(plane)},${precision(pose.fill)},")
+            data.push("${precision(pose.spin)},${precision(pose.pitch)},${precision(pose.stream)},${precision(pose.bend)}")
+        }
+    }
+    data.push("]}\n")
+    data
+}
+
+@derive(Copy)
+priv struct Mark {
+    x: f32
+    y: f32
+    size: f32
+    angle: f32
+    light: f32
+}
+
+priv fn sombrero(t: u64) -> Mark {
+    let u = t.to_f32() / duration().to_f32()
+    // First settle the crown, then catch the light on the embroidery.
+    let spring = bloodshot.spring01(t, 292000000, bloodshot.spring_tactile())
+    let tap = std.f32.sin(u * 7.0) * 0.007
+    let dive = cue(t, 1490, 420, .CubicIn)
+    Mark {
+        x: 0.0, y: 0.038 * (1.0 - spring) + tap * 0.21 - dive * 0.025,
+        size: 0.506 * (0.012 + 0.988 * spring + tap + 0.82 * dive),
+        angle: 0.02 * std.f32.sin(u * 7.0) + 0.07 * (1.0 - spring),
+        light: 0.32 + 0.59 * cue(t, 459, 198, .CubicInOut)
+    }
+}
+
+priv fn taco(t: u64) -> Mark {
+    // The taco stays in shadow until it reaches the face.
+    let wink = cue(t, 536, 708, .CubicInOut)
+    let bite = cue(t, 1255, 149, .CubicIn)
+    let u = 1.0 - wink
+    let a = -5.35 * u + 0.23
+    let reach = 0.93 * u
+    Mark { x: reach * std.f32.cos(a), y: 0.069 + reach * std.f32.sin(a),
+        size: (0.133 + 0.09 * u) * (1.0 - bite) * cue(t, 478, 165, .QuadOut),
+        angle: -u * 6.84 - 0.14 + bite * 0.27,
+        light: 0.4 + 0.51 * cue(t, 990, 159, .CubicInOut) }
+}
+
+priv fn deg(radians: f32) -> f32 { precision(radians * 360.0 / TAU) }
+
+priv fn mark_style(pose: Mark) -> str {
+    "transform:translate(${precision(pose.x * 100.0)}vmin,${precision(pose.y * 100.0)}vmin) rotate(${deg(pose.angle)}deg) scale(${precision(pose.size)});opacity:${precision(pose.light)}"
+}
+
+// The simple 2D player is also the fallback when WebGL2 is unavailable.
+priv fn choreography() -> str {
+    let css = ""
+    for row in 0..ROWS {
+        css.push(".spiral .row-$row{--path:bs-bottle-$row;--pour:bs-stream-$row}\n")
+        let bottles = "@keyframes bs-bottle-$row{"
+        let jets = "@keyframes bs-stream-$row{"
+        for i in 0..=32u64 {
+            let f = flight(i * duration() / 32, row)
+            let pct = i.to_f32() * 100.0 / 32.0
+            bottles.push("$pct%{transform:rotate(${deg(f.orbit)}deg) translateX(${precision(100.0 * f.radius)}vmin) rotate(${deg(f.tilt)}deg) scale(${precision(f.height * 4.0)})}")
+            jets.push("$pct%{transform:rotate(${deg(f.bend)}deg) scale(${precision(f.stream)})}")
+        }
+        css.push("$bottles}\n$jets}\n")
+    }
+    let crown = "@keyframes bs-crown{"
+    let lunch = "@keyframes bs-taco{"
+    let bite = "@keyframes bs-bite{"
+    let grin = "@keyframes bs-grin{"
+    let gate = "@keyframes bs-gate{"
+    let wash = "@keyframes bs-gold{"
+    for i in 0..=48u64 {
+        let t = i * duration() / 48
+        let pct = precision(i.to_f32() * 100.0 / 48.0)
+        let face = sombrero(t)
+        let meal = taco(t)
+        crown.push("$pct%{${mark_style(face)}}")
+        lunch.push("$pct%{${mark_style(meal)}}")
+        let open = cue(t, 1012, 128, .QuadOut) * (1.0 - cue(t, 1350, 68, .CubicIn))
+        let smile = cue(t, 1385, 86, .QuadOut)
+        bite.push("$pct%{opacity:${precision(open)}}")
+        grin.push("$pct%{opacity:${precision(smile)}}")
+        let a = cue(t, 0, 247, .QuadOut) * (1.0 - cue(t, 1590, 322, .CubicInOut))
+        let radius = cue(t, 1530, 388, .CubicIn)
+        gate.push("$pct%{opacity:${precision(a)};--bottle-light:${precision(exposure(t))};--keyhole:${precision(radius * 128.0 - 9.0)}vmax}")
+        let spin = 158.0 * t.to_f32() / duration().to_f32()
+        let size = 0.45 + 0.56 * cue(t, 0, 450, .CubicOut) + radius * 0.52
+        wash.push("$pct%{transform:rotate(${precision(spin)}deg) scale(${precision(size)})}")
+    }
+    css.push("$crown}\n$lunch}\n$bite}\n$grin}\n$gate}\n$wash}\n")
+    css
+}
+
+// Shot on the plate first. The long strokes are drawn in polar coordinates.
+// Each follows the logarithmic spiral on which the seven bottles travel.
+priv fn polar(a: f32, r: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(480.0 + r * std.f32.cos(a), 270.0 + r * std.f32.sin(a))
+}
+
+priv fn wash(mut stage: bloodshot.Stage, t: u64) {
+    let time = t.to_f32() / duration().to_f32()
+    for k in 0..32u64 {
+        let group = (k % 8).to_f32()
+        let offset = k.to_f32() * TAU / 32.0
+        let a = 1.53 + offset + 0.12 * std.f32.sin(group * 3.0 + time * TAU)
+        let width = if k % 4 == 0 { 0.171 } else if k % 2 == 0 { 0.025 } else { 0.008 }
+        let ink = if k % 4 == 0 { BRASS } else if k % 2 == 0 { EMBER } else { AMBER }
+        let depth = 0.12 + 0.107 * std.f32.cos(8.0 * time + group)
+        let strength = if k % 4 == 0 { 0.64 } else { 0.47 + depth }
+        let l = polar(a, 18.0)
+        let h = l
+        for step in 1..=60u64 {
+            let u = step.to_f32() / 60.0
+            let r = 18.0 + 265.0 * u * u
+            let theta = a - 2.23 * std.f32.ln(r / 18.0)
+            let w = width * std.f32.sin(u * TAU * 0.5)
+            let l2 = polar(theta - w, r)
+            let h2 = polar(theta + w, r)
+            let c = bloodshot.mix_color(ink, INK, 0.13 + 0.87 * u * u)
+            let dark = if k % 4 == 0 { INK } else { c }
+            stage.fill_quad_gradient(l, h, h2, l2, c, dark, dark, c, strength)
+            l = l2
+            h = h2
+        }
+    }
+}
+
+// The browser can composite each drawing directly at device resolution.
+// The native proof uses the same drawing, pivot and clock, including the jet.
+priv fn impression(mut s: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, p: Mark, slot: u32) {
+    if p.size < 0.0001 { return }
+    let xf = bloodshot.gpu.LayerTransform.about(480.0, 270.0)
+        .rotated(deg(p.angle)).moved(p.x * 540.0, p.y * 540.0)
+    s.layer_begin(v, xf)
+    let width = 540.0 * p.size
+    let h = width * (if slot == 3u32 { 542.0 / 600.0 } else { 126.0 / 180.0 })
+    s.image(slot, ui.Rect.new(480.0 - width * 0.5, 270.0 - h * 0.5, width, h), p.light)
+    s.layer_end(v)
+}
+
+priv fn bottle(mut s: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, p: Flight, arm: u64, light: f32) {
+    let a = p.orbit + arm.to_f32() * TAU * 0.25
+    let dx = 540.0 * p.radius * std.f32.cos(a)
+    let dy = 540.0 * p.radius * std.f32.sin(a)
+    let h = 540.0 * p.height
+    if std.f32.abs(dx) > 480.0 + h * 1.25 || std.f32.abs(dy) > 270.0 + h * 1.25 { return }
+    let xf = bloodshot.gpu.LayerTransform.about(480.0, 270.0)
+        .rotated(deg(a + p.tilt)).moved(dx, dy)
+    s.layer_begin(v, xf)
+    let scale = h / 276.0
+    s.image(1u32, ui.Rect.new(480.0 - 72.0 * scale, 270.0 - 138.0 * scale, 144.0 * scale, h), light)
+    if p.stream > 0.003 {
+        let jet = scale * p.stream * 0.65
+        s.image(2u32, ui.Rect.new(480.0 - 245.0 * jet, 270.0 - 126.0 * scale - 242.0 * jet, 300.0 * jet, 248.0 * jet), light)
+    }
+    s.layer_end(v)
+}
+
+@derive(Copy)
+pub struct Exchange { plate: bool }
+
+impl bloodshot.Painter for Exchange {
+    fn draw(rig: Exchange, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let root = v.style(ui.Style { bg: .Some(INK) })
+        v.stack("exchange", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.apple_dark())
+            wash(mut stage, t)
+            if !rig.plate {
+                // The outer arms cross the frame and the taco flies in from outside.
+                stage.bleed_begin(v)
+                for row in 0..ROWS {
+                    let pose = flight(t, row)
+                    for arm in 0..4u64 { bottle(mut stage, v, pose, arm, exposure(t)) }
+                }
+                stage.bleed_end(v)
+                impression(mut stage, v, sombrero(t), 3u32)
+                stage.bleed_begin(v)
+                impression(mut stage, v, taco(t), 4u32)
+                stage.bleed_end(v)
+            }
+        }
+    }
+}
+
+priv fn scene(plate: bool) -> bloodshot.Scene<Exchange> fails { bloodshot.Error } {
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Receiver lifts")
+    seq.seek(grid().beat_ns(1))
+    let _ = seq.beat("Tip the bottles")
+    seq.seek(grid().beat_ns(2))
+    let _ = seq.beat("Take a bite")
+    seq.seek(grid().beat_ns(3))
+    let _ = seq.beat("Through the brim")
+    seq.seek(duration())
+    bloodshot.Scene<Exchange> {
+        title: "SudoLoco · The operator", rig: Exchange { plate }, duration_ns: duration()
+        spec: bloodshot.CanvasSpec.hd1080p60(), tl: seq.compile_timeline()?, audio: []
+        images: [
+            bloodshot.ImageSpec { slot: 1u32, path: "target/exchange/tequila.png" },
+            bloodshot.ImageSpec { slot: 2u32, path: "target/exchange/pour.png" },
+            bloodshot.ImageSpec { slot: 3u32, path: "target/exchange/sombrero.png" },
+            bloodshot.ImageSpec { slot: 4u32, path: "target/exchange/taco.png" },
+        ]
+    }
+}
+
+// Sample at equal intervals. The browser interpolates these values between
+// samples, so the same move plays at 60 Hz and 120 Hz without a render loop.
+priv fn precision(v: f32) -> f32 { std.f32.round(v * 10000.0) / 10000.0 }
+
+// A tiny shared score for the reading routes and the live room. The browser
+// handles navigation and layout; the shape and timing come from this film.
+priv fn pages() -> str {
+    let beat = grid().beat_ns(1)
+    let span = bloodshot.spring_rest_ns(bloodshot.spring_tactile())
+    let fold = ""
+    let press = ""
+    for i in 0..=32u64 {
+        if i > 0 {
+            fold.push(",")
+            press.push(",")
+        }
+        fold.push("${precision(bloodshot.curve_window(i * beat / 32, 0, beat, .CubicInOut))}")
+        press.push("${precision(bloodshot.spring01(i * span / 32, 0, bloodshot.spring_tactile()))}")
+    }
+    let ms = beat / 1000000
+    "/* Bloodshot · Paper and glass · cinema/operator.blood */\n:root{--turn-time:${ms}ms;--press-time:${span / 1000000}ms;--turn-curve:linear($fold);--press-curve:linear($press)}\n"
+}
+
+
+priv fn web() -> str fails { bloodshot.Error } {
+    let b = grid().beat_ns(1)
+    let title = bloodshot.TextReveal.LetterRise {
+        at_ns: 0, lag_ms: 24, sp: bloodshot.spring_tactile(), bg: INK
+    }
+    let title_ms = title.settled_ns("The Rain Room") / 1000000
+    let letter_ms = bloodshot.spring_rest_ns(bloodshot.spring_tactile()) / 1000000
+    let tl = bloodshot.Timeline.new()
+    let tone = tl.track("Ink opacity", 0.0)
+    let _ = tl.beat("Ring", 0)
+    let _ = tl.beat("Aperture", b)
+    let _ = tl.beat("Pick up", b * 2)
+    let _ = tl.ease(tone, 0, b / 2, 1.0, .QuadOut)
+    let _ = tl.ease(tone, b + b / 3, b * 2 / 3, 0.0, .CubicInOut)
+    let film = tl.compile()?
+    let css = "/* Bloodshot · The operator · cinema/operator.blood */\n"
+    css.push(":root{--operator:${duration() / 1000000}ms;--titling:${title_ms}ms;--lift:${letter_ms}ms}\n")
+    for key in ["letter", "ripple", "shutter", "station", "ring", "pill", "rail", "spill", "echo", "signal", "curtain"] {
+        css.push("@keyframes bs-$key{")
+        for i in 0..=32u64 {
+            let t = i * b * 2 / 32
+            let u = i.to_f32() / 32.0
+            let snap = bloodshot.curve_window(t, 0, b * 2, .QuintOut)
+            let drift = bloodshot.curve_window(t, 0, b * 2, .CubicInOut)
+            let spring = bloodshot.spring01(i * letter_ms * 1000000 / 32, 0, bloodshot.spring_tactile())
+            let wave = std.f32.sin(u * TAU) * std.f32.sin(u * TAU * 0.5)
+            let glow = film.at(tone, t)
+            let pct = u * 100.0
+            css.push("$pct%{")
+            if key == "letter" {
+                let f = precision(1.0 - spring)
+                css.push("transform:translateY(${precision(f * 0.67)}em) skewX(${precision(-f * 13.0)}deg) scaleY(${precision(1.0 - f * 0.32)});opacity:${precision(snap)}")
+            } else if key == "ripple" {
+                css.push("transform:translateY(${precision(wave * -0.19)}em) scaleY(${precision(1.0 + wave * 0.27)})")
+            } else if key == "shutter" {
+                let shutter = bloodshot.curve_window(t, b / 4, b + b / 4, .CubicInOut)
+                css.push("clip-path:circle(${precision(shutter * 141.5)}vmax at var(--cx,50vw) var(--cy,50dvh))")
+            } else if key == "station" {
+                css.push("transform:scale(${precision(1.0 + 0.24 * (1.0 - snap))});opacity:${precision(snap)}")
+            } else if key == "ring" {
+                let tap = std.f32.sin(u * TAU * 2.0) * (1.0 - u) * (1.0 - u)
+                css.push("transform:translateY(${precision(-glow * 4.0)}%) rotate(${precision(tap * 13.0)}deg)")
+            } else if key == "pill" {
+                let pinch = bloodshot.curve_window(t, 0, b * 2, .QuintInOut)
+                css.push("--fold:${precision(pinch)}")
+            } else if key == "echo" {
+                // One lift and return: the telephone can cut straight to
+                // dark ink while the letters are still in motion.
+                let arc = std.f32.sin(u * TAU * 0.5)
+                let swell = arc * arc
+                let skew = swell * 4.6
+                css.push("transform:translateY(${precision(-swell * 0.124)}em) skewX(${precision(skew)}deg) scaleY(${precision(1.0 + swell * 0.184)});text-shadow:${precision(-swell * 0.074)}em ${precision(swell * 0.095)}em var(--echo-left),${precision(swell * 0.092)}em ${precision(-swell * 0.106)}em var(--echo-right)")
+            } else if key == "signal" {
+                let contact = bloodshot.spring01(t, b / 2, bloodshot.spring_bouncy())
+                let size = precision(1.0 + (contact - 1.0) * 0.037)
+                css.push("transform:scale($size) rotate(${precision(wave * -1.95)}deg)")
+            } else if key == "curtain" {
+                let veil = bloodshot.curve_window(t, b / 2, b, .CubicInOut)
+                css.push("opacity:${precision(veil)}")
+            } else if key == "rail" {
+                css.push("transform:translate(${precision(4.0 - 4.0 * snap)}%,${precision(6.0 - 6.0 * snap)}%) scale(${precision(1.22 - 0.22 * snap)})")
+            } else {
+                css.push("transform:scale(${precision(0.68 + drift * 1.7)});opacity:${precision(glow * 0.64)}")
+            }
+            css.push("}")
+        }
+        css.push("}\n")
+    }
+    // A 6 x 4 contact sheet is printed by this film's --stills pass. Every
+    // tile is sampled on the scene clock, from f0 to f115 at 60 frames/s.
+    css.push("@keyframes bs-print{")
+    for cell in 0..24u64 {
+        let x = (cell % 6) * 20
+        let y = precision((cell / 6).to_f32() * 100.0 / 3.0)
+        let pct = precision(cell.to_f32() * 100.0 / 24.0)
+        css.push("$pct%{background-position:$x% $y%}")
+    }
+    css.push("100%{background-position:100% 100%}}\n")
+    css.push(choreography())
+    css
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let args = std.os.args()
+        let output = if args.len() == 1 && args[0] == "--pour" {
+            rack()
+        } else if args.len() == 1 && args[0] == "--pages" {
+            pages()
+        } else if args.len() == 1 && args[0] == "--web" {
+            try { web()? } catch { e => { std.sys.Stdio.eprintln(e.detail); return 1u8 } }
+        } else {
+            let film = try { scene(std.sys.Env.var("OPERATOR_PLATE").is_some())? } catch { e => { std.sys.Stdio.eprintln(e.detail); return 1u8 } }
+            return bloodshot.run_cli(film)
+        }
+        try { std.sys.Stdio.write_out(output)?; 0u8 } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("operator: cannot write ${args[0]} to stdout"); 1u8 }
+        }
+    }
+}

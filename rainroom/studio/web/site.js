@@ -1,22 +1,25 @@
-import './ink.js'
 import tracks from './tracks.js'
 import {readTracks} from './motion.js'
 import {makeCityMotion} from './city.js'
-import {surface,start,focusShell,focusScope,deviceInput,hidePointer,cancelDevice,syncPointer,renew,pairingHint} from './desktop.js'
-import {moduleAt} from './wasm.js'
+import {surface,start,focusShell,focusScope,deviceInput,hidePointer,cancelDevice,syncPointer,pairingHint} from './desktop.js'
+import {moduleAt,readAsset} from './wasm.js'
 import {installDial} from './dial.js'
 import {roomSound} from './sound.js'
 
 const $=s=>document.querySelector(s)
 const viewport=$('#viewport'),load=$('#load'),cue=$('#cue')
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const mobile=matchMedia('(pointer: coarse)').matches||
+  navigator.maxTouchPoints>0&&/iPhone|iPad|iPod|Macintosh|Android/.test(navigator.userAgent)
+window.studioMobile=mobile
 const [c,runtime,policy]=await Promise.all(['camera','session','policy'].map(moduleAt))
+const doorway=c.doorway()
+let devicesPending=mobile
 const s=c.blood_alloc(c.camera_state_size(),8)
 const j=c.blood_alloc(c.journey_size(),8)
 c.camera_init(s)
 const props=['sink','mobile','art','book','kitchen']
 const goals=['floor','laptop','phone','window','Rowan','couch',...props]
-const skip=$('#skip')
 const controls=c.blood_alloc(c.inputs_size(),8)
 const output=c.blood_alloc(c.frame_size(),8)
 c.frame_init(output)
@@ -27,6 +30,7 @@ let width=1120,height=840
 const read=i=>c.value(j,i)
 let ready=false,paused=false,dirty=true,last=0,clock=0,view=''
 let levels,lightUntil=0,drag
+let revealNav=false
 window.studioMotion=c
 window.invalidateScene=()=>{dirty=true}
 function lights(...values){
@@ -40,8 +44,8 @@ const ambience=roomSound()
 function pause(on){
   ambience?.pause(on)
   paused=on
-  $('#pause').textContent=on?'▶':'Ⅱ'
-  $('#pause').setAttribute('aria-label',on?'Resume motion':'Pause motion')
+  viewport.toggleAttribute('data-paused',on)
+  cue.textContent=on?'Room paused':'Room playing'
   last=0
 }
 function focus(name){
@@ -51,74 +55,88 @@ function focus(name){
   surface(name)
   realign=true
   viewport.dataset.mode=name||'walking'
-  for(const b of document.querySelectorAll('.scene [data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===name))
 }
-const body=document.body,notes=$('#notes'),expand=$('#expand')
-const activities=$('#activities'),explore=$('#explore'),use=$('#use')
-const point=$('#point'),signal=$('#signal'),caption=$('#caption')
-const paperTitle=$('#title')
-const receipt=$('#receipt'),decision=$('#decision'),follow=$('#follow')
+const body=document.body,nav=$('.site-nav')
+const point=$('#point'),paperTitle=$('#title')
 const gesture=c.blood_alloc(c.gesture_size(),8)
 const attention=c.blood_alloc(c.attention_size(),8)
 c.attention_init(attention)
-let realign=true,feedback,hot,px=0,py=0,flags=-1,measured=true,ratio=4/3,gate=0,session=0
-const guide=()=>body.hasAttribute('data-guide')
-function roomGuide(on,focus=true){
-  if(guide()===on)return
-  body.toggleAttribute('data-guide',on)
+let realign=true,feedback,hot,measured=true,ratio=4/3,gate=0,session=0,hideNav
+const inNav=()=>nav.matches(':focus-within')
+function immerse(on){
+  clearTimeout(hideNav)
+  body.toggleAttribute('data-immersive',on)
+  if(!on&&ready)hideNav=setTimeout(()=>{if(!nav.matches(':hover,:focus-within'))immerse(true)},2400)
+}
+function leaveNavigation(){
+  viewport.focus({preventScroll:true})
+  immerse(true)
   focusScope()
-  notes.setAttribute('aria-expanded',String(on))
-  window.scrollTo({top:0,behavior:'instant'})
+  focusShell()
+}
+window.focusNavigation=()=>{
+  interrupt()
+  immerse(false)
+  nav.querySelector('a').focus({preventScroll:true})
+}
+nav.addEventListener('focusin',()=>{
   c.input_clear(controls)
-  hidePointer()
   dropGesture()
-  if(on)c.attend(attention,7,-1)
-  if(focus){
-    if(on)$('#return').focus({preventScroll:true})
-    else if(view==='laptop')focusShell()
-    else viewport.focus({preventScroll:true})
-  }
-  dirty=measured=true
-}
-window.openRoomGuide=()=>roomGuide(true)
-notes.onclick=window.openRoomGuide
-$('#resume').onclick=$('#return').onclick=()=>roomGuide(false)
-expand.hidden=!document.fullscreenEnabled
-expand.onclick=async()=>{
-  try{
-    if(document.fullscreenElement)await document.exitFullscreen()
-    else await document.documentElement.requestFullscreen({navigationUI:'hide'})
-  }catch{expand.hidden=true}
-}
-document.addEventListener('fullscreenchange',()=>{
-  const on=!!document.fullscreenElement
-  flash()
-  expand.setAttribute('aria-pressed',String(on))
-  expand.setAttribute('aria-label',on?'Exit full screen':'Enter full screen')
+  hidePointer()
+  focusScope()
 })
-new ResizeObserver(()=>{measured=dirty=true}).observe(viewport)
-function flash(){
-  c.attend(attention,6,-1)
-  body.toggleAttribute('data-awake',true)
-  flags=-1
-  dirty=true
-}
+nav.addEventListener('focusout',()=>queueMicrotask(()=>{
+  if(!inNav()){focusScope();immerse(true)}
+}))
+nav.addEventListener('pointerleave',e=>{
+  // The touch's compatibility click is dispatched after pointerleave.
+  if(e.pointerType!=='touch'&&!inNav())immerse(true)
+})
+// Safari can resize the visible area on every frame as its toolbars move.
+// Reframe the camera immediately, but allocate the final backing store once.
+let resizeTimer=0
+new ResizeObserver(()=>{
+  measured=dirty=true
+  clearTarget()
+  if(mobile&&load.hidden){
+    clearTimeout(resizeTimer)
+    resizeTimer=setTimeout(()=>{resizeTimer=0;measured=dirty=true},120)
+  }
+}).observe(viewport)
 document.addEventListener('pointermove',e=>{
-  if(!drag&&!guide()&&(e.clientY<86||e.clientY>innerHeight-65)&&!viewport.hasAttribute('data-guest-pointer'))flash()
+  if(!drag&&!e.buttons&&e.pointerType!=='touch'&&e.clientY<68&&!viewport.hasAttribute('data-guest-pointer'))immerse(false)
 },{passive:true})
 function clearTarget(){
   hot=null
-  point.textContent=''
+  point.hidden=true
 }
 function aim(e,hit){
-  const id=hit?goals.indexOf(hit.id):-1
-  c.attend(attention,e.pointerType==='touch'?3:1,id)
-  if(hot?.id!==hit?.id||hot?.edition!==hit?.edition)clearTarget()
+  c.attend(attention,e.pointerType==='touch'?3:1,hit?goals.indexOf(hit.id):-1)
+  clearTarget()
   hot=hit
-  if(id<1)return
-  const r=viewport.getBoundingClientRect()
-  px=Math.min(r.width-185,Math.max(10,e.clientX-r.left+17))
-  py=Math.max(8,Math.min(r.height-38,e.clientY-r.top+16))
+}
+// Keyboard focus samples visible surfaces with the very same ray used by
+// touch. A small ring belongs to the object; it never captures a pointer.
+function focusHit(direction){
+  const r=viewport.getBoundingClientRect(),seen=new Map()
+  for(let j=0;j<17;j++)for(let i=0;i<23;i++){
+    const x=r.x+r.width*(i+.5)/23,y=r.y+r.height*(j+.5)/17
+    const hit=window.roomHit(x,y)
+    if(!hit||hit.id===view||hit.id==='floor')continue
+    const key=hit.id+(hit.edition||'')
+    const list=seen.get(key)
+    if(list)list.push({hit,x,y})
+    else seen.set(key,[{hit,x,y}])
+  }
+  const hits=[...seen.values()]
+  if(!hits.length){clearTarget();return}
+  const old=hits.findIndex(([p])=>p.hit.id===hot?.id&&p.hit.edition===hot?.edition)
+  const group=hits[(old<0?(direction>0?0:hits.length-1):old+hits.length+direction)%hits.length]
+  const {x,y,hit}=group[Math.floor(group.length/2)]
+  hot=hit
+  point.hidden=false
+  point.style.transform=`translate(${x-r.x}px,${y-r.y}px)`
+  cue.textContent=hit.label
 }
 function feedbackFrame(dt,mode,moving,goal,objects){
   session=Number(viewport.dataset.session||0)
@@ -126,66 +144,12 @@ function feedbackFrame(dt,mode,moving,goal,objects){
   const action=c.on_arrival(attention,goal,index)
   if(action&&props.includes(mode))useObject([0,-1,1][action%4],false)
   const mask=c.attention_frame(attention,dt,index,session,moving)
-  pairingHint(!!(mask&32768)&&!guide())
-  const reading=viewport.dataset.phone
-  const onActivity=!reading||['activity','approved','declined','pending'].includes(reading)
-  if(reading==='shell')c.shell_seen(attention)
-  const shellTip=!!(mask&16384)
-  const nextFlags=mask|(+onActivity<<16)
-  if(nextFlags!==flags){
-    body.toggleAttribute('data-awake',!!(mask&1))
-    body.toggleAttribute('data-action',!!(mask&16))
-    body.toggleAttribute('data-notice',!!(mask&8)||shellTip)
-    signal.hidden=!(mask&4||shellTip)
-    if(!signal.hidden){
-      signal.querySelector('span').textContent=shellTip?'Quick Shell ↗':'Activity · 1 request'
-      signal.setAttribute('aria-label',shellTip?'Open Quick Shell on the phone':'Open Activity on the phone')
-      signal.dataset.next=shellTip?'shell':'phone'
-      window.placeSignal()
-    }
-    flags=nextFlags
-  }
-  const receiptAction=session===8?'renew':mask&512?'shell':mask&1024?'laptop':mask&256?'checking':''
-  const held=!receipt.hidden&&(receipt.matches(':hover')||document.activeElement===receipt)&&
-      ((receipt.dataset.next==='shell'&&session===5)||(receipt.dataset.next==='laptop'&&session===6))
-  const showReceipt=mode==='phone'&&onActivity&&!!(receiptAction||held)
-  if(receipt.hidden===showReceipt)receipt.hidden=!showReceipt
-  if(showReceipt&&receiptAction&&receipt.dataset.next!==receiptAction){
-    receipt.dataset.next=receiptAction
-    receipt.disabled=receiptAction==='checking'
-    decision.textContent=session===8?'Request expired':mask&512?'Forwarding on':mask&1024?'Forwarding off':'Checking Linux…'
-    follow.textContent=session===8?'Ask again ↗':mask&512?'Try Quick Shell ↗':mask&1024?'Back to laptop ↖':''
-  }
-  if(!signal.hidden&&measured)window.placeSignal()
+  pairingHint(!!(mask&32768)&&!inNav())
   window.touchFeedback(attention,!!(mask&64)&&!reduced.matches)
-  const tip=mask&2&&hot&&hot.id!==view&&!guide()?hot.label:''
-  if(point.textContent!==tip)point.textContent=tip
-  if(tip)point.style.transform=`translate(${px}px,${py}px)`
-  const active=props.includes(mode)
-  if(use.hidden===active)use.hidden=!active
-  if(active){
-    const label=window.propLabel(mode)
-    if(use.textContent!==label)use.textContent=label
-  }
-  const title=window.albumTitle(mode,objects)
-  if(caption.hidden===!!title)caption.hidden=!title
+  if(moving&&!point.hidden)clearTarget()
+  const title=window.albumTitle(mode,objects)||''
   if(title!==paperTitle.textContent)paperTitle.textContent=title
   feedback=objects
-  const text=mask&128?'Session stopped · Open the corner mark to restart Linux':
-    mask&2048?'Drag to look around  ·  Tap the floor to stand':
-    mask&4096?'Drag to follow the skyline':
-    mask&8192?'Choose a spot to walk to  ·  Drag to look around':
-    mask&32?'WASD to walk  ·  Drag to look around':''
-  if(cue.textContent!==text)cue.textContent=text
-}
-function openShell(){
-  if(!$('#shell').disabled)$('#shell').click()
-}
-signal.onclick=()=>signal.dataset.next==='shell'?openShell():choose('phone')
-receipt.onclick=()=>{
-  if(receipt.dataset.next==='renew')renew()
-  else if(receipt.dataset.next==='shell')openShell()
-  else if(receipt.dataset.next==='laptop')choose('laptop')
 }
 function reset(skip){
   if(!ready){if(skip)view='laptop';return}
@@ -198,14 +162,12 @@ function reset(skip){
   clearTarget()
   pause(false)
   focus('')
-  flags=-1
   dirty=true
 }
 function choose(name,x,z,direct=false,side=0){
   if(!goals.includes(name))return
+  immerse(true)
   if(ready){dropGesture();cancelDevice()}
-  $('#info').close()
-  roomGuide(false,false)
   if(!ready){view=name;return}
 
   pause(false)
@@ -222,10 +184,6 @@ function choose(name,x,z,direct=false,side=0){
   if(view==='laptop')focusShell()
   dirty=true
 }
-explore.onclick=()=>{
-  activities.hidden=!activities.hidden
-  explore.setAttribute('aria-expanded',String(!activities.hidden))
-}
 function useObject(side=0,repeat=true){
   if(!ready||!props.includes(view))return
   pause(false)
@@ -233,7 +191,6 @@ function useObject(side=0,repeat=true){
   window.useProp(view,side,repeat)
   dirty=true
 }
-use.onclick=()=>{useObject();viewport.focus({preventScroll:true})}
 function browse(direction){
   if(!ready||!['art','book'].includes(view))return
   pause(false)
@@ -242,10 +199,7 @@ function browse(direction){
   window.browseEdition(view,direction)
   dirty=true
 }
-$('#previous').onclick=()=>browse(-1)
-$('#next').onclick=()=>browse(1)
 function stepBack(){
-  if(guide()){roomGuide(false);return}
   if(!ready)return
   if((view==='art'&&feedback?.[12])||(view==='book'&&feedback?.[13])){useObject();return}
   if(read(0)<6.5){reset(true);return}
@@ -258,21 +212,19 @@ function stepBack(){
   focus('')
   dirty=true
 }
-for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{
-  const id=b.dataset.view
-  roomGuide(false,false)
-  if(ready&&id===view&&props.includes(id))useObject()
-  else choose(id)
-}
-$('#about').onclick=()=>$('#info').showModal()
-$('#pause').onclick=()=>pause(!paused)
-$('#skip').onclick=()=>reset(true)
-$('#replay').onclick=()=>{roomGuide(false);reset(false)}
+// Allow a bookmarked view to be revisited in this tab without replacing its
+// guest. Only a real contact with an object can operate it on arrival.
+addEventListener('hashchange',()=>{
+  const name=location.hash.slice(1)
+  if(goals.includes(name)){
+    if(inNav())leaveNavigation()
+    choose(name)
+  }
+})
 const movement=['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
 function interact(hit){
   clearTarget()
-  if(guide()){roomGuide(false);return}
-  if(read(0)<4.25)return
+  if(read(0)<doorway){reset(true);return}
   if(hit?.activate&&view===hit.id){useObject(hit.edition);return}
   if(view==='laptop'&&hit?.id==='laptop'){stepBack();return}
   if(view==='phone'&&(!hit||hit.id==='laptop'||hit.id==='phone')){stepBack();return}
@@ -282,33 +234,65 @@ function interact(hit){
 }
 window.strokeKey=code=>{
  if(!ready||view!=='laptop')return
+ immerse(true)
  c.attend(attention,2,-1)
  window.rowanTyping.press(code)
  dirty=true
 }
 addEventListener('keydown',e=>{
-  if($('dialog[open]')||e.isComposing||!(e.target instanceof Element))return
+  if(e.isComposing||!(e.target instanceof Element))return
+  if(e.key==='Tab')viewport.setAttribute('data-keyboard','')
+  if(nav.contains(e.target)){
+    if(e.key==='Escape'){e.preventDefault();leaveNavigation()}
+    return
+  }
   if((e.key==='?'||e.ctrlKey&&e.shiftKey&&e.code==='Slash')&&!e.metaKey&&!e.altKey){
     e.preventDefault()
-    if(!e.repeat)roomGuide(!guide())
+    if(!e.repeat)window.focusNavigation()
     return
   }
+  if(!ready||restoring||e.defaultPrevented)return
+  if(e.shiftKey&&e.key==='Escape'){e.preventDefault();choose('Rowan');return}
+  if(e.target.closest('#phone-actions'))return
   if(e.key==='Escape'){
-    if(e.shiftKey){e.preventDefault();choose('Rowan');return}
-    if(guide()||view!=='laptop'){e.preventDefault();if(!e.repeat)stepBack()}
+    if(view!=='laptop'){e.preventDefault();if(!e.repeat)stepBack()}
     return
   }
-  if(!ready||guide())return
-  if(!e.target.closest('#caption')&&e.target.closest('button,input,a')&&['Enter',' ','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return
-  if(view==='laptop'||view==='phone'||e.metaKey||e.ctrlKey||e.altKey)return
-  if(e.code==='Space'&&read(0)<6.5){e.preventDefault();reset(true);return}
+  if(e.metaKey||e.ctrlKey||e.altKey)return
+  if(view==='phone'&&e.key==='Tab')return
+  if(e.code==='KeyM'||e.code==='Space'||e.code==='KeyT'||e.code==='KeyF'){
+    e.preventDefault()
+    if(e.repeat)return
+    if(e.code==='KeyM')ambience?.toggle()
+    if(e.code==='KeyT')dimmer.set(runtime.dial_tap(dimmer.value))
+    if(e.code==='Space'){
+      if(read(0)<6.5)reset(true)
+      else pause(!paused)
+    }
+    if(e.code==='KeyF'&&document.fullscreenEnabled){
+      const call=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+      call.catch(()=>{})
+    }
+    return
+  }
+  if(view==='laptop'&&e.target!==viewport)return
+  if(view==='phone')return
+  if(movement.includes(e.code)||['KeyE','BracketLeft','BracketRight','Enter'].includes(e.code))immerse(true)
+  if(e.code==='BracketLeft'||e.code==='BracketRight'){
+    e.preventDefault()
+    if(!e.repeat)focusHit(e.code==='BracketLeft'?-1:1)
+    return
+  }
   if((view==='art'||view==='book')&&(e.code==='ArrowLeft'||e.code==='ArrowRight')){
     e.preventDefault()
     if(!e.repeat)browse(e.code==='ArrowLeft'?-1:1)
     return
   }
-  if(e.code==='KeyE'&&!e.repeat){
+  if((e.code==='KeyE'||e.code==='Enter')&&!e.repeat){
+    e.preventDefault()
+    if(!point.hidden){interact(hot);return}
     if(props.includes(view)){useObject();return}
+    if(view==='laptop'){focusShell();return}
     const r=viewport.getBoundingClientRect()
     interact(hot||window.roomHit(r.x+r.width/2,r.y+r.height/2));return
   }
@@ -316,6 +300,7 @@ addEventListener('keydown',e=>{
   if(k<0)return
   e.preventDefault()
   if(paused)pause(false)
+  clearTarget()
   c.attend(attention,2,-1)
   c.input_key(controls,k,true)
 },true)
@@ -332,6 +317,26 @@ function interrupt(){
   dropGesture()
   cancelDevice()
 }
+// A graphics reset must not skip part of the walk or restart either device.
+// Three restores its GPU objects. Drop the interrupted gesture and keep the
+// last Blood pose, including the visitor's pause and reduced-motion choices.
+let restoring=false
+viewport.addEventListener('webglcontextlost',event=>{
+  event.preventDefault()
+  if(load.dataset.error)return
+  restoring=true
+  clearTimeout(resizeTimer)
+  resizeTimer=0
+  interrupt()
+  last=0
+  load.hidden=false
+  load.querySelector('.sr').textContent='Restoring the Rain Room…'
+},true)
+viewport.addEventListener('webglcontextrestored',()=>{
+  last=0
+  restoring=false
+  dirty=measured=true
+},true)
 addEventListener('blur',()=>{c.input_clear(controls);dropGesture()})
 document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)interrupt()})
 addEventListener('pagehide',interrupt)
@@ -347,29 +352,46 @@ reduced.addEventListener('change',()=>{
 // Touch contacts share one gesture. A second touch cancels the one that
 // started on a menu, a piece of paper, the room or either device.
 document.addEventListener('pointerdown',e=>{
+  viewport.removeAttribute('data-keyboard')
+  revealNav=false
   if(e.pointerType==='touch'&&!e.isPrimary)interrupt()
 },true)
+// Reveal after the tap's click. Revealing on pointerdown lets the browser
+// send the same touch's subsequent click to a newly visible link.
+viewport.onclick=e=>{
+  if(revealNav&&e.target.matches('#viewport>canvas')){
+    revealNav=false
+    immerse(false)
+  }
+}
 viewport.onpointerdown=e=>{
   if(!ready||!e.target.matches('#viewport>canvas')||!e.isPrimary||drag)return
-  if(guide()){roomGuide(false);return}
   clearTarget()
+  // A tap in the free top margin reveals the links without walking or
+  // stepping away. The actual device glass always owns a press on it.
+  if(body.hasAttribute('data-immersive')&&e.clientY<70&&window.displayHit(e.clientX,e.clientY)?.id!==view){
+    e.preventDefault()
+    revealNav=true
+    return
+  }
+  immerse(true)
+  if(nav.contains(document.activeElement))viewport.focus({preventScroll:true})
   if(deviceInput(e)){c.attend(attention,4,-1);return}
   if(e.button!==0)return
   e.preventDefault()
-  if(e.pointerType==='touch')flash()
   focusShell()
   const paper=view==='art'||view==='book'&&feedback?.[13]
   c.gesture_begin(gesture,e.clientX,e.clientY,e.pointerType==='touch',!!paper)
   drag={x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,view,
-    hit:read(0)>=4.25?window.roomHit(e.clientX,e.clientY):null}
+    hit:read(0)>=doorway?window.roomHit(e.clientX,e.clientY):null}
   viewport.setPointerCapture(e.pointerId)
 }
 viewport.onpointermove=e=>{
-  if(!ready||!e.isPrimary||guide())return
+  if(!ready||!e.isPrimary||inNav())return
   if(!drag){
     if(!e.target.matches('#viewport>canvas')){clearTarget();return}
     if(deviceInput(e)){c.attend(attention,4,-1);clearTarget();return}
-    const hit=read(0)<4.25?null:window.roomHit(e.clientX,e.clientY)
+    const hit=read(0)<doorway?null:window.roomHit(e.clientX,e.clientY)
     e.target.style.cursor=hit?'pointer':'grab'
     aim(e,hit)
     return
@@ -394,7 +416,9 @@ viewport.onpointermove=e=>{
 viewport.onpointercancel=e=>{if(!drag)deviceInput(e);if(e.pointerId===drag?.id)dropGesture()}
 viewport.onlostpointercapture=e=>{if(e.pointerId===drag?.id)dropGesture()}
 viewport.onwheel=e=>{
-  if(!ready||guide()||e.ctrlKey||e.metaKey||drag||!e.target.matches('#viewport>canvas')||deviceInput(e))return
+  if(!ready||inNav()||e.ctrlKey||e.metaKey||drag||!e.target.matches('#viewport>canvas'))return
+  immerse(true)
+  if(deviceInput(e))return
   e.preventDefault()
   const wheel=c.pull(attention,e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1))
   if(wheel>0)stepBack()
@@ -421,7 +445,7 @@ viewport.onpointerup=e=>{
 }
 function frame(now){
   requestAnimationFrame(frame)
-  if(document.hidden||paused&&!dirty&&now>lightUntil)return
+  if(restoring||document.hidden||paused&&!dirty&&now>lightUntil)return
   if(!dirty&&now-last<14)return
   dirty=false
   const dt=last&&!paused?Math.min(.12,(now-last)/1000):0
@@ -430,12 +454,12 @@ function frame(now){
   c.input_step(controls,dt)
   c.advance(j,dt,c.input_side(controls),c.input_forward(controls))
   c.frame_actor(output,j)
-  const [time,,,,,sit,lid,,,,moving,goal]=state
+  const [time,,,,,,,,,,moving,goal]=state
   const root=window.stageActor(state)
   const mode=goals[c.room_mode(j)]||'floor'
   focus(mode==='floor'?'':mode)
   const device=mode==='laptop'||mode==='phone'
-  const quality=c.frame_width(output,dt*1000,device)
+  const quality=mobile?width:c.frame_width(output,dt*1000,device)
   if(measured||quality!==width||gate!==device){
     const rect=viewport.getBoundingClientRect()
     width=quality
@@ -443,38 +467,41 @@ function frame(now){
     height=Math.max(1,rect.height)
     ratio=Math.max(1,rect.width)/height
     c.framing(j,ratio,reduced.matches)
-    const pixels=c.frame_pixels(output,rect.width,rect.height,device)
-    window.size(pixels,Math.max(1,Math.round(pixels/ratio)),ratio)
+    const pixels=mobile?c.touch_pixels(rect.width,rect.height,device):c.frame_pixels(output,rect.width,rect.height,device)
+    window.size(pixels,Math.max(1,Math.round(pixels/ratio)),ratio,!resizeTimer)
   }
   c.frame_pose(output,s,j,root.x,root.z)
   const objectState=window.tickObjects(dt)
   c.inspect_prop(output,j,objectState[8],objectState[9],objectState[36])
   c.frame_gate(output,j,ratio,height)
-  window.roomVisibility(pose,time)
+  window.roomVisibility(pose,time,j)
   window.shoot(pose[0],pose[1],pose[2],pose[3],pose[4],pose[5],pose[6],clock)
   if(measured||realign){syncPointer();realign=false}
-  if(!load.hidden)load.hidden=true
-  const hideSkip=time>=6.5&&(!moving&&sit===1&&lid===1||goal!==1||time>15)
-  if(skip.hidden!==hideSkip)skip.hidden=hideSkip
+  if(!load.hidden){
+    // The first draw links the landing shaders. Start the walk from the
+    // presented pose, without advancing by the time spent behind the loader.
+    load.hidden=true
+    last=0
+    if(!inNav())immerse(false)
+  }
+  if(devicesPending&&time>=doorway){
+    devicesPending=false
+    start(choose,policy,ambience)
+  }
   feedbackFrame(dt,mode,moving,goal,objectState)
   ambience?.frame(now,state,pose,objectState,session,dimmer.value)
   measured=false
 }
-async function unpack(name,asBlob=false){
-  const r=await fetch(name)
-  if(!r.ok)throw Error('Missing '+name)
-  const raw=new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers:{'Content-Type':asBlob?'text/javascript':'application/octet-stream'}})
-  return asBlob?raw.blob():raw.arrayBuffer()
-}
-async function json(name){
-  const r=await fetch(name)
-  if(!r.ok)throw Error('Missing '+name)
-  return r.json()
+function unpack(name,asBlob=false){
+  return readAsset(name,r=>{
+    const raw=new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers:{'Content-Type':asBlob?'text/javascript':'application/octet-stream'}})
+    return asBlob?raw.blob():raw.arrayBuffer()
+  })
 }
 function progress(n){$('#thread').style.transform='scaleX('+n+')'}
 async function scene(){
   progress(.12)
-  const rig=Promise.all([json('rig.json'),unpack('rig.bin.gz'),
+  const rig=Promise.all([readAsset('rig.json',r=>r.json()),unpack('rig.bin.gz'),
     moduleAt('skin').then(m=>readTracks(m,tracks))])
   const [actor,crowd,objects,skin,city,portal,beacon,geometry,source,assets]=await Promise.all([
     ...['actor','crowd','objects','skin','city','portal','beacon'].map(moduleAt),unpack('geometry.bin.gz'),unpack('scene.js.gz',true),rig])
@@ -515,9 +542,8 @@ async function scene(){
 scene().catch(error=>{
   load.dataset.error='true'
   load.textContent='The room couldn’t open. Check your connection and WebGL settings.'
-  const again=document.createElement('button')
-  again.textContent='Try again';again.onclick=()=>location.reload();load.append(again)
-  $('#skip').hidden=true
+  const again=document.createElement('a')
+  again.href='/';again.textContent='Back to SudoLoco';load.append(again)
   console.error(error)
 })
-start(choose,policy)
+if(!mobile)start(choose,policy,ambience)

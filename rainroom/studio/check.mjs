@@ -1,5 +1,5 @@
-import {open,address,notes,glass,session} from './qa/browser.mjs'
-import {setup,appTap} from './qa/setup.mjs'
+import {open,address,glass,session} from './qa/browser.mjs'
+import {setup,appTap,terminal,shellLocked} from './qa/setup.mjs'
 import {writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 const browser=await open()
@@ -67,8 +67,7 @@ try{
  await p.waitForFunction(()=>document.querySelector('#system').textContent.includes('forward=true'))
  await linux.waitForFunction(()=>document.querySelector('#loco-state')?.innerText.startsWith('Forwarding on'))
  console.log('Approved via actual phone mesh')
- await notes(p)
- await p.click('#shell')
+ await terminal(p,true)
  await phone().waitForFunction(()=>document.querySelector('[data-rune-a11y]')?.innerText.includes('Linux aarch64'))
  await snap('quick')
  console.log('Quick Shell returned Linux aarch64')
@@ -81,8 +80,7 @@ try{
  await p.keyboard.press('Enter')
  await phone().waitForFunction(()=>document.querySelector('[data-rune-a11y]')?.innerText.includes('wasd'),null,{timeout:6000})
  console.log('Phone typed and read file from guest')
- await notes(p)
- await p.click('#restart')
+ await p.goto(address)
  await ready()
  const fresh=p.frames().find(f=>f.url().includes('/computer/'))
  assert.equal(await fresh.evaluate(async()=>(await KW.vm.exec('/bin/sh',['-c','test ! -f /tmp/proof'])).exitCode),0)
@@ -91,7 +89,7 @@ try{
  await phone().waitForFunction(()=>document.querySelector('[data-rune-a11y]')?.innerText.includes('loco toggle --forward true'))
  await appTap(p,'Decline')
  await session(p,6)
- assert(await p.isDisabled('#shell'))
+ await shellLocked(p)
  assert((await p.innerText('#system')).includes('forward=false'))
  console.log('Restart and decline verified')
  assert.deepEqual(errors,[])

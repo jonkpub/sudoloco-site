@@ -24,7 +24,8 @@ and served by any static server.
 
 ```html
 <iframe src="/phone/dist/index.html" style="width:390px;height:827px;border:0"
-        allow="camera 'none'; microphone 'none'; publickey-credentials-get 'none'; publickey-credentials-create 'none'"></iframe>
+        sandbox="allow-scripts allow-same-origin"
+        allow="bluetooth 'none'; camera 'none'; microphone 'none'; clipboard-read 'none'; clipboard-write 'none'; usb 'none'; serial 'none'; publickey-credentials-get 'none'; publickey-credentials-create 'none'"></iframe>
 ```
 
 The frame posts to its parent with `targetOrigin = location.origin`.

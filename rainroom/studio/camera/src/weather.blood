@@ -10,6 +10,33 @@ pub fn rain_phase(t: f64, layer: f64) -> f64 {
     loop_time(t * (10.8 + layer * 1.17) + layer * 0.41, 8.0)
 }
 
+/// A raindrop fills more of the frame as the camera approaches the
+/// window. Soften the nearest streaks there, keeping all eight layers
+/// visible. At the laptop and beyond the original paint is unchanged.
+@export("rain_opacity")
+pub fn rain_opacity(layer: u32, camera_z: f64) -> f64 {
+    if layer>=8 { return 0.0 }
+    let i = layer.to_f64()
+    let near = 0.30-0.020*i
+    let far = 0.59-0.054*i
+    mix(near,far,ease((camera_z+1.70)/3.96))
+}
+
+test "rain softens at the pane and keeps the desk lighting" {
+    for layer in 0..8u32 {
+        let last = rain_opacity(layer,-1.70)
+        assert last>0.15 && last<=0.30
+        for n in 0..121 {
+            let next = rain_opacity(layer,-1.70+n.to_f64()*0.04)
+            assert next>=last && next-last<0.005
+            if layer>0 { assert next<rain_opacity(layer-1,-1.70+n.to_f64()*0.04) }
+            last = next
+        }
+        assert (last-(0.59-0.054*layer.to_f64())).abs()<1.0e-10
+    }
+    assert rain_opacity(8,2.26)==0.0
+}
+
 @export("swift")
 pub fn swift(t: f64, axis: u32) -> f64 {
     let f = loop_time(t, 14.0) - 3.4

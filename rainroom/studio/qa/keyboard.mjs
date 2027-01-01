@@ -1,7 +1,7 @@
 // No synthetic clicks, DOM focus calls or mesh shortcuts. Traverse the
 // actual terminal, OS controls and Rune accessibility tree with keys.
 import {address,open,mode,session,studio} from './browser.mjs'
-import {phonePage,appPage,handset,panel} from './setup.mjs'
+import {phonePage,appPage,handset,panel,shellLocked} from './setup.mjs'
 import {resolve} from 'node:path'
 import {mkdirSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -104,7 +104,7 @@ try{
  await page(14);await enter('Don’t Allow')
  await page(8);await session(p,3);await appPage(p,'pending')
  await appButton('Approve');await shot('decision')
- assert(await p.isDisabled('#shell'))
+ await shellLocked(p)
  await key('Enter')
  await session(p,5);await appPage(p,'approved')
  assert.match(await p.innerText('#system'),/forward=true/)

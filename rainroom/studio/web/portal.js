@@ -42,9 +42,15 @@ export function portal(T,sky,district,moving,M){
   const weather=new Float64Array(M.memory.buffer,slab,120)
   const mask=new Uint8Array(M.memory.buffer,k,nodes.length)
   const result={total:nodes.length,visible:nodes.length}
-  let a,h,d,u,v,w,r
+  let a,h,d,u,v,w,r,rainZ
   window.updateRain=(t,sheets)=>{
     if(sheets.length!==40||!M.rain_sheets(slab,120,t,a,h,d,u,v,w,r))throw Error('Invalid rain layers')
+    // Five repeated strips share a material at each depth.
+    if(d!==rainZ){
+      for(let layer=0;layer<8;layer++)
+        sheets[layer*5].material.opacity=window.studioMotion.rain_opacity(layer,d)
+      rainZ=d
+    }
     for(let i=0;i<sheets.length;i++){
       const o=sheets[i],k=3*i
       o.visible=!!weather[k+2]

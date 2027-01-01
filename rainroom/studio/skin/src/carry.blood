@@ -178,6 +178,14 @@ priv fn carry(l: Lift,sample: [f32],i: u64,aim: Pad,reading: bool,frames: [f64])
         if aim.flex>0.0 && tag>=0.0 { p = reach(aim,read_pin(sample,i+12),p,tag>0.0,frames) }
         a = transport(l,p,sample[i+9].to_f64(),sample[i+10].to_f64())
     }
+    // Brace the curled pads against the case while the heel slides. Spread
+    // the correction across the palm, stopping short of the thumb web at
+    // u=15. The tangent to the glass leaves the contact depth unchanged.
+    let u = sample[i+6].to_f64()
+    if aim.slide!=0.0 && u<15.0 {
+        let hold = 0.38*(ramp(u,15.0,-53.0)+ramp(u,-11.0,-58.0))
+        a = sub(a,mul(l.axes.top,aim.slide*hold))
+    }
     let weight = sample[i+11].to_f64()
     if weight==0.0 { return a }
     let q = mul(l.bend,weight)

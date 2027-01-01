@@ -1,7 +1,7 @@
 // Refusal and expiry must leave zero peers. Only a fresh card can recover;
 // the later text reply must never grant forwarding or unlock Quick Shell.
 import {address,open,mode,session,visit,glass,studio} from './browser.mjs'
-import {handset,desktop,command,commandPoint,phonePage,appPage,appTap,panel,tap,showCode,install,scan,request,approveHost} from './setup.mjs'
+import {handset,desktop,command,commandPoint,phonePage,appPage,appTap,panel,tap,showCode,install,scan,request,approveHost,shellLocked} from './setup.mjs'
 import {mkdirSync} from 'node:fs'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
@@ -29,7 +29,7 @@ try{
       return [r.exitCode,Number(r.stdout.match(/^paired peers *: (\d+)$/m)?.[1]),r.stdout.includes('forward=false')]
     })
     assert.deepEqual(result,[0,peers,true])
-    assert(await p.isDisabled('#shell'))
+    await shellLocked(p)
  }
  const back=async()=>{
    await command(p,'read');await mode(p,'phone')

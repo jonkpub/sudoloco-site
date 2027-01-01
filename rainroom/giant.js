@@ -252,7 +252,7 @@ function puppet(base,live,pulse){
   const fold=ease(4.45,5.85)-ease(10.32,11.72)
   const color=ease(7.22,8.38)-ease(10.3,11.26)
   blue.material.opacity=scramble(t,Math.max(color,ease(11.12,11.8)-ease(16,17.35)))
-  hair.pose(open,blue.material.opacity)
+  hair.pose(open,blue.material.opacity,time,recoil)
   // Finish the last half breath during recovery to close the 18 s cycle.
   const phase=(time+2*ease(16,18))*Math.PI/2
   const breath=.052*Math.sin(phase)

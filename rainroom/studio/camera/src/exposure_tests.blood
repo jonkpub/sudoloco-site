@@ -1,0 +1,239 @@
+namespace rainroom.camera
+
+test "the reader, door and chair each settle in clear light" {
+    let j = initial()
+    begin(mut j,false)
+    assert exposure(j,0)==1.0 && exposure(j,1)==0.0
+    assert exposure(j,99)==0.0
+    let prev = 1.0
+    let peaks: u32 = 1
+    for _ in 0..1200 {
+        advance(mut j,1.0/60.0,0.0,0.0)
+        let wide = exposure(j,0)
+        assert wide>=0.0 && wide<=1.0 && (wide-prev).abs()<0.14
+        if wide==1.0 && prev<1.0 { peaks+=1 }
+        if j.sit==1.0 { assert wide==0.0 }
+        prev = wide
+        if room_mode(j)==1 { break }
+    }
+    assert peaks==3 && room_mode(j)==1
+    assert exposure(j,0)==0.0 && exposure(j,1)<0.001
+    begin(mut j,true)
+    assert room_mode(j)==1
+    assert exposure(j,0)==0.0 && exposure(j,1)==0.0
+}
+
+test "passing the keyboard keeps a single exposure in both directions" {
+    for hz in [30.0f64,60.0,120.0] {
+        let j = initial()
+        begin(mut j,true)
+        destination(mut j,4,0.0,0.0)
+        settle(mut j)
+        for goal in [2u32,4,1,2,1] {
+            let previous = 0.0
+            let peaks: u32 = 0
+            destination(mut j,goal,0.0,0.0)
+            for _ in 0..600 {
+                advance(mut j,1.0/hz,0.0,0.0)
+                let t = exposure(j,1)
+                assert t>=0.0 && t<=1.0 && (t-previous).abs()<8.0/hz
+                if t==1.0 && previous<1.0 { peaks+=1 }
+                if goal!=1 && j.lean>0.9 && j.phone<0.1 && previous==1.0 {
+                    assert t==1.0 && exposure(j,2)==0.0
+                }
+                previous = t
+                if room_mode(j)==goal { break }
+            }
+            assert peaks==1 && room_mode(j)==goal
+            assert exposure(j,0)==0.0 && exposure(j,1)<0.001
+            assert exposure(j,2)==(if goal==2 { 1.0 } else { 0.0 })
+        }
+    }
+}
+
+test "a reversal, pause and reduced motion preserve the visitor's framing" {
+    let j = initial()
+    begin(mut j,true)
+    destination(mut j,2,0.0,0.0)
+    for _ in 0..20 { advance(mut j,0.02,0.0,0.0) }
+    assert exposure(j,1)==1.0
+    let held = j.phone
+    destination(mut j,1,0.0,0.0)
+    advance(mut j,0.0,0.0,0.0)
+    assert j.phone==held && exposure(j,1)==1.0
+    advance(mut j,0.02,0.0,0.0)
+    assert j.phone<held && exposure(j,1)>0.9
+    framing(mut j,1.4,true)
+    settle(mut j)
+    assert room_mode(j)==1
+    destination(mut j,2,0.0,0.0)
+    settle(mut j)
+    assert room_mode(j)==2
+    assert exposure(j,0)==0.0 && exposure(j,1)==0.0
+    assert exposure(j,2)==1.0 && exposure(j,3)==1.0
+    framing(mut j,1.4,false)
+    assert exposure(j,1)==0.0
+}
+
+test "the lens clears on arrival at both keyboard and phone across frame rates" {
+    for ratio in [0.35f64,0.462,0.82,1.0,1.315,1.9] {
+        for hz in [24.0f64,30.0,60.0,90.0,120.0] {
+            let j = initial()
+            begin(mut j,true)
+            framing(mut j,ratio,false)
+            destination(mut j,4,0.0,0.0)
+            settle(mut j)
+            for goal in [1u32,2,4,2,1,4] {
+                destination(mut j,goal,0.0,0.0)
+                for _ in 0..600 {
+                    advance(mut j,1.0/hz,0.0,0.0)
+                    if room_mode(j)==goal { break }
+                }
+                assert room_mode(j)==goal
+                assert exposure(j,0)==0.0 && exposure(j,1)<0.001
+                let ink = if goal==2 { 1.0 } else { 0.0 }
+                assert exposure(j,2)==ink && exposure(j,3)==ink
+            }
+        }
+    }
+}
+
+test "short and stalled animation frames finish the exposure at the glass" {
+    let gaps = [1.0f64/120.0,0.016,0.034,0.0,0.012,0.12,0.017,0.021]
+    for aspect in [0.41f64,0.93,0.99,1.05,1.36] {
+        for start in 0..gaps.len() {
+            let j = initial()
+            begin(mut j,true)
+            framing(mut j,aspect,false)
+            for goal in [4u32,1,2,4,2,1] {
+                destination(mut j,goal,0.0,0.0)
+                for i in 0..240 {
+                    let dt = gaps[(start+i)%gaps.len()]
+                    let before = exposure(j,1)
+                    advance(mut j,dt,0.0,0.0)
+                    let after = exposure(j,1)
+                    assert after>=0.0 && after<=1.0
+                    let rate = if aspect>=1.10 { 8.0 } else { 15.0 }
+                    assert (after-before).abs()<=rate*dt
+                    if dt==0.0 { assert before==after }
+                    if room_mode(j)==goal { break }
+                }
+                assert room_mode(j)==goal && exposure(j,1)<0.001
+                assert exposure(j,0)==0.0
+            }
+        }
+    }
+}
+
+test "returning early restores the glass before device focus" {
+    for aspect in [0.46f64,1.0,1.42] {
+        for start in [1u32,2,4] {
+            let j = initial()
+            begin(mut j,true)
+            framing(mut j,aspect,false)
+            destination(mut j,start,0.0,0.0)
+            settle(mut j)
+            let away = if start==2 { 1u32 } else { 2u32 }
+            destination(mut j,away,0.0,0.0)
+            for _ in 0..10 { advance(mut j,1.0/60.0,0.0,0.0) }
+            assert exposure(j,1)>0.9
+            destination(mut j,start,0.0,0.0)
+            for _ in 0..12 {
+                advance(mut j,1.0/60.0,0.0,0.0)
+                if room_mode(j)==start { break }
+            }
+            assert room_mode(j)==start && exposure(j,1)<0.001
+        }
+    }
+}
+
+test "redirecting to the keyboard as the lens passes it finishes one smooth fade" {
+    let j = initial()
+    begin(mut j,true)
+    destination(mut j,4,0.0,0.0)
+    settle(mut j)
+    destination(mut j,2,0.0,0.0)
+    for _ in 0..99 {
+        advance(mut j,1.0/60.0,0.0,0.0)
+        if j.lean>=0.99 { break }
+    }
+    assert exposure(j,1)==1.0
+    destination(mut j,1,0.0,0.0)
+    for _ in 0..14 {
+        let prev = exposure(j,1)
+        advance(mut j,1.0/60.0,0.0,0.0)
+        let amount = exposure(j,1)
+        assert amount<=prev && prev-amount<8.0/60.0
+        if room_mode(j)==1 {
+            assert amount<0.001
+            break
+        }
+    }
+    assert room_mode(j)==1
+}
+
+test "backing away shades the cuffs before the keyboard moves past them" {
+    for hz in [24.0f64,30.0,60.0,90.0,120.0] {
+        let j = initial()
+        begin(mut j,true)
+        release_view(mut j)
+        advance(mut j,0.0,0.0,0.0)
+        assert j.lean==1.0 && exposure(j,1)==0.0
+        let crossed = false
+        for _ in 0..300 {
+            let before = j.lean
+            advance(mut j,1.0/hz,0.0,0.0)
+            assert j.lean<=before && before-j.lean<=1.0/(1.65*hz)+1.0e-10
+            if j.lean<=0.94 && j.lean>=0.8 {
+                assert exposure(j,1)==1.0
+                crossed = true
+            }
+            if room_mode(j)==4 { break }
+        }
+        assert crossed && room_mode(j)==4 && exposure(j,1)==0.0
+    }
+}
+
+test "a long frame crossing full shutter speed keeps the same position" {
+    let a = initial()
+    begin(mut a,true)
+    release_view(mut a)
+    let b = initial()
+    begin(mut b,true)
+    release_view(mut b)
+    advance(mut a,0.12,0.0,0.0)
+    advance(mut a,0.12,0.0,0.0)
+    for _ in 0..24 { advance(mut b,0.01,0.0,0.0) }
+    assert (a.lean-b.lean).abs()<1.0e-10
+    assert a.lean>0.90 && a.lean<0.95
+    assert exposure(a,1)==1.0 && exposure(b,1)==1.0
+}
+
+test "the final keyboard rows clear the cuffs before the desk brightens" {
+    for ratio in [0.46f64,1.0,1.42,1.78] {
+        for hz in [24.0f64,30.0,60.0,120.0] {
+            let j = initial()
+            begin(mut j,true)
+            framing(mut j,ratio,false)
+            destination(mut j,4,0.0,0.0)
+            settle(mut j)
+            destination(mut j,1,0.0,0.0)
+            let crossing = false
+            let tail = 0.0
+            for _ in 0..300 {
+                let prev = exposure(j,1)
+                advance(mut j,1.0/hz,0.0,0.0)
+                let amount = exposure(j,1)
+                if j.lean>=0.8 && j.lean<=0.93 {
+                    assert amount==1.0
+                    crossing = true
+                }
+                if crossing { assert amount<=prev && prev-amount<8.0/hz }
+                if room_mode(j)==1 { break }
+                if j.lean==1.0 { tail+=1.0/hz }
+            }
+            assert crossing && room_mode(j)==1
+            assert tail<0.13 && exposure(j,1)==0.0
+        }
+    }
+}

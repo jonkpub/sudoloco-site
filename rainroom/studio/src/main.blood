@@ -1,10 +1,15 @@
 namespace studio
 
 priv fn document() -> str {
+    // Both screens use simulated hardware. Probing the host Bluetooth
+    // adapter would also keep Chromium from caching a live guest on Back.
+    let permissions = "bluetooth 'none'; camera 'none'; microphone 'none'; clipboard-read 'none'; clipboard-write 'none'; usb 'none'; serial 'none'; publickey-credentials-get 'none'; publickey-credentials-create 'none'"
     let html = """
     <!doctype html><html lang="en"><head><meta charset="utf-8">
+    <base href="/">
     <link rel="icon" href="icon.png"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>sudoloco — P2P Sudo Agent</title>
+    <title>Rain Room demo — SudoLoco</title>
+    <meta name="description" content="Try SudoLoco with a phone and a Linux desktop in the Rain Room, or go straight to the documentation.">
     <link rel="stylesheet" href="site.css">
     <script type="module" src="site.js"></script>
     <link rel="modulepreload" href="desktop.js"><link rel="modulepreload" href="handset.js">
@@ -28,61 +33,21 @@ priv fn document() -> str {
     <link rel="preload" href="art/right.webp" as="image">
     <link rel="preload" href="art/pointing.webp" as="image">
     <link rel="preload" href="art/nous.png" as="image">
+    ${turn_host()}
     </head>
     <body>
     """
-    html.push(corner())
+    html.push(navigation("Demo"))
+    html.push("<main>${canvas()}</main>")
     html.push("""
-    <header data-draw>
-    <button class="brand" id="return" aria-label="Return to Rain Room"><img src="icon.png" alt=""><span><b>sudoloco</b><br>P2P Sudo Agent</span></button>
-    <a class="repo" href="https://github.com/jonkpub/sudoloco">Open source</a>
-    <button id="hint" data-view="phone" aria-live="polite">Booting Linux…</button>
-    <button id="restart">Restart Linux</button><button id="copy">Copy agent instructions</button>
-    </header>
-    <main><div class="scene">
-    """)
-    html.push(canvas())
-    html.push("""
-    <div class="bar" id="bar"><button data-view="laptop">Laptop</button>
-    <button data-view="phone">Phone</button><button data-view="window">Window</button>
-    <button data-view="couch">Couch</button><button data-view="floor">Walk</button>
-    <button id="resume">Back to room</button>
-    <button id="explore" aria-controls="activities" aria-expanded="false">Explore</button>
-    <button id="replay" title="Replay arrival">↻ Replay</button>
-    <button id="pause" aria-label="Pause motion">Ⅱ</button><button id="listen" aria-pressed="false" hidden>Room sounds</button><button id="about">Controls</button>
-    """)
-    html.push(dial_html())
-    html.push("""
-    </div>
-    <div id="activities" hidden>
-      <button data-view="sink">Tap</button><button data-view="kitchen">Kitchen light</button>
-      <button data-view="book">Book</button><button data-view="art">Prints</button>
-      <button data-view="mobile">Orb mobile</button>
-    </div>
-    </div>
-    <section id="guide" class="guide" data-draw><div><h1>Try SudoLoco</h1><p id="system" role="status">Starting a private Linux session in this tab…</p></div>
-    <div><button data-view="laptop">01 &nbsp; Show a pairing code ↗</button><p>On the laptop, open <b>SudoLoco</b> in the menu bar and choose <b>Pair Phone</b>. Check <code>sudo loco status</code> at any time.</p></div>
-    <div><button data-view="phone">02 &nbsp; Install &amp; pair ↗</button><p>Swipe up. In Safari, visit <b>sudolo.co</b>. Open the page menu, then Share → Add to Home Screen. Launch the app, scan the code and compare both displays before pairing on the laptop.</p></div>
-    <div><button id="shell" disabled>03 &nbsp; Quick Shell ↗</button><p>Finish setup on the phone and review the separate forwarding request in Activity. After approval, run <code>uname -sm</code> in Quick Shell.</p></div></section>
-    </main>
-    <dialog id="info"><form method="dialog"><button aria-label="Close">×</button></form>
-    <h2>One laptop. One phone.</h2>
-    <p>The laptop runs Alpine Linux in Unkernel with a macOS-style desktop. Restart Linux discards this tab’s guest files and resets the handset. Don’t paste real credentials.</p>
-    <p>Install the app on Rowan’s phone in the scene. Safari, Face ID and notification prompts are simulated. The real SudoLoco interface connects to a disposable peer in Linux. The guest keeps its temporary signing key and invitation in memory. This never uses your camera, clipboard, biometrics or vault.</p>
-    <p>Swipe up to unlock or press ↑. Use Tab and Enter to browse controls. The bottom edge returns to Home. Open the app, choose Pair a computer, and point the scanner at the code on the laptop. Check all four fingerprint lines. Only the laptop can approve pairing. You can decline forwarding without unpairing.</p>
-    <p>At the desk, type directly into Linux. Use Ctrl + Shift + M for the SudoLoco menu. Use the Dock to open apps. Move off the screen to click the window or floor. Shift + Escape leaves the terminal. Escape alone goes to Linux.</p>
-    <p>Click the floor to walk, the couch to sit, or an object to use it. The camera follows your turns. Drag to set your own angle. Scroll back to step away. You can also walk with WASD, press E to interact and swipe or use ← and → to browse prints. Turn a page in the book to hang that pair of prints. The corner mark opens these notes. Press Ctrl + Shift + / from either device to open them. Turn the dial to set the light. Room sounds are optional. Listen for the rain changing as you move closer to the glass.</p>
-    <p><a href="https://github.com/jonkpub/sudoloco#readme">Setup guide ↗</a> · <a href="https://unkernel.dev/">Unkernel ↗</a></p></dialog>
-    <dialog id="instructions"><form method="dialog"><button aria-label="Close">×</button></form>
-    <h2>Agent instructions</h2><textarea readonly rows="7">In the Rain Room guest terminal, run sudo loco status. Ask me to install the app in Safari on Rowan’s phone, pair with the laptop, then review forwarding in Activity. After I decide, run sudo loco status again and report the forward setting. Do not change the rule yourself.</textarea></dialog>
     <div id="phone-actions" role="group" aria-label="Phone controls" inert></div>
     <div id="textures">
     <canvas aria-hidden="true" id="laptop" content="drawable" layoutsubtree width="1120" height="700"><div drawable class="pixels">
       <canvas width="1120" height="700"></canvas><svg id="pointer" viewBox="0 0 23 30" aria-hidden="true"><path d="M2 2V24L8 18L13 28L18 26L13 16L21 15Z" fill="#111" stroke="white" stroke-width="1.7"/></svg>
     </div></canvas>
     <canvas aria-hidden="true" id="phone" content="drawable" layoutsubtree width="390" height="827"><div drawable class="pixels"><canvas width="390" height="827"></canvas></div></canvas>
-    <iframe inert tabindex="-1" id="computer" title="Unkernel" sandbox="allow-scripts allow-same-origin" allow="camera 'none'; microphone 'none'; clipboard-read 'none'; clipboard-write 'none'; usb 'none'; serial 'none'; publickey-credentials-get 'none'; publickey-credentials-create 'none'"></iframe>
-    <iframe inert tabindex="-1" id="handset" title="SudoLoco app runtime" sandbox="allow-scripts allow-same-origin" allow="clipboard-read 'none'; clipboard-write 'none'; usb 'none'; serial 'none'; camera 'none'; microphone 'none'; publickey-credentials-get 'none'; publickey-credentials-create 'none'"></iframe>
+    <iframe inert tabindex="-1" id="computer" title="Unkernel" sandbox="allow-scripts allow-same-origin" allow="$permissions"></iframe>
+    <iframe inert tabindex="-1" id="handset" title="SudoLoco app runtime" sandbox="allow-scripts allow-same-origin" allow="$permissions"></iframe>
     </div>${companion()}</body></html>
     """)
     html
@@ -97,10 +62,13 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         std.sys.Fs.make_dir_all("dist")?
         std.sys.Fs.make_dir_all("dist/guest")?
         build_takes()?
-        std.sys.write_text("dist/index.html", document())?
+        std.sys.Fs.make_dir_all("dist/demo")?
+        std.sys.write_text("dist/demo/index.html", document())?
+        let turns = std.sys.Fs.read_text("cinema/pages.css")?
+        publish_reading(turns)?
         std.sys.write_text("dist/folio.svg", folio())?
         std.sys.write_text("dist/desktop.css", "${desktop_style()}${companion_style()}")?
-        std.sys.write_text("dist/site.css", "${style()}${dial_css()}${room_style()}")?
+        std.sys.write_text("dist/site.css", "$turns${turn_style()}${style()}${dial_css()}${room_style()}${room_navigation_style()}")?
         std.sys.write_text("dist/session.json", std.json.encode(guest()))?
     }
 }

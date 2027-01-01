@@ -19,10 +19,16 @@ pub fn frame_gate(mut f: Frame,j: Journey,aspect: f64,height: f64) {
     f.samples[18] -= (0.012*drift+0.005*room)*focus
     f.samples[19] -= (0.018*room+0.022*drift)*focus
     let paper = if j.subject==8 || j.subject==9 { ease(j.detail) } else { 0.0 }
-    let narrow = std.f64.max(focus,paper)
+    // Open the portrait gate as the shoulder clears the desk. Blend the
+    // two framing margins so the lens cannot snap from closing to opening.
+    let arc = limit((j.lean-0.34)/0.59,0.0,1.0)*std.f64.PI
+    let field = (0.5-0.5*std.f64.cos(arc))*(1.0-ease(j.phone))
+    let narrow = std.f64.max(field,paper)
     let free = (1.0-ease(j.lean))*(1.0-ease(j.glass))*ease((j.time-6.5)/1.6)
     let wider = std.f64.max(std.f64.min(1.26,1.03/ratio),0.55/ratio)
-    let amount = std.f64.max(narrow*limit(1.10/ratio-1.0,0.0,1.57),free*std.f64.max(0.0,wider-1.0))
+    let desk = limit(1.10/ratio-1.0,0.0,1.57)
+    let aisle = free*std.f64.max(0.0,wider-1.0)
+    let amount = if j.lean>0.0 { mix(aisle,desk,narrow) } else { std.f64.max(narrow*desk,aisle) }
     // On portrait screens leave desk space for a receipt below the phone.
     // Reserve it for the entire visit: a pending answer cannot move the
     // controls out from under a hand. Give very tall windows side margins.
@@ -74,4 +80,28 @@ test "portrait receipt leaves glass and the tap target fixed across a decision" 
     assert f.samples[21]==45.0
     frame_gate(mut f,j,320.0/568.0,568.0)
     assert f.samples[21]>51.0 && f.samples[21]<54.0
+}
+
+test "portrait framing opens gradually through the shoulder shot" {
+    let c = Camera { pose: DESK_SHOT }
+    let f = Frame { samples:[0.0;22],average:18.0,span:0.0,width:1120 }
+    for ratio in [0.35f64,0.462,0.58,0.75] {
+        let j = initial()
+        begin(mut j,true)
+        framing(mut j,ratio,false)
+        destination(mut j,4,0.0,0.0)
+        settle(mut j)
+        destination(mut j,1,0.0,0.0)
+        let previous = 0.0
+        for i in 0..=120 {
+            advance(mut j,1.0/60.0,0.0,0.0)
+            frame_pose(mut f,mut c,j,j.x,j.z)
+            frame_gate(mut f,j,ratio,844.0)
+            let lens = f.samples[21]
+            if i>0 { assert (lens-previous).abs()<1.65 }
+            assert lens>=41.0 && lens<=105.0
+            previous = lens
+        }
+        assert room_mode(j)==1
+    }
 }

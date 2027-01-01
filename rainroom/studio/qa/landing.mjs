@@ -1,7 +1,7 @@
 // Run the room clock in 25 ms increments while clicking through the real
 // display. Chromium delivers trusted contacts; only the timebase is fixed.
 import {open,controlClock,address,mode,session,glass,studio} from './browser.mjs'
-import {tap,phonePage,appPage,appTap} from './setup.mjs'
+import {tap,phonePage,appPage,appTap,shellLocked} from './setup.mjs'
 import {resolve} from 'node:path'
 import {mkdirSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -90,7 +90,7 @@ try{
  await at(9)
  await tap(p,190,501);await at(8)
  await session(p,9)
- assert(await p.isDisabled('#shell'))
+ await shellLocked(p)
  assert.deepEqual(errors,[])
  console.log('Rapid taps, Rune, interruption, changing motion preference and camera denial verified')
 }finally{await browser.close()}

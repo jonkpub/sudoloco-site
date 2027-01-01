@@ -136,7 +136,9 @@ function buildKitchenHalo(T, scene, pendant) {
   const halo = new T.Mesh(new T.SphereGeometry(1, 16, 12), glowMaterial(T, 0xffe2a8, 0))
   halo.name = 'Kitchen halo'
   halo.position.copy(pos)
-  halo.scale.set(2.1, 0.18, 0.18)
+  // The boom passes at 1.76 m beneath the 1.95 m pendant when the
+  // kitchen is lit. Leave 7 cm below this glow for the moving lens.
+  halo.scale.set(2.1, 0.12, 0.18)
   halo.renderOrder = 1
   scene.getObjectByName('Apartment').add(halo)
   return halo

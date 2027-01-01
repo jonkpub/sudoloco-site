@@ -46,7 +46,7 @@ function trace(part,bin,etch=false){
 }
 // The shader uniforms are typed views into the persistent WASM bank. The
 // exact same pixels feed the display material and its reflection on the hands.
-function bindGlass(moving,phone,sample){
+function bindGlass(moving,phone,sample,shadeHand){
  const display=phone.getObjectByName('Screen_Phone').material
  const plane={value:sample.subarray(0,16)},screen={value:display.map}
  const thumb={value:sample.subarray(16,20)},index={value:sample.subarray(20,24)},press={value:sample.subarray(24,26)}
@@ -59,13 +59,52 @@ function bindGlass(moving,phone,sample){
  for(const {key,mesh} of moving){
    if(key!=='skin'&&key!=='nail')continue
    mesh.material.onBeforeCompile=shader=>{
-     Object.assign(shader.uniforms,{glassPlane:plane,screenLight:screen})
+     Object.assign(shader.uniforms,{glassPlane:plane,screenLight:screen,shadeHand})
      const vertex='#include <begin_vertex>'
      shader.vertexShader='uniform mat4 glassPlane;\nvarying vec4 vReceiver;\n'+
        shader.vertexShader.replace(vertex,vertex+'\n'+optics.vertex)
-     shader.fragmentShader='uniform sampler2D screenLight;\nvarying vec4 vReceiver;\n'+
-       shader.fragmentShader.replace(opaque,(key==='skin'?optics.pigment:'')+optics.light+'\n'+opaque)
+     const light=key==='skin'?optics.pigment+optics.light+optics.fill:optics.light
+     shader.fragmentShader='uniform sampler2D screenLight;\nuniform float shadeHand;\nvarying vec4 vReceiver;\n'+
+       shader.fragmentShader.replace(opaque,light+'\n'+opaque)
    }
+ }
+}
+
+// Bind the final lit materials on first use: apartmentLights replaces the
+// original unlit nail and line materials after the actor is constructed.
+function handLight(parts,shade,watch){
+ const skin=new T.Color(optics.skin),stroke=new T.Color(optics.stroke)
+ const pen=stroke.clone().multiplyScalar(optics.index_ink)
+ const nail=skin.clone().multiplyScalar(optics.index_nail)
+ const swatches=[]
+ let last=-1
+ return (fill,ink)=>{
+   shade.value=fill
+   if(ink===last)return
+   if(last<0){
+     for(const {name,key,mesh,side} of parts){
+       if(key!=='skin'&&key!=='nail'&&!name.startsWith('Nail outline')&&!name.startsWith('Creases'))continue
+       const line=side==='L'?pen:stroke
+       const nailTone=side==='L'?nail:skin
+       mesh.traverse(node=>{
+         const color=node.material?.color
+         if(!color)return
+         let tone=line
+         if(node===mesh&&key==='skin')tone=skin
+         if(node===mesh&&key==='nail')tone=nailTone
+         swatches.push([color,color.clone(),tone])
+       })
+     }
+     // The dial and the live canvas share the wrist light. Keep the
+     // original colours to restore both fits on the way back to the desk.
+     watch.traverse(node=>{
+       if(!node.isMesh)return
+       const color=node.material.color
+       swatches.push([color,color.clone(),color.clone().multiplyScalar(optics.watch)])
+     })
+   }
+   last=ink
+   for(const [color,base,tone] of swatches)color.copy(base).lerp(tone,ink)
  }
 }
 
@@ -187,12 +226,13 @@ export function rowan(){
  // The contact print stays on the table while the handset moves.
  scene.attach(contact)
  phone.matrixAutoUpdate=false
- const step=bindSkin(window.skinMotion,moving,typing.motion,stride,phone,contact,casio,mounts[0],sample=>bindGlass(moving,phone,sample))
+ const shade={value:0}
+ const step=bindSkin(window.skinMotion,moving,typing.motion,stride,phone,contact,casio,mounts[0],sample=>bindGlass(moving,phone,sample,shade))
  for(const pieces of batches)trim(model,pieces)
  let last=-1,now=0,awake=true,grip=0
  window.rowanTyping={codes:typing.codes,press:typing.press,active:()=>typing.active()||grip!==window.holding,
    rest(){typing.rest();awake=true}}
- return {arrival:arrival(standingWatch),run(t){
+ return {arrival:arrival(standingWatch),light:handLight(moving,shade,casio),run(t){
    const tick=Math.floor(t*24+.00001)
    const dt=t-now
    now=t

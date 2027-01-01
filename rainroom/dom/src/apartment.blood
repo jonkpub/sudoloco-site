@@ -1,0 +1,1013 @@
+// Rain Room apartment interiors, drawn as pure HTML/CSS for the DOM renderer.
+// Every view is a 1600x900 stage. Window panes are transparent so the city and
+// rain layers behind the markup show through. Light glows carry data-light.
+namespace rain
+
+// ---------------------------------------------------------------------------
+// Public entry
+// ---------------------------------------------------------------------------
+
+pub fn apartment(view: str) -> str {
+    let k = apt_kind(view)
+    let slug = apt_slug(k)
+    let body = if k == 1u64 {
+        apt_kitchen()
+    } else if k == 2u64 {
+        apt_sink()
+    } else if k == 3u64 {
+        apt_lounge()
+    } else if k == 4u64 {
+        apt_door()
+    } else if k == 5u64 {
+        apt_walkin()
+    } else if k == 6u64 {
+        apt_gallery()
+    } else {
+        apt_desk()
+    }
+    let out = apt_style()
+    out.push("<div class='apt-stage apt-view-$slug' id='apt-view' data-view='$slug'>")
+    out.push(body)
+    out.push("</div>")
+    out
+}
+
+priv fn apt_kind(view: str) -> u64 {
+    let v = view.trim()
+    if v == "Kitchen" || v == "kitchen" || v == "KITCHEN" {
+        1u64
+    } else if v == "Sink" || v == "sink" || v == "SINK" {
+        2u64
+    } else if v == "Lounge" || v == "lounge" || v == "LOUNGE" {
+        3u64
+    } else if v == "Door" || v == "door" || v == "DOOR" || v == "Entry" || v == "entry" {
+        4u64
+    } else if v == "Walk in" || v == "walk in" || v == "Walk In" || v == "Walkin" || v == "walkin" || v == "Walk-in" || v == "walk-in" || v == "WALK IN" {
+        5u64
+    } else if v == "Gallery" || v == "gallery" || v == "GALLERY" || v == "Hall" || v == "hall" {
+        6u64
+    } else {
+        0u64
+    }
+}
+
+priv fn apt_slug(k: u64) -> str {
+    if k == 1u64 { "kitchen" }
+    else if k == 2u64 { "sink" }
+    else if k == 3u64 { "lounge" }
+    else if k == 4u64 { "door" }
+    else if k == 5u64 { "walkin" }
+    else if k == 6u64 { "gallery" }
+    else { "desk" }
+}
+
+// ---------------------------------------------------------------------------
+// Scoped styles
+// ---------------------------------------------------------------------------
+
+priv fn apt_style() -> str {
+    r#"<style>
+.apt-stage{position:relative;width:1600px;height:900px;overflow:hidden;background:transparent;color:#12141a;font-family:Helvetica,Arial,sans-serif;line-height:1.1;box-sizing:border-box;isolation:isolate;text-rendering:geometricPrecision}
+.apt-stage *{box-sizing:border-box}
+.apt-a{position:absolute;display:block}
+.apt-txt{position:absolute;display:block;white-space:nowrap;margin:0;padding:0}
+.apt-glass{position:absolute;overflow:hidden;background:transparent;isolation:isolate}
+.apt-pane{position:absolute;background:transparent}
+.apt-sheen{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;background:linear-gradient(112deg,rgba(255,255,255,.15) 0 1.2%,rgba(255,255,255,0) 1.4% 8%,rgba(160,220,255,.09) 8.2% 9.6%,rgba(255,255,255,0) 9.8% 26%,rgba(255,82,140,.07) 26.2% 28%,rgba(255,255,255,0) 28.2% 43%,rgba(255,255,255,.10) 43.2% 44.2%,rgba(255,255,255,0) 44.4% 100%),linear-gradient(180deg,rgba(8,14,30,.24) 0%,rgba(8,14,30,0) 20%,rgba(8,14,30,0) 78%,rgba(8,14,30,.30) 100%)}
+.apt-drops{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;opacity:.62;background-image:radial-gradient(ellipse 1.4px 6px at 30px 40px,rgba(232,244,255,.5) 0 55%,rgba(232,244,255,0) 100%),radial-gradient(ellipse 1px 4px at 140px 150px,rgba(232,244,255,.42) 0 55%,rgba(232,244,255,0) 100%),radial-gradient(ellipse 1.6px 8px at 228px 86px,rgba(232,244,255,.34) 0 55%,rgba(232,244,255,0) 100%),linear-gradient(104deg,rgba(232,244,255,0) 0 48%,rgba(232,244,255,.12) 48.2% 48.5%,rgba(232,244,255,0) 48.7% 100%);background-size:260px 210px,310px 250px,370px 300px,100% 100%;background-repeat:repeat}
+.apt-mull{position:absolute;border-radius:1px}
+.apt-mullv{background:linear-gradient(90deg,#090b10 0%,#20252f 24%,#4a5260 42%,#1a1e26 64%,#07090d 100%);box-shadow:3px 0 8px rgba(0,0,0,.5),-1px 0 0 rgba(255,255,255,.08)}
+.apt-mullh{background:linear-gradient(180deg,#090b10 0%,#20252f 24%,#4a5260 42%,#1a1e26 64%,#07090d 100%);box-shadow:0 3px 8px rgba(0,0,0,.5),0 -1px 0 rgba(255,255,255,.08)}
+.apt-frame{position:absolute;border:10px solid #11141c;border-radius:2px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.10),inset 0 0 0 4px rgba(0,0,0,.42),0 0 0 2px rgba(6,8,12,.7)}
+.apt-glow{position:absolute;pointer-events:none}
+.apt-ht{background-image:radial-gradient(rgba(20,22,32,.55) 1px,transparent 1.15px);background-size:8px 8px}
+.apt-mono{font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}
+.apt-serif{font-family:Georgia,'Times New Roman',serif}
+.apt-caps{text-transform:uppercase}
+.apt-ink{color:#12141a}
+.apt-paper{color:#fff4de}
+.apt-amber{color:#ffbf62}
+.apt-leaf{border-radius:100% 0 100% 0}
+.apt-pill{border-radius:999px}
+.apt-disc{border-radius:50%}
+.apt-key{position:absolute;border-radius:2px;background:linear-gradient(180deg,#5a6272 0%,#373d4b 52%,#232733 100%);box-shadow:0 1px 0 #080a10,inset 0 1px 0 rgba(255,255,255,.18)}
+.apt-flower{border-radius:50% 50% 50% 50% / 60% 60% 40% 40%}
+</style>"#
+}
+
+// ---------------------------------------------------------------------------
+// Drawing helpers
+// ---------------------------------------------------------------------------
+
+priv fn apt_a(x: i64, y: i64, w: i64, h: i64) -> str {
+    "left:${x}px;top:${y}px;width:${w}px;height:${h}px;"
+}
+
+priv fn apt_df(cls: str, x: i64, y: i64, w: i64, h: i64, sty: str) -> str {
+    "<div class='apt-a $cls' style='${apt_a(x,y,w,h)}$sty'></div>"
+}
+
+priv fn apt_dx(cls: str, x: i64, y: i64, w: i64, h: i64, sty: str, body: str) -> str {
+    "<div class='apt-a $cls' style='${apt_a(x,y,w,h)}$sty'>$body</div>"
+}
+
+priv fn apt_sp(cls: str, x: i64, y: i64, w: i64, h: i64, sty: str, text: str) -> str {
+    "<span class='apt-txt $cls' style='${apt_a(x,y,w,h)}$sty'>$text</span>"
+}
+
+priv fn apt_box(x: i64, y: i64, w: i64, h: i64, sty: str) -> str {
+    apt_df("apt-b", x, y, w, h, sty)
+}
+
+priv fn apt_rot(cls: str, x: i64, y: i64, w: i64, h: i64, deg: i64, sty: str) -> str {
+    apt_df(cls, x, y, w, h, "transform:rotate(${deg}deg);$sty")
+}
+
+priv fn apt_rotx(cls: str, x: i64, y: i64, w: i64, h: i64, deg: i64, sty: str, body: str) -> str {
+    apt_dx(cls, x, y, w, h, "transform:rotate(${deg}deg);$sty", body)
+}
+
+priv fn apt_glow(x: i64, y: i64, w: i64, h: i64, zone: str, sty: str) -> str {
+    "<div class='apt-a apt-glow' data-light='$zone' style='${apt_a(x,y,w,h)}$sty'></div>"
+}
+
+priv fn apt_leaf(x: i64, y: i64, w: i64, h: i64, deg: i64, sty: str) -> str {
+    apt_df("apt-leaf", x, y, w, h, "transform:rotate(${deg}deg);$sty")
+}
+
+// Radial glow shortcuts (return a background declaration so they can be
+// composed with apt_box / apt_glow without overriding geometry).
+priv fn apt_warm() -> str {
+    "background:radial-gradient(ellipse at center,rgba(255,208,126,.62) 0%,rgba(255,176,78,.30) 34%,rgba(255,160,60,.10) 58%,rgba(255,150,50,0) 74%);"
+}
+
+priv fn apt_warm_soft() -> str {
+    "background:radial-gradient(ellipse at center,rgba(255,224,162,.45) 0%,rgba(255,192,104,.20) 38%,rgba(255,172,74,.06) 62%,rgba(255,160,60,0) 78%);"
+}
+
+priv fn apt_shadow(alpha: str) -> str {
+    "background:radial-gradient(ellipse at center,rgba(8,9,16,${alpha}) 0%,rgba(8,9,16,.55) 30%,rgba(8,9,16,0) 72%);"
+}
+
+// Transparent city window: panes stay clear; sheen, drops, mullions and frame
+// sit above the city layer behind the apartment markup.
+priv fn apt_glass(id: str, x: i64, y: i64, w: i64, h: i64, cols: u64, rows: u64) -> str {
+    let o = "<div class='apt-glass' id='apt-glass-$id' data-window='$id' style='${apt_a(x,y,w,h)}'>"
+    let cw = w / cols.to_i64()
+    let rh = h / rows.to_i64()
+    for r in 0..rows {
+        for c in 0..cols {
+            let px = c.to_i64() * cw
+            let py = r.to_i64() * rh
+            o.push("<div class='apt-pane' style='left:${px}px;top:${py}px;width:${cw}px;height:${rh}px;'></div>")
+        }
+    }
+    o.push("<div class='apt-sheen'></div><div class='apt-drops'></div>")
+    for c in 1..cols {
+        let mx = (w * c.to_i64()) / cols.to_i64() - 5
+        o.push("<div class='apt-mull apt-mullv' style='left:${mx}px;top:0;width:10px;height:${h}px;'></div>")
+    }
+    for r in 1..rows {
+        let my = (h * r.to_i64()) / rows.to_i64() - 5
+        o.push("<div class='apt-mull apt-mullh' style='left:0;top:${my}px;width:${w}px;height:10px;'></div>")
+    }
+    o.push("<div class='apt-frame' style='left:0;top:0;right:0;bottom:0;'></div>")
+    // rivets
+    for c in 0..cols {
+        let rx = c.to_i64() * cw + 4
+        o.push(apt_df("apt-b", rx, 3, 3, 3, "border-radius:50%;background:rgba(255,236,200,.45);"))
+    }
+    o.push("</div>")
+    o
+}
+
+// Thin decorative bars drawn on top of a glass pane (shoji / steel grids).
+priv fn apt_grid_bars(x: i64, y: i64, w: i64, h: i64, cols: u64, rows: u64, thick: i64, sty: str) -> str {
+    let o = ""
+    for c in 1..cols {
+        let mx = x + (w * c.to_i64()) / cols.to_i64() - thick / 2
+        o.push(apt_df("apt-b", mx, y, thick, h, sty))
+    }
+    for r in 1..rows {
+        let my = y + (h * r.to_i64()) / rows.to_i64() - thick / 2
+        o.push(apt_df("apt-b", x, my, w, thick, sty))
+    }
+    o
+}
+
+// A soft newspaper halftone that fades out, used on walls and floors.
+priv fn apt_halftone(x: i64, y: i64, w: i64, h: i64, opacity: str, clip: str) -> str {
+    apt_df("apt-ht", x, y, w, h, "opacity:$opacity;clip-path:$clip;")
+}
+
+// Simple framed artwork with an abstract, graphic-novel composition.
+priv fn apt_frame_art(cls: str, x: i64, y: i64, w: i64, h: i64, deg: i64, kind: u64) -> str {
+    let inner = ""
+    if kind == 0u64 {
+        // Amber sun over an inky skyline.
+        inner.push("<div class='apt-a' style='left:0;top:0;width:100%;height:100%;background:linear-gradient(160deg,#1a2236 0%,#24304b 54%,#0d1220 100%);'></div>")
+        inner.push("<div class='apt-a' style='left:20%;top:15%;width:58%;height:44%;border-radius:50%;border:4px solid #12141a;background:radial-gradient(circle at 36% 32%,#ffe3a8 0%,#ffbe5c 42%,#ef7f32 78%,#b54a22 100%);box-shadow:0 0 0 7px rgba(255,196,108,.18);'></div>")
+        inner.push("<div class='apt-a' style='left:0;top:56%;width:64%;height:44%;background:#0c0f18;clip-path:polygon(0 100%,0 42%,14% 42%,14% 24%,30% 24%,30% 56%,46% 56%,46% 14%,64% 14%,64% 100%);'></div>")
+        inner.push("<div class='apt-a' style='left:58%;top:62%;width:42%;height:38%;background:#0c0f18;clip-path:polygon(0 100%,0 26%,18% 26%,18% 48%,34% 48%,34% 8%,56% 8%,56% 40%,78% 40%,78% 100%);'></div>")
+        for i in 0..9u64 {
+            let lx = 6 + (i.to_i64() * 13 + 5) % 82
+            let ly = 62 + (i.to_i64() * 11 + 3) % 28
+            inner.push("<div class='apt-a' style='left:${lx}%;top:${ly}%;width:2.2%;height:3.4%;background:rgba(255,214,138,.86);'></div>")
+        }
+        inner.push("<div class='apt-a' style='left:0;top:96%;width:100%;height:2.4%;background:rgba(255,196,108,.7);'></div>")
+    } else if kind == 1u64 {
+        // Ink typography card.
+        inner.push("<div class='apt-a' style='left:0;top:0;width:100%;height:100%;background:linear-gradient(170deg,#f7ead0 0%,#e7cda6 100%);'></div>")
+        inner.push("<div class='apt-a' style='left:9%;top:8%;width:82%;height:72%;background:#141824;box-shadow:inset 0 0 0 3px #f8e8cb;'></div>")
+        inner.push("<span class='apt-txt apt-serif' style='left:16%;top:15%;font-size:28px;font-weight:700;color:#ffbd5c;transform:rotate(-4deg);'>rain</span>")
+        inner.push("<span class='apt-txt apt-serif' style='left:32%;top:40%;font-size:28px;font-weight:700;color:#f9ecd4;transform:rotate(-4deg);'>room</span>")
+        inner.push("<div class='apt-a' style='left:9%;top:84%;width:44%;height:3%;background:#141824;'></div>")
+        inner.push("<div class='apt-a' style='left:9%;top:90%;width:26%;height:2%;background:rgba(20,24,36,.55);'></div>")
+        inner.push("<div class='apt-a' style='left:76%;top:82%;width:14%;height:10%;border-radius:50%;background:#ff5a8d;'></div>")
+    } else if kind == 2u64 {
+        // Diptych print A: dark field, pale disc and sweeping lines.
+        inner.push("<div class='apt-a' style='left:0;top:0;width:100%;height:100%;background:radial-gradient(circle at 30% 22%,#2b3044 0%,#181b25 52%,#0c0e15 100%);'></div>")
+        inner.push("<div class='apt-a' style='left:12%;top:12%;width:76%;height:48%;border-radius:50%;border:3px solid #0c0e15;background:radial-gradient(circle at 38% 34%,#f8f3e7 0%,#d8d2c5 58%,#9b978f 100%);'></div>")
+        for i in 0..7u64 {
+            inner.push("<div class='apt-a' style='left:4%;top:${52 + i.to_i64() * 6}%;width:92%;height:1.4%;background:rgba(248,244,234,.42);transform:rotate(-7deg);transform-origin:left center;'></div>")
+        }
+        inner.push("<div class='apt-a' style='left:70%;top:64%;width:16%;height:12%;border-radius:50%;background:#ffbd5c;'></div>")
+    } else {
+        // Diptych print B: pale field, inky disc and arcs.
+        inner.push("<div class='apt-a' style='left:0;top:0;width:100%;height:100%;background:radial-gradient(circle at 26% 18%,#fbf6ec 0%,#e9e2d4 56%,#c8c1b4 100%);'></div>")
+        inner.push("<div class='apt-a' style='left:16%;top:16%;width:68%;height:46%;border-radius:50%;border:3px solid #0c0e15;background:radial-gradient(circle at 38% 34%,#3d4050 0%,#181a22 60%,#090b11 100%);'></div>")
+        for i in 0..7u64 {
+            inner.push("<div class='apt-a' style='left:4%;top:${58 + i.to_i64() * 5}%;width:92%;height:1.4%;background:rgba(20,22,32,.62);transform:rotate(8deg);transform-origin:left center;'></div>")
+        }
+        inner.push("<div class='apt-a' style='left:10%;top:72%;width:14%;height:10%;border-radius:50%;background:#ff5a8d;'></div>")
+    }
+    let mat = apt_dx("apt-b", 10, 10, w - 20, h - 20, "background:linear-gradient(160deg,#fbf1dd,#e6d0ad);padding:10px;", apt_dx("apt-b", 0, 0, w - 40, h - 40, "position:relative;overflow:hidden;border:3px solid #12141a;background:#141824;", inner))
+    apt_rotx(cls, x, y, w, h, deg, "background:linear-gradient(145deg,#2a2f3c 0%,#0d0f15 58%,#1b1f29 100%);box-shadow:10px 14px 0 rgba(14,14,24,.20),0 0 0 2px #06070b;", mat)
+}
+
+// ===========================================================================
+// DESK VIEW — default 3/4 interior with writing desk, laptop, lamp, rain window
+// ===========================================================================
+
+priv fn apt_desk() -> str {
+    let o = ""
+    o.push(apt_desk_room())
+    o.push(apt_desk_window())
+    o.push(apt_desk_wall())
+    o.push(apt_desk_floor())
+    o.push(apt_desk_ceiling())
+    o.push(apt_desk_furniture())
+    o.push(apt_desk_chair())
+    o.push(apt_desk_laptop())
+    o.push(apt_desk_lamp())
+    o.push(apt_desk_objects())
+    o.push(apt_desk_light())
+    o
+}
+
+priv fn apt_desk_room() -> str {
+    let o = ""
+    // Left wall: warm paper plaster with a graphic-novel halftone falloff.
+    o.push(apt_box(0, 0, 642, 900, "background:radial-gradient(ellipse at 16% 16%,rgba(255,251,238,.95) 0%,rgba(255,243,222,.35) 32%,rgba(255,240,214,0) 60%),linear-gradient(122deg,#fbf1de 0%,#f1e1c7 44%,#e2c8a4 78%,#c8a67d 100%);"))
+    o.push(apt_halftone(0, 0, 628, 700, "0.15", "polygon(0 0,100% 0,100% 100%,0 100%)"))
+    o.push(apt_box(0, 0, 642, 26, "background:linear-gradient(180deg,rgba(18,20,28,.22),rgba(18,20,28,0));"))
+    o.push(apt_box(42, 0, 150, 620, "background:linear-gradient(90deg,rgba(255,250,238,0),rgba(255,250,238,.34) 50%,rgba(255,250,238,0));transform:skewX(-9deg);"))
+    // Top band and right return around the big transparent window.
+    o.push(apt_box(642, 0, 958, 44, "background:linear-gradient(180deg,#fdf3e0 0%,#efdab8 70%,#d8bc94 100%);"))
+    o.push(apt_box(642, 38, 958, 6, "background:#12141a;"))
+    o.push(apt_box(642, 565, 958, 46, "background:linear-gradient(180deg,#f7e9d0 0%,#d9be97 100%);"))
+    o.push(apt_box(1576, 36, 24, 560, "background:linear-gradient(90deg,#e5cda8 0%,#b99369 70%,#8c6b4d 100%);border-left:5px solid #12141a;"))
+    // Inked wall corner and its highlight.
+    o.push(apt_box(631, 0, 5, 600, "background:rgba(255,248,232,.7);"))
+    o.push(apt_box(635, 0, 7, 598, "background:#12141a;"))
+    o
+}
+
+priv fn apt_desk_window() -> str {
+    let o = ""
+    o.push(apt_glass("desk", 648, 36, 930, 532, 3, 1))
+    // An extra transom bar for a taller graphic-novel window rhythm.
+    o.push(apt_box(658, 150, 910, 7, "background:linear-gradient(180deg,#090b10 0%,#252a34 30%,#4a5260 45%,#1a1e26 68%,#07090d 100%);box-shadow:0 3px 8px rgba(0,0,0,.5);"))
+    // Low-opacity neon reflections on the glass (city remains visible behind).
+    o.push(apt_box(1320, 172, 94, 190, "background:radial-gradient(ellipse at center,rgba(255,84,148,.26) 0%,rgba(255,84,148,.09) 45%,rgba(255,84,148,0) 74%);"))
+    o.push(apt_box(1338, 206, 12, 112, "background:rgba(255,104,164,.26);border-radius:6px;"))
+    o.push(apt_box(1358, 232, 44, 10, "background:rgba(255,104,164,.22);border-radius:5px;"))
+    o.push(apt_box(772, 96, 190, 4, "background:linear-gradient(90deg,rgba(96,214,255,0),rgba(96,214,255,.32),rgba(96,214,255,0));transform:rotate(-9deg);"))
+    // Warm sill with a dark ink edge.
+    o.push(apt_box(616, 568, 974, 36, "clip-path:polygon(16px 0,100% 0,100% 100%,0 100%);background:linear-gradient(180deg,#fff5e3 0%,#f1ddbb 46%,#cfa87a 52%,#9a7450 100%);border-top:5px solid #12141a;box-shadow:0 12px 0 rgba(8,10,18,.35);"))
+    o.push(apt_box(640, 580, 930, 5, "background:rgba(255,252,240,.55);"))
+    // Linen curtain gathered at the right edge.
+    o.push(apt_box(1534, 46, 44, 522, "background:repeating-linear-gradient(93deg,#f8ead2 0 6px,#d9bd93 6px 10px,#fff3de 10px 16px,#c7a77a 16px 20px);border-left:4px solid #12141a;border-right:4px solid #12141a;box-shadow:inset 7px 0 10px rgba(120,84,48,.30);"))
+    o.push(apt_box(1526, 42, 60, 11, "background:linear-gradient(180deg,#2a2f3b,#0d0f15);border-radius:6px;border:2px solid #06070b;"))
+    // Hanging vine in the upper left corner of the glass.
+    o.push(apt_box(674, 42, 46, 36, "background:linear-gradient(100deg,#4a5160 0%,#1c202b 55%,#0c0f16 100%);border:3px solid #07090d;border-radius:7px 7px 18px 18px;"))
+    o.push(apt_box(670, 38, 54, 9, "background:linear-gradient(180deg,#f4e6cd,#bfa27a);border:3px solid #12141a;border-radius:5px;"))
+    let vx: [i64; 5] = [684, 692, 701, 710, 718]
+    let vl: [i64; 5] = [116, 184, 228, 166, 122]
+    for i in 0..5u64 {
+        let sx = vx[i]
+        let len = vl[i]
+        o.push(apt_box(sx - 1, 76, 2, len, "background:linear-gradient(180deg,#456650,#243c30);opacity:.92;"))
+        for j in 0..(len / 24).to_u64() {
+            let ly = 82 + j.to_i64() * 24
+            let side = if (j + i) % 3u64 == 0u64 { 7 } else { -12 }
+            let lx = sx + side - (j.to_i64() * 5) % 9
+            let deg = if (j + i) % 2u64 == 0u64 { 34 } else { -38 }
+            let col = if (j + i) % 2u64 == 0u64 { "linear-gradient(135deg,#7da57a 0%,#31523c 100%)" } else { "linear-gradient(135deg,#a3bd8d 0%,#48694d 100%)" }
+            o.push(apt_leaf(lx, ly, 17, 10, deg, "background:$col;border:2px solid #16241f;"))
+        }
+    }
+    o
+}
+
+priv fn apt_desk_wall() -> str {
+    let o = ""
+    // Large framed screenprint on the left wall.
+    o.push(apt_frame_art("apt-frame", 60, 82, 214, 288, -1, 0))
+    // Shelf with six books.
+    let bw: [i64; 6] = [18, 25, 14, 27, 20, 13]
+    let bh: [i64; 6] = [72, 88, 58, 94, 76, 64]
+    let bc: [str; 6] = ["#1d2330", "#b85c3f", "#e8d4b0", "#2f4f48", "#d18c3d", "#3c3347"]
+    let bx = 322
+    for i in 0..6u64 {
+        let w = bw[i]
+        let h = bh[i]
+        let col = bc[i]
+        let by = 170 - h
+        let spine = apt_box(0, 0, w, h, "background:linear-gradient(90deg,rgba(255,255,255,.24) 0%,rgba(255,255,255,0) 26%,rgba(0,0,0,.20) 100%),linear-gradient(180deg,$col 0%,#12141a 130%);border:3px solid #12141a;border-radius:2px;")
+        spine.push(apt_box(3, 10, w - 6, 4, "background:rgba(255,240,214,.68);"))
+        spine.push(apt_box(3, h - 18, w - 6, 3, "background:rgba(255,240,214,.42);"))
+        spine.push(apt_box(3, 20, w - 6, 2, "background:rgba(10,12,18,.45);"))
+        o.push(apt_rotx("apt-book", bx, by, w, h, 0, "", spine))
+        bx += w + 3
+    }
+    // Shelf plank, brackets, and the little potted plant with hanging leaves.
+    o.push(apt_box(310, 170, 250, 14, "background:linear-gradient(180deg,#dab078 0%,#a67644 46%,#6d4a2c 100%);border:3px solid #12141a;border-radius:2px;box-shadow:9px 12px 0 rgba(14,14,24,.20);"))
+    o.push(apt_box(334, 184, 10, 22, "background:linear-gradient(90deg,#2a2f3b,#0d0f15);border-radius:0 0 4px 4px;"))
+    o.push(apt_box(526, 184, 10, 22, "background:linear-gradient(90deg,#2a2f3b,#0d0f15);border-radius:0 0 4px 4px;"))
+    o.push(apt_box(522, 146, 36, 26, "clip-path:polygon(12% 0,88% 0,76% 100%,24% 100%);background:linear-gradient(100deg,#444b59 0%,#1c202b 58%,#0b0e15 100%);"))
+    o.push(apt_leaf(524, 116, 22, 32, -22, "background:linear-gradient(135deg,#8fb07f,#345842);border:2px solid #12141a;"))
+    o.push(apt_leaf(538, 108, 20, 38, 6, "background:linear-gradient(135deg,#a7c491,#41684e);border:2px solid #12141a;"))
+    o.push(apt_leaf(548, 122, 22, 28, 30, "background:linear-gradient(135deg,#76996f,#2c4e3b);border:2px solid #12141a;"))
+    let lx: [i64; 6] = [532, 540, 548, 554, 558, 562]
+    let ly: [i64; 6] = [162, 180, 198, 216, 234, 250]
+    for i in 0..6u64 {
+        o.push(apt_box(lx[i], ly[i], 2, 18, "background:#2c4939;"))
+        let deg = if i % 2u64 == 0u64 { 28 } else { -34 }
+        o.push(apt_leaf(lx[i] - 5, ly[i] + 3, 15, 9, deg, "background:linear-gradient(135deg,#8eae7e,#36583f);border:2px solid #14231c;"))
+    }
+    // Three pinned instant photos under the print.
+    let px: [i64; 3] = [86, 138, 190]
+    let py: [i64; 3] = [396, 388, 402]
+    let pr: [i64; 3] = [4, -3, 3]
+    let pc: [str; 3] = ["linear-gradient(160deg,#33415c,#151b2b 62%,#ff7b52 62% 68%,#1a2233 68%)", "linear-gradient(160deg,#f0b25a,#8e4b32 60%,#2a1e2a 60%)", "linear-gradient(160deg,#2e5864,#132832 58%,#f2568f 58% 66%,#101c28 66%)"]
+    for i in 0..3u64 {
+        let body = ""
+        body.push("<div class='apt-a' style='left:4px;top:4px;width:38px;height:36px;background:${pc[i]};border:2px solid #12141a;'></div>")
+        body.push("<div class='apt-a' style='left:6px;top:45px;width:24px;height:2px;background:rgba(20,22,30,.65);'></div>")
+        body.push("<div class='apt-a' style='left:15px;top:-5px;width:8px;height:8px;border-radius:50%;background:#d4453f;border:2px solid #12141a;'></div>")
+        o.push(apt_rotx("apt-b", px[i], py[i], 46, 54, pr[i], "background:#fbf4e6;box-shadow:6px 8px 0 rgba(14,14,24,.18);", body))
+    }
+    // Sticky notes near the window jamb.
+    o.push(apt_rot("apt-note", 590, 96, 34, 34, -4, "background:linear-gradient(160deg,#ffd88a,#f0aa4b);border:2px solid #12141a;box-shadow:5px 6px 0 rgba(14,14,24,.18);"))
+    o.push(apt_rot("apt-note", 594, 138, 34, 34, 3, "background:linear-gradient(160deg,#ffb3b3,#f06e86);border:2px solid #12141a;box-shadow:5px 6px 0 rgba(14,14,24,.18);"))
+    o.push(apt_rot("apt-note", 590, 180, 34, 34, -2, "background:linear-gradient(160deg,#fff5df,#e8d3ad);border:2px solid #12141a;box-shadow:5px 6px 0 rgba(14,14,24,.18);"))
+    o.push(apt_box(596, 106, 18, 2, "background:rgba(20,22,30,.55);transform:rotate(-4deg);"))
+    o.push(apt_box(596, 112, 12, 2, "background:rgba(20,22,30,.4);transform:rotate(-4deg);"))
+    o.push(apt_box(602, 148, 16, 2, "background:rgba(20,22,30,.55);transform:rotate(3deg);"))
+    o.push(apt_box(598, 190, 18, 2, "background:rgba(20,22,30,.5);transform:rotate(-2deg);"))
+    o.push(apt_box(598, 196, 10, 2, "background:rgba(20,22,30,.35);transform:rotate(-2deg);"))
+    // Short hand-lettered quote on the wall.
+    o.push(apt_sp("apt-serif apt-caps", 304, 232, 220, 20, "font-size:13px;letter-spacing:.22em;color:rgba(37,30,32,.62);transform:rotate(-1deg);", "stay a while"))
+    o.push(apt_box(304, 254, 150, 2, "background:rgba(37,30,32,.32);transform:rotate(-1deg);"))
+    o
+}
+
+priv fn apt_desk_floor() -> str {
+    let o = ""
+    // Floor wedge on the left, with perspective floorboards.
+    o.push(apt_box(0, 560, 800, 340, "clip-path:polygon(0 170px,642px 20px,800px 20px,800px 340px,0 340px);background:linear-gradient(180deg,rgba(20,16,28,.34) 0%,rgba(20,16,28,0) 22%),repeating-linear-gradient(96deg,rgba(30,24,30,0) 0 82px,rgba(30,24,30,.14) 82px 85px),linear-gradient(180deg,#e4d1b3 0%,#cdb28d 34%,#9d8470 68%,#655457 100%);"))
+    // Baseboard strip along the left wall.
+    o.push(apt_box(0, 560, 646, 190, "clip-path:polygon(0 158px,640px 6px,642px 14px,0 166px);background:#12141a;"))
+    o.push(apt_box(0, 560, 646, 190, "clip-path:polygon(0 166px,642px 14px,642px 30px,0 190px);background:linear-gradient(180deg,#fff2dd 0%,#e3c9a2 50%,#c3a37a 100%);"))
+    o.push(apt_box(0, 560, 646, 190, "clip-path:polygon(0 176px,640px 24px,640px 27px,0 180px);background:rgba(255,250,238,.45);"))
+    // Deep rust rug through the doorway of the frame's lower left.
+    o.push(apt_box(0, 726, 480, 174, "clip-path:polygon(0 44px,386px 0,480px 174px,0 174px);background:linear-gradient(120deg,rgba(255,214,160,.22) 0%,rgba(255,214,160,0) 36%),repeating-linear-gradient(90deg,rgba(255,224,180,.15) 0 3px,rgba(255,224,180,0) 3px 33px),repeating-linear-gradient(0deg,rgba(10,10,20,.15) 0 9px,rgba(10,10,20,0) 9px 22px),linear-gradient(125deg,#a64c3a 0%,#733033 48%,#3a2030 100%);"))
+    o.push(apt_box(30, 750, 330, 4, "background:rgba(255,230,190,.34);transform:rotate(-7deg);"))
+    o.push(apt_box(62, 790, 360, 4, "background:rgba(255,230,190,.20);transform:rotate(-7deg);"))
+    // Floor plant: ink-and-jade monstera in a ceramic pot.
+    o.push(apt_box(0, 0, 1, 1, ""))
+    o.push(apt_box(14, 682, 208, 44, "border-radius:50%;background:radial-gradient(ellipse at center,rgba(8,9,16,.62) 0%,rgba(8,9,16,.28) 48%,rgba(8,9,16,0) 76%);"))
+    // stems
+    o.push(apt_box(108, 546, 6, 78, "transform-origin:top center;transform:rotate(-32deg);background:linear-gradient(90deg,#3d6550,#1f3b2e);border-radius:4px;"))
+    o.push(apt_box(108, 520, 6, 98, "transform-origin:top center;transform:rotate(4deg);background:linear-gradient(90deg,#4b775d,#223f31);border-radius:4px;"))
+    o.push(apt_box(108, 556, 6, 72, "transform-origin:top center;transform:rotate(34deg);background:linear-gradient(90deg,#3d6550,#1b3529);border-radius:4px;"))
+    // leaves (back to front)
+    o.push(apt_leaf(34, 488, 118, 84, -40, "background:linear-gradient(135deg,rgba(255,255,255,.14) 0 2%,rgba(255,255,255,0) 2.5%),linear-gradient(135deg,#497661 0%,#214233 56%,#132720 100%);border:3px solid #0a1115;box-shadow:8px 10px 0 rgba(8,10,18,.22);"))
+    o.push(apt_leaf(92, 406, 126, 92, 6, "background:linear-gradient(135deg,rgba(255,255,255,.14) 0 2%,rgba(255,255,255,0) 2.5%),linear-gradient(135deg,#55876c 0%,#284c3b 56%,#152b23 100%);border:3px solid #0a1115;box-shadow:8px 10px 0 rgba(8,10,18,.22);"))
+    o.push(apt_leaf(124, 496, 122, 82, 44, "background:linear-gradient(135deg,rgba(255,255,255,.14) 0 2%,rgba(255,255,255,0) 2.5%),linear-gradient(135deg,#44705b 0%,#1f3e31 56%,#10221c 100%);border:3px solid #0a1115;box-shadow:8px 10px 0 rgba(8,10,18,.22);"))
+    o.push(apt_leaf(4, 536, 106, 72, -66, "background:linear-gradient(135deg,#5d8c70 0%,#315444 60%,#183026 100%);border:3px solid #0a1115;box-shadow:6px 8px 0 rgba(8,10,18,.2);"))
+    o.push(apt_leaf(130, 558, 116, 68, 72, "background:linear-gradient(135deg,#4e7a63 0%,#274838 60%,#142a21 100%);border:3px solid #0a1115;box-shadow:6px 8px 0 rgba(8,10,18,.2);"))
+    o.push(apt_leaf(68, 512, 98, 68, -10, "background:linear-gradient(135deg,rgba(255,236,196,.22) 0 2%,rgba(255,236,196,0) 2.6%),linear-gradient(135deg,#6c9a79 0%,#335a46 58%,#1a3328 100%);border:3px solid #0a1115;"))
+    // pot
+    o.push(apt_box(38, 612, 130, 92, "clip-path:polygon(9% 0,91% 0,100% 100%,0 100%);background:linear-gradient(100deg,#5a5f6c 0%,#282c39 40%,#11141d 76%,#2d3140 100%);"))
+    o.push(apt_box(52, 628, 26, 62, "border-radius:12px;background:linear-gradient(180deg,rgba(255,244,224,.26),rgba(255,244,224,.02));transform:rotate(3deg);"))
+    o.push(apt_box(34, 601, 138, 19, "background:linear-gradient(180deg,#fff1d9 0%,#d6b88f 52%,#9c7a55 100%);border:4px solid #12141a;border-radius:7px;box-shadow:0 7px 0 rgba(8,10,18,.28);"))
+    o.push(apt_box(44, 608, 116, 6, "background:#171a22;border-radius:50%;opacity:.85;"))
+    o
+}
+
+priv fn apt_desk_ceiling() -> str {
+    let o = ""
+    // Pendant cable and canopy.
+    o.push(apt_box(1098, 0, 5, 66, "background:linear-gradient(90deg,#0a0c12,#414755,#0a0c12);"))
+    o.push(apt_box(1084, 0, 34, 10, "background:linear-gradient(180deg,#3a404d,#0e1017);border-radius:0 0 5px 5px;"))
+    // Warm drop cone (data-light: Desk).
+    o.push(apt_glow(918, 102, 365, 450, "Desk", "clip-path:polygon(42% 0,58% 0,100% 100%,0 100%);background:linear-gradient(180deg,rgba(255,199,108,.34) 0%,rgba(255,178,80,.13) 52%,rgba(255,160,60,0) 100%);"))
+    o.push(apt_glow(870, 0, 470, 290, "Desk", apt_warm_soft()))
+    // Shade, rim, bulb.
+    o.push(apt_box(1052, 62, 97, 46, "clip-path:polygon(26% 0,74% 0,100% 100%,0 100%);background:linear-gradient(180deg,#2b303d 0%,#151923 48%,#090b11 100%);"))
+    o.push(apt_box(1054, 68, 93, 4, "background:rgba(255,240,210,.28);border-radius:2px;"))
+    o.push(apt_box(1046, 100, 109, 13, "border-radius:50%;background:linear-gradient(180deg,#0b0d13 0%,#242936 55%,#090b11 100%);border:3px solid #06070b;"))
+    o.push(apt_box(1074, 102, 53, 17, "border-radius:50%;background:radial-gradient(ellipse at 50% 35%,#fff8de 0%,#ffd585 42%,#ff9f3c 82%,#c3641e 100%);box-shadow:0 0 26px 10px rgba(255,176,76,.72);"))
+    o.push(apt_box(1094, 105, 13, 9, "border-radius:50%;background:#fffbe9;box-shadow:0 0 12px 6px rgba(255,236,186,.85);"))
+    o
+}
+
+priv fn apt_desk_furniture() -> str {
+    let o = ""
+    // Under-desk void, warm floor bounce, and glints.
+    o.push(apt_box(232, 698, 1368, 202, "clip-path:polygon(38px 0,100% 0,100% 100%,66px 100%);background:radial-gradient(ellipse at 42% 18%,rgba(255,178,84,.26) 0%,rgba(255,160,60,0) 48%),linear-gradient(180deg,#111521 0%,#191d2c 30%,#242437 56%,#39313f 80%,#54444e 100%);"))
+    o.push(apt_box(440, 834, 540, 4, "background:linear-gradient(90deg,rgba(255,190,100,0),rgba(255,190,100,.34),rgba(255,190,100,0));transform:rotate(-2.6deg);"))
+    o.push(apt_box(960, 862, 470, 3, "background:linear-gradient(90deg,rgba(96,206,255,0),rgba(96,206,255,.30),rgba(96,206,255,0));transform:rotate(-2deg);"))
+    // Drawer pedestal in the desk shadow.
+    o.push(apt_box(1282, 700, 212, 158, "background:linear-gradient(180deg,#3c3c50 0%,#27283b 58%,#1a1b2c 100%);border:4px solid #0b0d15;border-radius:0 0 5px 5px;box-shadow:inset 0 14px 20px rgba(0,0,0,.4);"))
+    for i in 0..3u64 {
+        let dy = 708 + i.to_i64() * 47
+        o.push(apt_box(1291, dy, 194, 41, "background:linear-gradient(180deg,#463f54 0%,#2d2a3c 58%,#1e1e2f 100%);border:3px solid #0c0e16;border-radius:4px;box-shadow:inset 0 2px 0 rgba(255,236,208,.10);"))
+        o.push(apt_box(1358, dy + 15, 60, 7, "border-radius:4px;background:linear-gradient(180deg,#f2d39b 0%,#ad7f4a 60%,#6e4e2f 100%);border:2px solid #0c0e16;"))
+    }
+    // Waterfall legs.
+    o.push(apt_box(232, 700, 86, 200, "clip-path:polygon(14px 0,100% 0,118% 100%,72% 100%);background:linear-gradient(90deg,#faecd4 0%,#dfc094 42%,#a47c56 100%);border-left:5px solid #12141a;border-top:5px solid #12141a;box-shadow:inset 10px 0 0 rgba(255,255,255,.25);"))
+    o.push(apt_box(274, 726, 22, 160, "clip-path:polygon(8px 0,100% 0,100% 100%,0 100%);background:linear-gradient(180deg,rgba(20,22,32,.16),rgba(20,22,32,.38));"))
+    o.push(apt_box(1490, 700, 110, 200, "clip-path:polygon(0 0,100% 0,100% 100%,20px 100%);background:linear-gradient(90deg,#ecd4ae 0%,#b88e63 44%,#6f5039 100%);border-right:6px solid #0d0f17;border-top:5px solid #0d0f17;"))
+    // Contact shadow just under the front lip.
+    o.push(apt_box(250, 696, 1350, 44, "clip-path:polygon(34px 0,100% 0,100% 100%,70px 100%);background:linear-gradient(180deg,rgba(8,9,16,.58),rgba(8,9,16,0));"))
+    // Writing desk top: coffee-stained cream lacquer with a deep ink outline.
+    o.push(apt_box(230, 576, 1370, 99, "clip-path:polygon(240px 9px,100% 0,100% 100%,0 100%);background:linear-gradient(105deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,0) 22%),repeating-linear-gradient(93deg,rgba(120,84,50,0) 0 68px,rgba(120,84,50,.06) 68px 70px),radial-gradient(ellipse at 64% 70%,rgba(255,255,255,.46) 0%,rgba(255,255,255,0) 56%),linear-gradient(180deg,#fff9ec 0%,#f7e9d0 46%,#ead1aa 100%);"))
+    o.push(apt_box(470, 584, 1130, 4, "background:linear-gradient(90deg,#12141a 0%,#2b2d3a 60%,#3b3f4e 100%);transform:rotate(-0.45deg);transform-origin:left center;"))
+    o.push(apt_box(474, 589, 1124, 2, "background:rgba(255,252,242,.7);transform:rotate(-0.45deg);transform-origin:left center;"))
+    // Slanted left ink edge.
+    o.push(apt_box(466, 585, 258, 5, "background:linear-gradient(90deg,#12141a,#2a2c39);transform-origin:left center;transform:rotate(159.4deg);"))
+    // Front apron.
+    o.push(apt_box(230, 675, 1370, 34, "clip-path:polygon(0 0,100% 0,100% 100%,34px 100%);background:linear-gradient(180deg,#fbeed6 0%,#dfc297 42%,#a27a52 100%);border-top:5px solid #12141a;border-bottom:5px solid #0f1119;box-shadow:inset 0 7px 0 rgba(255,255,255,.32);"))
+    o.push(apt_box(262, 686, 1310, 3, "background:rgba(255,250,236,.42);"))
+    o.push(apt_box(230, 709, 1370, 5, "background:rgba(8,9,16,.55);"))
+    o
+}
+
+priv fn apt_desk_chair() -> str {
+    let o = ""
+    // Ground shadow under the chair.
+    o.push(apt_box(800, 826, 320, 62, "border-radius:50%;background:radial-gradient(ellipse at center,rgba(8,9,16,.62) 0%,rgba(8,9,16,.32) 48%,rgba(8,9,16,0) 76%);"))
+    // Five-star base, inked and lit from the window.
+    let ang: [i64; 5] = [-158, -92, 18, 52, 132]
+    let leg: [i64; 5] = [110, 50, 116, 106, 106]
+    for i in 0..5u64 {
+        o.push(apt_rot("apt-b", 946, 787, leg[i], 13, ang[i], "transform-origin:7px 7px;background:linear-gradient(180deg,#4e5565 0%,#1c212d 46%,#090b12 100%);border-radius:8px;border:2px solid #07080d;box-shadow:0 6px 8px rgba(0,0,0,.42);"))
+    }
+    let cx: [i64; 5] = [826, 924, 1042, 994, 850]
+    let cy: [i64; 5] = [742, 732, 820, 866, 860]
+    for i in 0..5u64 {
+        o.push(apt_box(cx[i], cy[i], 22, 22, "border-radius:50%;background:radial-gradient(circle at 36% 32%,#586071 0%,#1d222e 46%,#07080d 100%);border:3px solid #05060a;box-shadow:0 4px 0 rgba(0,0,0,.35);"))
+    }
+    // Gas lift and mechanism.
+    o.push(apt_box(944, 750, 26, 48, "background:linear-gradient(90deg,#141823 0%,#5d6676 44%,#1a1f2a 72%,#080a10 100%);border-left:2px solid #06070c;border-right:2px solid #06070c;"))
+    o.push(apt_box(928, 784, 58, 14, "border-radius:5px;background:linear-gradient(180deg,#404757,#121621);border:2px solid #06070c;"))
+    // Seat cushion and underside.
+    o.push(apt_box(806, 742, 300, 18, "border-radius:0 0 18px 18px;background:linear-gradient(180deg,#171b25,#090b11);border-top:3px solid #06070b;"))
+    o.push(apt_box(800, 702, 312, 50, "border-radius:22px 22px 18px 18px;background:linear-gradient(180deg,#e9bb7e 0%,#c88e52 46%,#8c5a34 100%);border:5px solid #12141a;box-shadow:inset 0 8px 0 rgba(255,235,204,.28);"))
+    o.push(apt_box(822, 712, 268, 4, "border-radius:2px;background:rgba(255,238,208,.38);"))
+    // Tall channel-tufted backrest.
+    o.push(apt_box(820, 468, 276, 252, "border-radius:46px 46px 18px 18px;background:linear-gradient(148deg,#e4b173 0%,#bd8047 44%,#7b4d2d 82%,#56331f 100%);border:5px solid #12141a;box-shadow:12px 14px 0 rgba(10,11,20,.24),inset 0 10px 0 rgba(255,238,206,.24);"))
+    o.push(apt_box(838, 486, 240, 216, "border-radius:36px 36px 12px 12px;background:linear-gradient(150deg,#ecc086 0%,#c3864b 50%,#82532f 100%);border:3px solid rgba(16,16,24,.72);"))
+    for i in 0..3u64 {
+        let tx = 878 + i.to_i64() * 72
+        o.push(apt_box(tx, 512, 3, 164, "background:linear-gradient(180deg,rgba(40,24,18,.42),rgba(255,236,206,.25));border-radius:2px;"))
+        o.push(apt_box(tx + 34, 520 + (i.to_i64() % 2) * 14, 16, 16, "border-radius:50%;background:radial-gradient(circle at 36% 32%,#b57a47 0%,#5f3a22 62%,#2b1a12 100%);border:2px solid #1c130f;box-shadow:0 3px 0 rgba(255,228,190,.22);"))
+        o.push(apt_box(tx + 34, 592 + (i.to_i64() % 2) * 14, 16, 16, "border-radius:50%;background:radial-gradient(circle at 36% 32%,#b57a47 0%,#5f3a22 62%,#2b1a12 100%);border:2px solid #1c130f;box-shadow:0 3px 0 rgba(255,228,190,.22);"))
+    }
+    // Top grab handle.
+    o.push(apt_box(910, 454, 98, 26, "border:9px solid #14161d;border-bottom:none;border-radius:26px 26px 0 0;box-shadow:inset 0 4px 0 rgba(255,236,206,.25);"))
+    o
+}
+
+priv fn apt_desk_laptop() -> str {
+    let o = ""
+    // Cold screen spill on the wall and desk edge.
+    o.push(apt_box(412, 326, 396, 372, "border-radius:50%;background:radial-gradient(ellipse at center,rgba(84,184,232,.24) 0%,rgba(70,150,220,.09) 46%,rgba(70,150,220,0) 72%);"))
+    // Lid shadow and outer shell.
+    o.push(apt_box(492, 428, 250, 170, "clip-path:polygon(12px 0,100% 4px,100% 100%,0 97%);background:rgba(8,9,16,.42);"))
+    o.push(apt_box(497, 422, 240, 167, "clip-path:polygon(13px 0,100% 4px,100% 100%,0 97%);background:linear-gradient(135deg,#3a4150 0%,#181c27 26%,#0b0e15 62%,#232836 100%);box-shadow:inset 0 0 0 2px rgba(255,255,255,.12);"))
+    // Screen UI, authored at 214x142 inside the clipped screen pane.
+    let ui = ""
+    ui.push(apt_box(0, 0, 214, 16, "background:linear-gradient(180deg,#173345 0%,#0f2331 100%);border-bottom:1px solid rgba(120,200,240,.22);"))
+    ui.push(apt_box(8, 6, 5, 5, "border-radius:50%;background:#ff6a6a;"))
+    ui.push(apt_box(16, 6, 5, 5, "border-radius:50%;background:#ffc24d;"))
+    ui.push(apt_box(24, 6, 5, 5, "border-radius:50%;background:#62d98c;"))
+    ui.push(apt_sp("apt-mono", 46, 4, 156, 8, "font-size:6px;letter-spacing:.08em;color:#96c6d8;", "sudoloco — night shift"))
+    ui.push(apt_box(0, 16, 45, 126, "background:linear-gradient(180deg,rgba(5,18,28,.72),rgba(6,16,26,.5));border-right:1px solid rgba(120,200,240,.16);"))
+    for i in 0..7u64 {
+        let sy = 25 + i.to_i64() * 14
+        let dotc = if i == 0u64 { "#ffbe5c" } else { "rgba(126,190,212,.45)" }
+        ui.push(apt_box(8, sy, 5, 5, "border-radius:50%;background:$dotc;"))
+        let lw = 14 + (i.to_i64() * 7 + 4) % 16
+        ui.push(apt_box(17, sy + 1, lw, 3, "border-radius:2px;background:rgba(150,200,220,.34);"))
+    }
+    ui.push(apt_box(50, 23, 158, 20, "border-radius:5px;background:linear-gradient(180deg,rgba(20,56,74,.9),rgba(12,36,52,.9));border:1px solid rgba(120,200,240,.22);"))
+    ui.push(apt_sp("apt-mono", 57, 28, 130, 12, "font-size:9px;font-weight:700;color:#ffd38a;letter-spacing:.02em;", "[>_] sudoloco"))
+    ui.push(apt_box(172, 29, 30, 9, "border-radius:5px;background:rgba(255,90,140,.22);border:1px solid rgba(255,110,160,.55);"))
+    ui.push(apt_sp("apt-mono", 176, 31, 24, 6, "font-size:5px;color:#ff9dbc;", "LIVE"))
+    ui.push(apt_box(54, 48, 138, 1, "background:rgba(120,200,240,.2);"))
+    let lines: [str; 8] = ["rain --city --follow", "connecting to window", "  feed ....... ONLINE", "  skyline .... 404", "  rain ....... steady", "  rowan ...... home", "> awaiting input", "_"]
+    let cols: [str; 8] = ["#ffce7e", "#8fb8c8", "#69e0c2", "#ff8fb4", "#69e0c2", "#ffce7e", "#f4ead6", "#7fe4ff"]
+    for i in 0..8u64 {
+        let ly = 55 + i.to_i64() * 10
+        ui.push(apt_sp("apt-mono", 51, ly, 12, 8, "font-size:5.6px;color:#466b7e;text-align:right;", "${i + 1u64}"))
+        ui.push(apt_sp("apt-mono", 67, ly, 140, 8, "font-size:6px;color:${cols[i]};", lines[i]))
+    }
+    ui.push(apt_box(46, 16, 168, 126, "background:linear-gradient(118deg,rgba(255,255,255,.10) 0 18%,rgba(255,255,255,0) 18.4% 64%,rgba(255,255,255,.05) 64.4% 68%,rgba(255,255,255,0) 68.4% 100%);"))
+    o.push(apt_dx("apt-screen", 511, 438, 214, 142, "clip-path:polygon(8px 0,100% 2px,100% 100%,0 100%);background:linear-gradient(160deg,#0d2737 0%,#0b1c2a 46%,#08131f 100%);box-shadow:inset 0 0 0 2px rgba(120,200,240,.10);", ui))
+    // Subtle camera dot and lid lip.
+    o.push(apt_box(628, 430, 4, 4, "border-radius:50%;background:#27354a;"))
+    o.push(apt_box(500, 425, 4, 160, "clip-path:polygon(0 0,100% 0,70% 100%,0 97%);background:rgba(255,255,255,.10);"))
+    // Hinge.
+    o.push(apt_box(510, 579, 218, 10, "background:linear-gradient(180deg,#434b5c 0%,#151923 55%,#06080d 100%);border-radius:3px;"))
+    // Deck silhouette, lacquer top, keyboard, trackpad, front lip.
+    o.push(apt_box(490, 646, 396, 30, apt_shadow(".48")))
+    o.push(apt_box(494, 583, 378, 68, "clip-path:polygon(46px 0,330px 0,100% 100%,0 100%);background:#0c0e15;"))
+    o.push(apt_box(500, 588, 366, 58, "clip-path:polygon(42px 0,330px 0,100% 100%,0 100%);background:linear-gradient(180deg,#dedbd4 0%,#f5f1e8 22%,#e9e2d5 66%,#c6c0b5 100%);"))
+    o.push(apt_box(566, 591, 238, 39, "clip-path:polygon(12px 0,100% 0,97% 100%,0 100%);background:linear-gradient(180deg,#20242e 0%,#141822 100%);border-radius:4px;"))
+    for r in 0..4u64 {
+        for c in 0..12u64 {
+            let kx = 568 + c.to_i64() * 18 + (3 - r.to_i64()) * 3
+            let ky = 595 + r.to_i64() * 8
+            o.push("<div class='apt-key' style='left:${kx}px;top:${ky}px;width:16px;height:6px;'></div>")
+        }
+    }
+    o.push(apt_box(606, 620, 94, 7, "border-radius:2px;background:linear-gradient(180deg,#5a6272 0%,#373d4b 54%,#232733 100%);box-shadow:0 1px 0 #080a10,inset 0 1px 0 rgba(255,255,255,.18);"))
+    o.push(apt_box(796, 604, 42, 25, "clip-path:polygon(4px 0,100% 0,100% 100%,0 100%);background:linear-gradient(150deg,#dcd5c8 0%,#b6ae9f 100%);border:2px solid rgba(16,18,26,.6);border-radius:3px;"))
+    o.push(apt_box(508, 642, 256, 4, "border-radius:2px;background:rgba(255,252,242,.6);"))
+    o.push(apt_box(500, 642, 366, 8, "border-radius:0 0 9px 9px;background:linear-gradient(180deg,#c9c3b8 0%,#8e8a84 45%,#14161f 48%,#080a10 100%);"))
+    // Cyan and amber screen reflection on the desk.
+    o.push(apt_box(512, 648, 342, 30, "clip-path:polygon(10px 0,92% 0,100% 100%,0 100%);background:linear-gradient(180deg,rgba(84,184,232,.28) 0%,rgba(255,198,110,.10) 56%,rgba(255,180,80,0) 100%);"))
+    o
+}
+
+priv fn apt_desk_lamp() -> str {
+    let o = ""
+    // Base and arms.
+    o.push(apt_box(1274, 568, 172, 40, apt_shadow(".52")))
+    o.push(apt_box(1300, 568, 118, 26, "border-radius:50%;background:linear-gradient(180deg,#4a5263 0%,#1a1e28 46%,#090b11 100%);border:3px solid #07080d;box-shadow:inset 0 4px 0 rgba(255,255,255,.14),0 8px 12px rgba(0,0,0,.4);"))
+    o.push(apt_box(1318, 571, 82, 8, "border-radius:50%;background:rgba(255,236,204,.14);"))
+    o.push(apt_box(1336, 552, 26, 20, "background:linear-gradient(90deg,#111520,#4b5364 46%,#0c0f16);border-radius:6px;border:2px solid #07080d;"))
+    o.push(apt_rot("apt-b", 1344, 552, 136, 12, -74, "transform-origin:6px 6px;background:linear-gradient(180deg,#5c6678 0%,#262c39 46%,#0b0e15 100%);border:2px solid #07080d;border-radius:7px;box-shadow:4px 6px 8px rgba(0,0,0,.32);"))
+    o.push(apt_rot("apt-b", 1378, 424, 138, 11, -160, "transform-origin:6px 6px;background:linear-gradient(180deg,#667184 0%,#2a303e 48%,#0b0e15 100%);border:2px solid #07080d;border-radius:7px;box-shadow:4px 6px 8px rgba(0,0,0,.32);"))
+    // Joints.
+    o.push(apt_box(1330, 540, 28, 28, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#b6c0d0 0%,#505a6c 32%,#151923 72%,#06080d 100%);border:3px solid #07080d;"))
+    o.push(apt_box(1364, 408, 30, 30, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#c5cedc 0%,#566174 32%,#171b26 72%,#06080d 100%);border:3px solid #07080d;"))
+    o.push(apt_box(1236, 366, 24, 24, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#b9c3d3 0%,#4d5769 36%,#141822 74%,#06080d 100%);border:3px solid #07080d;"))
+    // Shade neck, cone shade, glowing rim and bulb.
+    o.push(apt_box(1236, 362, 22, 16, "background:linear-gradient(90deg,#171b25,#5a6476 46%,#0b0e15);border:2px solid #07080d;border-radius:5px;transform:rotate(14deg);"))
+    o.push(apt_box(1100, 282, 360, 320, "border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,212,130,.62) 0%,rgba(255,176,78,.28) 36%,rgba(255,160,60,.08) 60%,rgba(255,150,50,0) 76%);"))
+    o.push(apt_glow(1194, 280, 340, 280, "Desk", apt_warm_soft()))
+    o.push(apt_rot("apt-b", 1196, 370, 100, 64, 7, "clip-path:polygon(30% 0,70% 0,100% 100%,0 100%);background:linear-gradient(180deg,#3b4252 0%,#1a1e29 44%,#090b11 100%);"))
+    o.push(apt_box(1200, 396, 22, 6, "border-radius:3px;background:rgba(255,240,210,.22);transform:rotate(86deg);"))
+    o.push(apt_box(1190, 422, 110, 22, "border-radius:50%;border:3px solid #06070b;background:linear-gradient(180deg,#0a0c12 0%,#272c38 52%,#0a0c12 100%);transform:rotate(7deg);"))
+    o.push(apt_box(1199, 430, 92, 14, "border-radius:50%;background:radial-gradient(ellipse at 50% 36%,#fff7d8 0%,#ffd379 38%,#ff9c38 78%,#b75a1d 100%);box-shadow:0 0 26px 10px rgba(255,176,76,.7);transform:rotate(7deg);"))
+    o.push(apt_box(1228, 432, 34, 10, "border-radius:50%;background:#fffbe8;box-shadow:0 0 16px 7px rgba(255,236,186,.82);transform:rotate(7deg);"))
+    // Cable trailing toward the desk back.
+    o.push(apt_box(1296, 590, 5, 22, "background:linear-gradient(90deg,#07080d,#343b49,#07080d);border-radius:3px;transform:rotate(142deg);"))
+    // Light cone and pools (toggle: Desk).
+    o.push(apt_glow(1020, 438, 440, 224, "Desk", "clip-path:polygon(35% 0,69% 0,100% 100%,0 100%);background:linear-gradient(180deg,rgba(255,202,116,.40) 0%,rgba(255,176,78,.15) 52%,rgba(255,160,60,0) 100%);"))
+    o.push(apt_glow(956, 562, 500, 140, "Desk", apt_warm()))
+    o.push(apt_glow(600, 752, 760, 140, "Desk", apt_warm_soft()))
+    o
+}
+
+priv fn apt_desk_objects() -> str {
+    let o = ""
+    // --- Tequila bottle ---
+    o.push(apt_box(344, 634, 110, 28, apt_shadow(".55")))
+    o.push(apt_box(370, 508, 32, 18, "background:linear-gradient(180deg,#443228 0%,#140f0e 55%,#2c1e17 100%);border:3px solid #12141a;border-radius:4px 4px 2px 2px;"))
+    o.push(apt_box(372, 524, 28, 5, "background:linear-gradient(180deg,#ffd98a,#b87529);border:2px solid #12141a;border-radius:2px;"))
+    o.push(apt_box(372, 526, 28, 40, "background:linear-gradient(90deg,#ffe2a6 0%,#e7a23d 38%,#a55819 76%,#ffd88c 100%);border:3px solid #12141a;border-radius:3px 3px 0 0;"))
+    o.push(apt_box(358, 550, 56, 22, "clip-path:polygon(28% 0,72% 0,100% 100%,0 100%);background:linear-gradient(90deg,#ffe2a6 0%,#e7a23d 38%,#a55819 76%,#ffd88c 100%);"))
+    o.push(apt_box(358, 558, 56, 90, "border-radius:8px 8px 14px 14px;background:linear-gradient(90deg,#ffe2a6 0%,#f0aa42 22%,#b8671d 52%,#8f4a16 72%,#ffd88c 100%);border:3px solid #12141a;box-shadow:inset 8px 0 0 rgba(255,244,214,.24),9px 12px 0 rgba(10,10,18,.20);"))
+    o.push(apt_box(365, 562, 5, 80, "border-radius:3px;background:rgba(255,248,226,.32);"))
+    o.push(apt_box(364, 581, 44, 48, "background:linear-gradient(180deg,#fff6e2 0%,#ecd7ae 100%);border:2px solid #12141a;border-radius:3px;"))
+    o.push(apt_sp("apt-caps", 365, 587, 42, 8, "font-size:6px;font-weight:700;letter-spacing:.04em;color:#16120f;text-align:center;", "SUDOLOCO"))
+    o.push(apt_box(387, 597, 10, 10, "background:linear-gradient(135deg,#f0a23f,#a95619);transform:rotate(45deg);border:1px solid #12141a;"))
+    o.push(apt_sp("apt-caps apt-serif", 365, 610, 42, 10, "font-size:5.5px;letter-spacing:.14em;color:#2a1c14;text-align:center;", "TEQUILA"))
+    o.push(apt_box(370, 620, 32, 4, "background:#16120f;border-radius:1px;"))
+    o.push(apt_sp("apt-caps", 365, 625, 42, 6, "font-size:4.4px;letter-spacing:.11em;color:#b56d22;text-align:center;", "ANEJO"))
+    // --- Caballito glass ---
+    o.push(apt_box(424, 638, 74, 18, apt_shadow(".45")))
+    o.push(apt_box(431, 582, 44, 66, "clip-path:polygon(9px 0,100% 0,84% 100%,16% 100%);background:#12141a;"))
+    o.push(apt_box(437, 585, 32, 59, "clip-path:polygon(7px 0,100% 0,80% 100%,20% 100%);background:linear-gradient(90deg,rgba(255,255,255,.36) 0%,rgba(200,228,240,.18) 48%,rgba(255,255,255,.34) 100%);"))
+    o.push(apt_box(442, 610, 22, 30, "clip-path:polygon(2px 0,100% 0,78% 100%,22% 100%);background:linear-gradient(180deg,#ffd27e 0%,#dd8a31 58%,#9c521d 100%);"))
+    o.push(apt_box(431, 579, 44, 8, "border-radius:50%;border:3px solid #12141a;background:rgba(255,255,255,.26);"))
+    o.push(apt_box(442, 592, 4, 36, "border-radius:2px;background:rgba(255,255,255,.44);transform:skewX(-5deg);"))
+    o.push(apt_box(435, 646, 36, 4, "border-radius:2px;background:#12141a;"))
+    // --- Books and pencil on the desk's front-left corner ---
+    o.push(apt_box(250, 650, 132, 30, apt_shadow(".42")))
+    o.push(apt_rot("apt-b", 262, 650, 112, 15, -2, "border-radius:3px;background:linear-gradient(180deg,#243748 0%,#142330 44%,#f1e2c6 46%,#f1e2c6 66%,#c7af8a 68%,#8f7758 100%);border:3px solid #12141a;"))
+    o.push(apt_rot("apt-b", 268, 636, 96, 15, 2, "border-radius:3px;background:linear-gradient(180deg,#c2543a 0%,#8e3527 44%,#f4e5ca 46%,#f4e5ca 66%,#d2b992 68%,#a58a64 100%);border:3px solid #12141a;"))
+    o.push(apt_rot("apt-b", 278, 632, 76, 4, -4, "border-radius:2px;background:linear-gradient(90deg,#12141a 0 8%,#ffbf5c 8% 88%,#f4c6a4 88% 100%);border:1px solid #12141a;"))
+    // --- Phone near the laptop ---
+    o.push(apt_box(876, 654, 90, 22, apt_shadow(".38")))
+    o.push(apt_rot("apt-b", 884, 648, 76, 18, -2, "border-radius:6px;background:linear-gradient(180deg,#4a5262 0%,#121621 60%,#07090f 100%);border:2px solid #06070d;box-shadow:0 3px 0 rgba(8,9,16,.4);"))
+    o.push(apt_box(891, 651, 62, 11, "border-radius:2px;background:linear-gradient(110deg,#173850 0%,#2f99bd 52%,#ffcf7c 100%);transform:rotate(-2deg);"))
+    o.push(apt_box(885, 651, 5, 5, "border-radius:50%;background:#5e6a7d;"))
+    // --- Coffee mug with steam ---
+    o.push(apt_box(1420, 646, 92, 22, apt_shadow(".48")))
+    o.push(apt_box(1470, 618, 24, 26, "border:6px solid #12141a;border-left:none;border-radius:0 16px 16px 0;background:transparent;transform:rotate(-4deg);"))
+    o.push(apt_box(1432, 610, 46, 46, "border-radius:5px 5px 13px 13px;background:linear-gradient(90deg,#fff3dc 0%,#ecd3a9 55%,#b68e61 100%);border:3px solid #12141a;box-shadow:inset 8px 0 0 rgba(255,255,255,.32);"))
+    o.push(apt_box(1436, 605, 38, 10, "border-radius:50%;border:2px solid #12141a;background:radial-gradient(ellipse at center,#6b3a22 0%,#34180f 70%,#1d0d09 100%);"))
+    o.push(apt_box(1441, 611, 11, 30, "border-radius:6px;background:rgba(255,255,255,.26);"))
+    o.push(apt_box(1432, 628, 46, 5, "background:repeating-linear-gradient(90deg,#ffbd5c 0 6px,#d85d4a 6px 12px,#27384a 12px 18px);opacity:.86;"))
+    o.push(apt_box(1442, 576, 3, 20, "border-radius:2px;background:rgba(255,248,232,.5);transform:rotate(-10deg);"))
+    o.push(apt_box(1453, 570, 3, 25, "border-radius:2px;background:rgba(255,248,232,.4);transform:rotate(7deg);"))
+    o.push(apt_box(1465, 578, 3, 18, "border-radius:2px;background:rgba(255,248,232,.45);transform:rotate(14deg);"))
+    // --- Pen cup ---
+    o.push(apt_box(1484, 540, 36, 62, "clip-path:polygon(8% 0,92% 0,84% 100%,16% 100%);background:#12141a;"))
+    o.push(apt_box(1487, 543, 30, 55, "clip-path:polygon(6% 0,94% 0,82% 100%,18% 100%);background:linear-gradient(90deg,#50586a 0%,#202532 46%,#0b0e15 100%);"))
+    o.push(apt_rot("apt-b", 1487, 505, 5, 46, -9, "border-radius:3px;background:linear-gradient(90deg,#ffbf5c,#ff8a2e);border:1px solid #12141a;"))
+    o.push(apt_rot("apt-b", 1496, 508, 5, 44, 4, "border-radius:3px;background:linear-gradient(90deg,#56cfe2,#1c7a9a);border:1px solid #12141a;"))
+    o.push(apt_rot("apt-b", 1504, 502, 5, 50, -3, "border-radius:3px;background:linear-gradient(90deg,#fff0d2,#c7ad87);border:1px solid #12141a;"))
+    o.push(apt_rot("apt-b", 1511, 512, 5, 40, 11, "border-radius:3px;background:linear-gradient(90deg,#ff7ba6,#b83463);border:1px solid #12141a;"))
+    o.push(apt_box(1492, 548, 22, 3, "background:rgba(255,190,100,.5);border-radius:2px;"))
+    // --- Succulent in a cream pot ---
+    o.push(apt_box(1524, 600, 64, 18, apt_shadow(".45")))
+    o.push(apt_box(1528, 556, 50, 48, "clip-path:polygon(12% 0,88% 0,78% 100%,22% 100%);background:linear-gradient(100deg,#f4e2c0 0%,#c8a476 56%,#8e6a48 100%);border:3px solid #12141a;"))
+    o.push(apt_box(1524, 552, 58, 11, "border-radius:6px;background:linear-gradient(180deg,#fff2da,#d2b489);border:3px solid #12141a;"))
+    o.push(apt_leaf(1532, 534, 26, 13, -42, "background:linear-gradient(135deg,#8fb17c,#31553f);border:2px solid #12141a;"))
+    o.push(apt_leaf(1546, 528, 26, 14, -12, "background:linear-gradient(135deg,#a7c68f,#3c6148);border:2px solid #12141a;"))
+    o.push(apt_leaf(1546, 534, 28, 13, 20, "background:linear-gradient(135deg,#86a875,#2c4f3b);border:2px solid #12141a;"))
+    o.push(apt_leaf(1534, 542, 24, 12, 56, "background:linear-gradient(135deg,#73986c,#254434);border:2px solid #12141a;"))
+    o.push(apt_leaf(1548, 536, 22, 12, 88, "background:linear-gradient(135deg,#b7d09d,#44694f);border:2px solid #12141a;"))
+    o.push(apt_box(1548, 534, 7, 7, "border-radius:50%;background:#ff92ad;border:2px solid #12141a;"))
+    // --- Desk ephemera: papers, coffee ring, clipped notes ---
+    o.push(apt_rot("apt-b", 1340, 660, 94, 14, -3, "border-radius:2px;background:linear-gradient(180deg,#fbf3e2,#e6d4b4);border:2px solid #12141a;box-shadow:4px 5px 0 rgba(10,10,18,.2);"))
+    o.push(apt_box(1350, 664, 44, 2, "background:rgba(20,22,30,.45);transform:rotate(-3deg);"))
+    o.push(apt_box(1350, 668, 28, 2, "background:rgba(20,22,30,.3);transform:rotate(-3deg);"))
+    o.push(apt_rot("apt-b", 1368, 656, 80, 14, 2, "border-radius:2px;background:linear-gradient(180deg,#fff6e7,#ecdcc0);border:2px solid #12141a;"))
+    o.push(apt_box(1378, 660, 34, 5, "background:linear-gradient(90deg,#2c4a58 0 30%,#ffbf5c 30% 60%,#ff5a8d 60% 100%);transform:rotate(2deg);"))
+    o.push(apt_box(1168, 650, 56, 15, "border-radius:50%;border:3px solid rgba(120,80,44,.30);transform:rotate(-3deg);"))
+    // Stray clips and a folded sticky note near the bottle.
+    o.push(apt_rot("apt-b", 340, 622, 28, 22, -8, "background:linear-gradient(160deg,#ffd88a,#f0aa4b);border:2px solid #12141a;box-shadow:3px 4px 0 rgba(10,10,18,.22);"))
+    o.push(apt_box(346, 630, 14, 2, "background:rgba(20,22,30,.5);transform:rotate(-8deg);"))
+    o
+}
+
+priv fn apt_desk_light() -> str {
+    let o = ""
+    // Cool diagonal sky spill across the floor and desk edge.
+    o.push(apt_box(0, 0, 1600, 900, "clip-path:polygon(640px 566px,1600px 560px,1600px 900px,560px 900px);background:linear-gradient(118deg,rgba(112,190,255,.08) 0%,rgba(112,190,255,0) 46%);"))
+    // Neon underglow stripes on the desk lip and sill.
+    o.push(apt_box(258, 679, 920, 3, "background:linear-gradient(90deg,rgba(255,84,148,0),rgba(255,84,148,.36) 36%,rgba(255,196,108,.4) 68%,rgba(255,84,148,0));"))
+    // Final ink vignette for depth.
+    o.push(apt_box(0, 0, 1600, 900, "background:radial-gradient(ellipse at 48% 44%,rgba(8,10,18,0) 46%,rgba(8,10,18,.24) 82%,rgba(6,8,15,.5) 100%);"))
+    o.push(apt_box(0, 0, 1600, 900, "background:linear-gradient(180deg,rgba(8,10,18,.20) 0%,rgba(8,10,18,0) 13%,rgba(8,10,18,0) 84%,rgba(8,10,18,.32) 100%);"))
+    o
+}
+
+// ===========================================================================
+// KITCHEN VIEW — fluted island, linear pendant, back run, left city window
+// ===========================================================================
+
+priv fn apt_kitchen() -> str {
+    let o = ""
+    o.push(apt_kitchen_base())
+    o.push(apt_kitchen_left())
+    o.push(apt_kitchen_backsplash())
+    o.push(apt_kitchen_run())
+    o.push(apt_kitchen_upper())
+    o.push(apt_kitchen_door())
+    o.push(apt_kitchen_island())
+    o.push(apt_kitchen_light())
+    o
+}
+
+priv fn apt_kitchen_base() -> str {
+    let o = ""
+    // Back wall.
+    o.push(apt_box(410, 0, 1190, 716, "background:radial-gradient(ellipse at 56% 24%,rgba(255,214,144,.46) 0%,rgba(255,200,120,0) 54%),linear-gradient(180deg,#f8eedb 0%,#efdcba 52%,#d9be96 100%);"))
+    // Left wall pieces around the window opening (x54..354, y152..538).
+    o.push(apt_box(0, 0, 412, 156, "background:linear-gradient(100deg,#dcc39e 0%,#f1dfc0 100%);"))
+    o.push(apt_box(0, 536, 412, 364, "background:linear-gradient(180deg,#ead6b6 0%,#d9bd97 48%,#bf9e76 100%);"))
+    o.push(apt_box(0, 152, 56, 388, "background:linear-gradient(90deg,#cfb28a 0%,#edd9b8 100%);"))
+    o.push(apt_box(352, 152, 60, 388, "background:linear-gradient(90deg,#f3e2c4 0%,#d8bc94 100%);"))
+    o.push(apt_halftone(0, 0, 400, 690, "0.14", "polygon(0 0,100% 0,100% 100%,0 100%)"))
+    // Ceiling wedge and ink cornice.
+    o.push(apt_box(0, 0, 1600, 152, "clip-path:polygon(0 0,100% 0,100% 62px,412px 126px,0 92px);background:radial-gradient(ellipse at 55% 34%,rgba(255,226,174,.68) 0%,rgba(255,208,140,0) 62%),linear-gradient(180deg,#fdf5e4 0%,#f0dbb8 70%,#d8bb92 100%);"))
+    o.push(apt_box(0, 0, 1600, 152, "clip-path:polygon(0 92px,412px 126px,1600px 62px,1600px 68px,412px 132px,0 98px);background:#12141a;"))
+    o.push(apt_box(0, 0, 1600, 152, "clip-path:polygon(0 98px,412px 132px,1600px 68px,1600px 72px,412px 136px,0 102px);background:rgba(255,246,228,.45);"))
+    // Floor with perspective tile seams.
+    o.push(apt_box(0, 684, 1600, 216, "clip-path:polygon(0 32px,412px 0,1600px 0,1600px 216px,0 216px);background:linear-gradient(180deg,rgba(20,16,28,.30) 0%,rgba(20,16,28,0) 16%),repeating-linear-gradient(94deg,rgba(40,32,38,0) 0 148px,rgba(40,32,38,.13) 148px 152px),repeating-linear-gradient(0deg,rgba(40,32,38,0) 0 58px,rgba(40,32,38,.10) 58px 61px),linear-gradient(180deg,#e0cbae 0%,#c6aa88 38%,#9c8171 72%,#6d5a5d 100%);"))
+    // Baseboards.
+    o.push(apt_box(404, 672, 1196, 24, "background:linear-gradient(180deg,#fff3dd 0%,#e0c59e 52%,#bd9b72 100%);border-top:4px solid #12141a;"))
+    o.push(apt_box(0, 676, 418, 22, "transform-origin:left center;transform:rotate(-4.44deg);background:linear-gradient(180deg,#fff3dd 0%,#e0c59e 52%,#bd9b72 100%);border-top:4px solid #12141a;"))
+    o
+}
+
+priv fn apt_kitchen_left() -> str {
+    let o = ""
+    o.push(apt_glass("kitchen", 54, 152, 300, 386, 2, 1))
+    // Jambs, lintel, sill and folded linen curtain.
+    o.push(apt_box(42, 136, 324, 18, "background:linear-gradient(180deg,#fbf0dc,#d8bc94);border:3px solid #12141a;"))
+    o.push(apt_box(38, 138, 17, 412, "background:linear-gradient(90deg,#f9ecd4,#d8bb92);border:3px solid #12141a;"))
+    o.push(apt_box(353, 138, 17, 412, "background:linear-gradient(90deg,#e8d1ad,#c5a47a);border:3px solid #12141a;"))
+    o.push(apt_box(32, 538, 342, 24, "background:linear-gradient(180deg,#fff5e2 0%,#f0dcba 48%,#c9a57a 52%,#987350 100%);border:4px solid #12141a;box-shadow:0 12px 0 rgba(8,9,16,.28);"))
+    o.push(apt_box(44, 146, 34, 390, "background:repeating-linear-gradient(93deg,#f8ead2 0 6px,#d7ba90 6px 10px,#fff3de 10px 16px,#c5a577 16px 20px);border-right:3px solid #12141a;opacity:.96;"))
+    // Slim console under the window, fluted and warm.
+    o.push(apt_box(18, 674, 380, 34, apt_shadow(".42")))
+    o.push(apt_box(38, 606, 332, 62, "background:repeating-linear-gradient(90deg,#f3e4ca 0 10px,#cfb38c 10px 14px,#ad8c64 14px 17px);border:3px solid #12141a;border-top:none;"))
+    o.push(apt_box(28, 588, 352, 20, "background:linear-gradient(180deg,#fff5e3 0%,#dcb98c 56%,#a67c54 100%);border:3px solid #12141a;box-shadow:0 8px 0 rgba(8,9,16,.24);"))
+    o.push(apt_box(48, 666, 12, 38, "background:linear-gradient(90deg,#2b303c,#0a0c12);border-radius:0 0 4px 4px;"))
+    o.push(apt_box(346, 666, 12, 38, "background:linear-gradient(90deg,#2b303c,#0a0c12);border-radius:0 0 4px 4px;"))
+    // Books and a small speaker on the console.
+    let cbw: [i64; 5] = [17, 22, 14, 24, 18]
+    let cbh: [i64; 5] = [52, 66, 44, 70, 58]
+    let cbc: [str; 5] = ["#243a48", "#c45a3f", "#edd8b2", "#355a50", "#d29042"]
+    let cbx = 54
+    for i in 0..5u64 {
+        let w = cbw[i]
+        let h = cbh[i]
+        let col = cbc[i]
+        o.push(apt_box(cbx, 588 - h, w, h, "background:linear-gradient(90deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,0) 30%,rgba(0,0,0,.22) 100%),linear-gradient(180deg,$col 0%,#12141a 130%);border:3px solid #12141a;border-radius:2px;"))
+        o.push(apt_box(cbx + 3, 588 - h + 10, w - 6, 3, "background:rgba(255,238,210,.62);"))
+        cbx += w + 3
+    }
+    // Vase with eucalyptus branches in front of the glass.
+    o.push(apt_box(284, 520, 48, 68, "border-radius:10px 10px 20px 20px;background:linear-gradient(100deg,#4c5564 0%,#1d222e 52%,#0b0e15 100%);border:3px solid #12141a;box-shadow:inset 8px 0 0 rgba(255,255,255,.15);"))
+    o.push(apt_rot("apt-b", 304, 420, 6, 106, -10, "transform-origin:bottom center;background:linear-gradient(90deg,#4a765b,#1f3b2e);border-radius:3px;"))
+    o.push(apt_rot("apt-b", 310, 398, 5, 126, 8, "transform-origin:bottom center;background:linear-gradient(90deg,#588468,#244234);border-radius:3px;"))
+    o.push(apt_rot("apt-b", 306, 440, 5, 84, -28, "transform-origin:bottom center;background:linear-gradient(90deg,#4a765b,#1f3b2e);border-radius:3px;"))
+    o.push(apt_leaf(272, 430, 24, 13, -48, "background:linear-gradient(135deg,#8fb388,#385c44);border:2px solid #12141a;"))
+    o.push(apt_leaf(294, 402, 26, 14, -18, "background:linear-gradient(135deg,#a5c398,#42684d);border:2px solid #12141a;"))
+    o.push(apt_leaf(318, 392, 24, 13, 26, "background:linear-gradient(135deg,#84a67f,#33553f);border:2px solid #12141a;"))
+    o.push(apt_leaf(326, 424, 26, 13, 52, "background:linear-gradient(135deg,#96b88d,#3b6047);border:2px solid #12141a;"))
+    o.push(apt_leaf(250, 468, 24, 12, -68, "background:linear-gradient(135deg,#78996f,#2a4938);border:2px solid #12141a;"))
+    o.push(apt_leaf(334, 458, 24, 12, 66, "background:linear-gradient(135deg,#8aac82,#345842);border:2px solid #12141a;"))
+    // Cool city spill from the window across the floor.
+    o.push(apt_box(0, 690, 520, 210, "clip-path:polygon(54px 0,370px 0,520px 210px,0 210px);background:linear-gradient(180deg,rgba(96,176,255,.20) 0%,rgba(96,176,255,0) 82%);"))
+    o
+}
+
+priv fn apt_kitchen_backsplash() -> str {
+    let o = ""
+    // Terracotta tile backsplash.
+    o.push(apt_box(548, 388, 754, 162, "background:repeating-linear-gradient(0deg,rgba(112,78,52,.20) 0 2px,rgba(112,78,52,0) 2px 27px),repeating-linear-gradient(90deg,rgba(112,78,52,0) 0 62px,rgba(112,78,52,.14) 62px 64px),linear-gradient(180deg,#efd0ac 0%,#dcb690 48%,#c79d79 100%);"))
+    // Shadow and amber strip under the wall cabinets.
+    o.push(apt_box(548, 386, 464, 16, "background:linear-gradient(180deg,rgba(8,10,16,.52) 0%,rgba(8,10,16,.12) 70%,rgba(8,10,16,0) 100%);"))
+    o.push(apt_glow(552, 400, 452, 130, "Kitchen", "background:radial-gradient(ellipse at 50% 8%,rgba(255,208,124,.56) 0%,rgba(255,186,92,.20) 46%,rgba(255,176,80,0) 74%);"))
+    o.push(apt_box(560, 401, 438, 5, "border-radius:3px;background:linear-gradient(90deg,#ffd995,#fff3cd 50%,#ffc56e);box-shadow:0 0 18px 6px rgba(255,190,96,.62);"))
+    // Open shelf niche.
+    o.push(apt_box(1004, 176, 296, 210, "background:radial-gradient(ellipse at 50% 22%,rgba(255,206,124,.34) 0%,rgba(255,196,110,0) 60%),repeating-linear-gradient(90deg,rgba(20,20,28,.22) 0 2px,rgba(20,20,28,0) 2px 48px),repeating-linear-gradient(0deg,rgba(20,20,28,.22) 0 2px,rgba(20,20,28,0) 2px 48px),linear-gradient(180deg,#6d5148 0%,#8f6a56 54%,#6a4d43 100%);border:4px solid #12141a;box-shadow:inset 0 18px 24px rgba(8,9,16,.36);"))
+    for s in 0..2u64 {
+        let sy = 250 + s.to_i64() * 68
+        o.push(apt_box(1000, sy, 304, 13, "background:linear-gradient(180deg,#e2b77e 0%,#a87545 56%,#6c492c 100%);border:3px solid #12141a;box-shadow:0 7px 0 rgba(8,9,16,.3);"))
+        // jars on each shelf
+        for j in 0..5u64 {
+            let jx = 1022 + j.to_i64() * 54 + (s.to_i64() * 11)
+            let jh = 34 + (j.to_i64() * 7 + s.to_i64() * 5) % 16
+            let jy = sy - jh
+            let jc = if j % 3u64 == 0u64 { "linear-gradient(90deg,rgba(255,224,170,.75),rgba(214,144,70,.6))" } else if j % 3u64 == 1u64 { "linear-gradient(90deg,rgba(190,232,228,.7),rgba(92,152,160,.56))" } else { "linear-gradient(90deg,rgba(255,240,214,.7),rgba(206,172,128,.56))" }
+            o.push(apt_box(jx, jy, 30, jh, "border-radius:5px 5px 8px 8px;border:3px solid #12141a;background:$jc;box-shadow:inset 5px 0 0 rgba(255,255,255,.25);"))
+            o.push(apt_box(jx - 2, jy - 5, 34, 7, "border-radius:3px;background:linear-gradient(180deg,#4a5261,#131721);border:2px solid #0a0c12;"))
+            o.push(apt_box(jx + 5, jy + 8, 18, 9, "background:rgba(255,251,238,.72);border-radius:2px;"))
+        }
+        if s == 1u64 {
+            o.push(apt_box(1238, sy - 22, 52, 22, "border-radius:50%;background:linear-gradient(180deg,#f0dfc0,#b9956a);border:3px solid #12141a;"))
+            o.push(apt_box(1248, sy - 34, 32, 14, "border-radius:50%;background:linear-gradient(180deg,#fff2d8,#c8a67a);border:3px solid #12141a;"))
+        } else {
+            o.push(apt_leaf(1224, sy - 24, 34, 17, -24, "background:linear-gradient(135deg,#8db182,#355a42);border:2px solid #12141a;"))
+            o.push(apt_leaf(1248, sy - 30, 34, 17, 20, "background:linear-gradient(135deg,#a3c092,#446a4f);border:2px solid #12141a;"))
+            o.push(apt_box(1236, sy - 16, 24, 16, "clip-path:polygon(10% 0,90% 0,78% 100%,22% 100%);background:linear-gradient(100deg,#4c5362,#151923);border:2px solid #12141a;"))
+        }
+    }
+    o
+}
+
+priv fn apt_kitchen_run() -> str {
+    let o = ""
+    // Fridge at the left end of the gallery run.
+    o.push(apt_box(404, 726, 160, 34, apt_shadow(".45")))
+    o.push(apt_box(422, 230, 122, 512, "border-radius:6px;background:linear-gradient(90deg,#fff6e6 0%,#eedab9 56%,#caaa80 100%);border:4px solid #12141a;box-shadow:inset 11px 0 0 rgba(255,255,255,.28),12px 14px 0 rgba(8,9,16,.20);"))
+    o.push(apt_box(426, 352, 114, 4, "background:#12141a;"))
+    o.push(apt_box(528, 368, 8, 92, "border-radius:4px;background:linear-gradient(90deg,#3c4352,#0c0f16);border:2px solid #06070b;"))
+    o.push(apt_box(528, 472, 8, 88, "border-radius:4px;background:linear-gradient(90deg,#3c4352,#0c0f16);border:2px solid #06070b;"))
+    // Fridge magnets, notes and a takeaway menu.
+    o.push(apt_rot("apt-b", 448, 264, 40, 46, -5, "background:#fff6e8;border:2px solid #12141a;box-shadow:4px 5px 0 rgba(10,10,18,.2);"))
+    o.push(apt_box(453, 270, 30, 26, "background:linear-gradient(160deg,#37506a,#172437 62%,#ffbf5c 62% 70%,#182030 70%);border:1px solid #12141a;"))
+    o.push(apt_rot("apt-b", 492, 252, 32, 32, 5, "background:linear-gradient(160deg,#ffd88a,#f0aa4b);border:2px solid #12141a;box-shadow:3px 4px 0 rgba(10,10,18,.2);"))
+    o.push(apt_box(498, 260, 18, 2, "background:rgba(20,22,30,.55);transform:rotate(5deg);"))
+    o.push(apt_box(498, 267, 12, 2, "background:rgba(20,22,30,.4);transform:rotate(5deg);"))
+    o.push(apt_rot("apt-b", 450, 426, 44, 58, 3, "background:linear-gradient(180deg,#f8ead2,#dec49e);border:2px solid #12141a;box-shadow:4px 5px 0 rgba(10,10,18,.2);"))
+    o.push(apt_sp("apt-caps", 456, 434, 34, 8, "font-size:6px;letter-spacing:.08em;color:#1a1c24;text-align:center;", "NOODLES"))
+    o.push(apt_box(458, 448, 28, 2, "background:rgba(20,22,30,.45);"))
+    o.push(apt_box(458, 454, 20, 2, "background:rgba(20,22,30,.35);"))
+    o.push(apt_box(458, 464, 24, 12, "border:2px solid #d1543e;border-radius:2px;"))
+    o.push(apt_box(482, 304, 16, 16, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd27a,#d88a2c);border:2px solid #12141a;"))
+    o.push(apt_box(500, 398, 14, 14, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff8fb0,#c33f6c);border:2px solid #12141a;"))
+    o.push(apt_box(474, 560, 22, 20, "border-radius:50%;background:linear-gradient(160deg,#7a8fa8,#2d3f54);border:2px solid #12141a;"))
+    // Wall cabinet over the fridge.
+    o.push(apt_box(422, 156, 122, 68, "background:linear-gradient(180deg,#fbf1de 0%,#e5ccA6 100%);border:4px solid #12141a;border-radius:3px;box-shadow:0 9px 0 rgba(8,9,16,.25);"))
+    o.push(apt_box(428, 164, 110, 5, "background:rgba(255,255,255,.4);"))
+    o.push(apt_box(526, 202, 8, 16, "border-radius:3px;background:#1a1e29;"))
+    // Base cabinet doors and drawers.
+    for i in 0..4u64 {
+        let x = 550 + i.to_i64() * 188
+        o.push(apt_box(x, 590, 184, 154, "background:linear-gradient(180deg,#faefdc 0%,#e7cfab 58%,#caa87e 100%);border:3px solid #12141a;box-shadow:inset 6px 0 0 rgba(255,255,255,.26);"))
+        o.push(apt_box(x + 3, 636, 178, 3, "background:rgba(18,20,26,.55);"))
+        o.push(apt_box(x + 3, 692, 178, 3, "background:rgba(18,20,26,.45);"))
+        o.push(apt_box(x + 80, 604, 24, 5, "border-radius:3px;background:linear-gradient(180deg,#4e5667,#10131c);"))
+        o.push(apt_box(x + 80, 652, 24, 5, "border-radius:3px;background:linear-gradient(180deg,#4e5667,#10131c);"))
+    }
+    o.push(apt_box(548, 744, 754, 18, "background:linear-gradient(180deg,#2a2e3a 0%,#0b0e15 100%);"))
+    // Countertop slab.
+    o.push(apt_box(538, 706, 774, 22, "background:linear-gradient(180deg,rgba(8,9,16,.5),rgba(8,9,16,0));"))
+    o.push(apt_box(536, 548, 778, 34, "background:linear-gradient(180deg,#fffaf0 0%,#f4e6cf 58%,#d9c09a 100%);border-top:4px solid #12141a;border-bottom:4px solid #12141a;box-shadow:0 9px 0 rgba(8,9,16,.30),inset 0 6px 0 rgba(255,255,255,.55);"))
+    o.push(apt_box(540, 578, 770, 8, "background:linear-gradient(180deg,#c8a67a,#96714d);"))
+    // Induction hob with four burners.
+    o.push(apt_box(590, 534, 182, 22, "border-radius:5px;background:linear-gradient(180deg,#353b48 0%,#0d1017 100%);border:2px solid #12141a;box-shadow:inset 0 3px 0 rgba(255,255,255,.12);"))
+    o.push(apt_box(606, 540, 26, 10, "border-radius:50%;border:2px solid rgba(204,216,228,.55);"))
+    o.push(apt_box(640, 540, 24, 10, "border-radius:50%;border:2px solid rgba(204,216,228,.55);"))
+    o.push(apt_box(674, 540, 22, 10, "border-radius:50%;border:2px solid rgba(204,216,228,.55);"))
+    o.push(apt_box(704, 541, 20, 8, "border-radius:50%;border:2px solid rgba(204,216,228,.45);"))
+    o.push(apt_box(746, 540, 5, 5, "border-radius:50%;background:#ff5a78;box-shadow:0 0 8px 3px rgba(255,90,120,.6);"))
+    // Oven under the hob.
+    o.push(apt_box(594, 600, 172, 142, "border-radius:4px;background:linear-gradient(180deg,#333947 0%,#0c0f16 38%,#1b202c 100%);border:4px solid #12141a;box-shadow:inset 0 4px 0 rgba(255,255,255,.10);"))
+    o.push(apt_box(604, 612, 152, 10, "border-radius:5px;background:linear-gradient(180deg,#eef0f2 0%,#7c8696 46%,#2a303c 100%);border:2px solid #06070b;"))
+    o.push(apt_box(614, 640, 132, 60, "border-radius:4px;background:linear-gradient(180deg,#141a26 0%,#334358 55%,#10141e 100%);border:3px solid #06070b;box-shadow:inset 0 0 0 2px rgba(255,255,255,.06);"))
+    o.push(apt_box(620, 648, 48, 4, "border-radius:2px;background:rgba(255,198,110,.5);transform:rotate(-12deg);"))
+    o.push(apt_box(628, 720, 14, 14, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#687286,#1a1f2a);border:2px solid #06070b;"))
+    o.push(apt_box(682, 720, 14, 14, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#687286,#1a1f2a);border:2px solid #06070b;"))
+    o.push(apt_box(736, 720, 14, 14, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#687286,#1a1f2a);border:2px solid #06070b;"))
+    // Sink inset and gooseneck mixer on the counter.
+    o.push(apt_box(1016, 546, 190, 38, "clip-path:polygon(14px 0,100% 3px,96% 100%,0 94%);background:linear-gradient(180deg,#7a8793 0%,#b1b9bf 34%,#dde0df 70%,#8a959e 100%);border:3px solid #12141a;"))
+    o.push(apt_box(1026, 551, 170, 23, "clip-path:polygon(12px 0,100% 0,94% 100%,0 100%);background:linear-gradient(180deg,#36414e 0%,#6f7d8a 60%,#a7b0b7 100%);"))
+    o.push(apt_box(1108, 534, 28, 16, "border-radius:6px;background:linear-gradient(180deg,#3d4351,#0c0f16);border:2px solid #06070b;"))
+    o.push(apt_box(1117, 486, 10, 52, "background:linear-gradient(90deg,#07090e,#3b4250 50%,#07090e);border-radius:4px;"))
+    o.push("<div class='apt-a' style='left:1117px;top:452px;width:60px;height:50px;border:8px solid #12141a;border-bottom:none;border-radius:32px 32px 0 0;box-shadow:inset 3px 0 0 rgba(255,255,255,.14);'></div>")
+    o.push(apt_box(1168, 474, 14, 14, "border-radius:3px;background:linear-gradient(90deg,#07090e,#3b4250);"))
+    o.push(apt_rot("apt-b", 1140, 502, 28, 8, 20, "border-radius:4px;background:linear-gradient(180deg,#4d5566,#10131c);border:2px solid #06070b;"))
+    // Cutting board, citrus bowl and a linen towel on the counter.
+    o.push(apt_box(850, 476, 84, 74, "border-radius:8px;background:linear-gradient(110deg,#e0b27c 0%,#bd8650 56%,#8b5c35 100%);border:3px solid #12141a;box-shadow:6px 7px 0 rgba(8,9,16,.22);"))
+    o.push(apt_box(879, 484, 26, 10, "border-radius:50%;background:#3a2a22;border:2px solid #12141a;"))
+    o.push(apt_box(772, 530, 68, 22, "border-radius:0 0 50% 50%;background:linear-gradient(180deg,#f2e4cc 0%,#c9a77b 60%,#8f6c48 100%);border:3px solid #12141a;"))
+    o.push(apt_box(782, 520, 22, 22, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe48c,#f2b23a 62%,#c47a1e);border:2px solid #12141a;"))
+    o.push(apt_box(800, 514, 22, 22, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe48c,#f2b23a 62%,#c47a1e);border:2px solid #12141a;"))
+    o.push(apt_box(814, 524, 20, 20, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffdf7a,#eaa52e 62%,#b96d1c);border:2px solid #12141a;"))
+    o.push(apt_leaf(806, 506, 18, 9, -28, "background:linear-gradient(135deg,#6f9f6f,#2f5a3e);border:2px solid #12141a;"))
+    o.push(apt_box(952, 536, 66, 14, "border-radius:3px;background:repeating-linear-gradient(90deg,#f5e8d2 0 9px,#d7b588 9px 12px,#b98752 12px 17px);border:2px solid #12141a;"))
+    o
+}
+
+priv fn apt_kitchen_upper() -> str {
+    let o = ""
+    // Wall cabinets: three warm cream doors.
+    for i in 0..3u64 {
+        let x = 552 + i.to_i64() * 150
+        o.push(apt_box(x, 178, 146, 204, "background:linear-gradient(180deg,#fcf3e2 0%,#eed8b5 62%,#d4b78e 100%);border:4px solid #12141a;box-shadow:inset 7px 0 0 rgba(255,255,255,.30);"))
+        o.push(apt_box(x + 10, 190, 126, 6, "background:rgba(255,255,255,.45);"))
+        o.push(apt_box(x - 2, 356, 18, 6, "border-radius:3px;background:linear-gradient(180deg,#4d5668,#10131c);"))
+        o.push(apt_box(x + 130, 356, 18, 6, "border-radius:3px;background:linear-gradient(180deg,#4d5668,#10131c);"))
+    }
+    o.push(apt_box(544, 166, 462, 16, "background:linear-gradient(180deg,#fff5e4 0%,#dcc09a 100%);border:3px solid #12141a;box-shadow:0 10px 0 rgba(8,9,16,.3);"))
+    // Linear pendant suspended over the island.
+    o.push(apt_box(572, 0, 4, 264, "background:linear-gradient(90deg,#0a0c12,#3c4352,#0a0c12);"))
+    o.push(apt_box(928, 0, 4, 256, "background:linear-gradient(90deg,#0a0c12,#3c4352,#0a0c12);"))
+    o.push(apt_box(560, 0, 28, 8, "background:linear-gradient(180deg,#3c4352,#0e1017);border-radius:0 0 4px 4px;"))
+    o.push(apt_box(916, 0, 28, 8, "background:linear-gradient(180deg,#3c4352,#0e1017);border-radius:0 0 4px 4px;"))
+    o.push(apt_rot("apt-b", 474, 256, 540, 22, -1, "border-radius:11px;background:linear-gradient(180deg,#3a4150 0%,#171b25 48%,#090b11 100%);border:3px solid #06070b;box-shadow:0 9px 12px rgba(0,0,0,.35);"))
+    o.push(apt_glow(470, 274, 548, 18, "Kitchen", "border-radius:9px;background:linear-gradient(90deg,#ffcf7c 0%,#fff2c6 50%,#ffc56c 100%);box-shadow:0 0 14px 3px rgba(255,184,84,.55),0 8px 22px 5px rgba(255,170,70,.22);"))
+    // Small recessed gallery spots near the door.
+    o.push(apt_box(1434, 84, 88, 16, "border-radius:8px;background:linear-gradient(180deg,#353c4a 0%,#0c0f16 60%,#07090e 100%);border:2px solid #06070b;"))
+    o.push(apt_box(1458, 98, 40, 14, "border-radius:0 0 18px 18px;background:radial-gradient(ellipse at 50% 20%,#fff6d8 0%,#ffd27c 48%,#ff9f3c 100%);box-shadow:0 0 24px 9px rgba(255,180,84,.66);"))
+    o
+}
+
+priv fn apt_kitchen_door() -> str {
+    let o = ""
+    // Warm light wash on the entry wall (toggle: Gallery).
+    o.push(apt_glow(1300, 60, 300, 500, "Gallery", "background:radial-gradient(ellipse at 50% 18%,rgba(255,208,128,.42) 0%,rgba(255,188,96,.14) 48%,rgba(255,176,80,0) 76%);"))
+    o.push(apt_glow(1270, 40, 330, 190, "Gallery", apt_warm_soft()))
+    o.push(apt_glow(1250, 690, 350, 200, "Gallery", apt_warm_soft()))
+    // Door frame and sage-cream leaf.
+    o.push(apt_box(1376, 122, 194, 654, "background:linear-gradient(90deg,#f5e5ca 0%,#d9be96 100%);border:4px solid #12141a;box-shadow:12px 14px 0 rgba(8,9,16,.22);"))
+    o.push(apt_box(1394, 140, 160, 618, "background:linear-gradient(100deg,#fff5e4 0%,#eed9b7 58%,#d4b68b 100%);border:4px solid #12141a;"))
+    o.push(apt_box(1414, 166, 120, 244, "border:2px solid rgba(18,20,26,.30);border-radius:2px;"))
+    o.push(apt_box(1414, 442, 120, 276, "border:2px solid rgba(18,20,26,.30);border-radius:2px;"))
+    o.push(apt_box(1408, 412, 13, 176, "border-radius:6px;background:linear-gradient(90deg,#4c5465 0%,#171b25 54%,#07090e 100%);border:2px solid #06070b;box-shadow:4px 6px 0 rgba(8,9,16,.28);"))
+    o.push(apt_box(1452, 260, 18, 18, "border-radius:50%;background:radial-gradient(circle at 36% 30%,#d3dae3 0%,#4c5566 44%,#0b0e15 100%);border:3px solid #06070b;"))
+    o.push(apt_box(1386, 132, 7, 630, "background:rgba(255,255,255,.36);"))
+    // Entry mat.
+    o.push(apt_box(1340, 766, 260, 30, "clip-path:polygon(10px 0,100% 0,246px 100%,0 100%);background:repeating-linear-gradient(90deg,#272c3a 0 8px,#1a1e2a 8px 12px);border:3px solid #0a0c12;"))
+    // Wall switch, lock reader with red LED.
+    o.push(apt_box(1300, 300, 20, 30, "border-radius:3px;background:linear-gradient(180deg,#fff8ea,#e4d1af);border:2px solid #12141a;"))
+    o.push(apt_box(1306, 310, 8, 11, "border-radius:2px;background:#c9b38f;border:1px solid #12141a;"))
+    o.push(apt_box(1318, 392, 44, 56, "border-radius:6px;background:linear-gradient(180deg,#3b4252 0%,#0d1017 100%);border:3px solid #06070b;box-shadow:5px 7px 0 rgba(8,9,16,.25);"))
+    o.push(apt_box(1325, 400, 30, 6, "border-radius:3px;background:#ff5876;box-shadow:0 0 13px 5px rgba(255,88,118,.62);"))
+    for r in 0..2u64 {
+        for c in 0..3u64 {
+            o.push(apt_box(1326 + c.to_i64() * 9, 412 + r.to_i64() * 10, 5, 5, "border-radius:1px;background:rgba(255,236,214,.55);"))
+        }
+    }
+    o
+}
+
+priv fn apt_kitchen_island() -> str {
+    let o = ""
+    // Floor shadow and plinth.
+    o.push(apt_box(80, 812, 1130, 86, apt_shadow(".52")))
+    o.push(apt_box(96, 860, 1050, 16, "background:linear-gradient(180deg,#232737 0%,#0b0e15 100%);"))
+    // Fluted oak front and right waterful return.
+    o.push(apt_box(1118, 714, 40, 154, "clip-path:polygon(0 0,100% 0,64% 100%,0 100%);background:repeating-linear-gradient(90deg,#f1dcbd 0 7px,#c5a37b 7px 11px,#9a7755 11px 14px);"))
+    o.push(apt_box(86, 714, 1058, 154, "clip-path:polygon(34px 0,100% 0,98% 100%,0 100%);background:repeating-linear-gradient(90deg,rgba(92,62,36,.40) 0 3px,rgba(255,246,226,.26) 3px 7px,rgba(255,246,226,0) 7px 18px),linear-gradient(180deg,#f6e5c9 0%,#dfc29c 50%,#ae8a62 100%);box-shadow:inset 0 12px 0 rgba(8,9,16,.18);"))
+    // Counter overhang lip and top.
+    o.push(apt_box(48, 676, 1140, 46, "clip-path:polygon(14px 16px,100% 0,100% 62%,40px 100%,0 100%);background:linear-gradient(180deg,#fff8ea 0%,#ecd7b6 46%,#bf9a70 100%);border-bottom:4px solid #12141a;box-shadow:0 9px 0 rgba(8,9,16,.28);"))
+    o.push(apt_box(62, 586, 1120, 110, "clip-path:polygon(102px 4px,100% 0,100% 74%,0 100%);background:linear-gradient(112deg,rgba(255,255,255,.52) 0%,rgba(255,255,255,0) 30%),radial-gradient(ellipse at 58% 44%,rgba(255,255,255,.42) 0%,rgba(255,255,255,0) 56%),linear-gradient(180deg,#fffaf0 0%,#f4e6cf 58%,#dfc59e 100%);"))
+    o.push(apt_box(64, 688, 1108, 6, "background:#12141a;transform:rotate(-1.3deg);transform-origin:left center;"))
+    o.push(apt_box(160, 584, 146, 7, "background:#12141a;transform-origin:left center;transform:rotate(133.9deg);"))
+    // Fruit bowl.
+    o.push(apt_box(282, 628, 110, 20, apt_shadow(".36")))
+    o.push(apt_box(286, 614, 100, 36, "border-radius:0 0 50% 50%;background:linear-gradient(180deg,#f3e6d0 0%,#cdaa7f 58%,#8d6a46 100%);border:4px solid #12141a;box-shadow:inset 0 8px 0 rgba(255,255,255,.35);"))
+    o.push(apt_box(294, 602, 30, 30, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe892,#f3b43d 62%,#c47a1e);border:3px solid #12141a;"))
+    o.push(apt_box(318, 596, 32, 32, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe892,#f3b43d 62%,#c47a1e);border:3px solid #12141a;"))
+    o.push(apt_box(342, 604, 30, 30, "border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffdc7e,#e9a22c 62%,#b96a1b);border:3px solid #12141a;"))
+    o.push(apt_leaf(332, 588, 24, 12, -24, "background:linear-gradient(135deg,#86ad7d,#31563f);border:2px solid #12141a;"))
+    // Cutting board, sourdough loaf and knife.
+    o.push(apt_rot("apt-b", 462, 622, 132, 50, 3, "border-radius:9px;background:linear-gradient(110deg,#e3b782 0%,#bd8752 56%,#8b5c35 100%);border:4px solid #12141a;box-shadow:7px 9px 0 rgba(8,9,16,.26);"))
+    o.push(apt_box(574, 632, 16, 10, "border-radius:50%;background:#3b2a21;border:2px solid #12141a;"))
+    o.push(apt_box(488, 592, 78, 36, "border-radius:50% 50% 44% 44%;background:radial-gradient(ellipse at 42% 28%,#ffe3a6 0%,#e2a55d 48%,#a2602c 100%);border:4px solid #12141a;box-shadow:inset 0 -8px 0 rgba(92,46,20,.3);"))
+    o.push(apt_box(506, 600, 30, 3, "border-radius:2px;background:rgba(70,34,16,.55);transform:rotate(-12deg);"))
+    o.push(apt_rot("apt-b", 450, 658, 96, 7, 2, "border-radius:4px;background:linear-gradient(90deg,#14161d 0 40%,#dfe3e8 40% 100%);border:1px solid #06070b;"))
+    // Ramekin, vase with eucalyptus, cup and folded cloth.
+    o.push(apt_box(714, 620, 44, 30, "border-radius:4px 4px 14px 14px;background:linear-gradient(90deg,#fbf0dc,#d9bd94);border:3px solid #12141a;"))
+    o.push(apt_box(708, 616, 56, 10, "border-radius:50%;border:3px solid #12141a;background:#f4e3c7;"))
+    o.push(apt_box(934, 606, 38, 52, "border-radius:8px 8px 18px 18px;background:linear-gradient(100deg,#4d5666 0%,#1c212d 56%,#0a0d14 100%);border:3px solid #12141a;"))
+    o.push(apt_rot("apt-b", 950, 514, 5, 100, -8, "transform-origin:bottom center;background:linear-gradient(90deg,#4c785d,#1f3b2e);border-radius:3px;"))
+    o.push(apt_rot("apt-b", 954, 506, 5, 108, 9, "transform-origin:bottom center;background:linear-gradient(90deg,#5d896c,#274535);border-radius:3px;"))
+    o.push(apt_leaf(930, 540, 26, 13, -36, "background:linear-gradient(135deg,#95b78c,#3a5f46);border:2px solid #12141a;"))
+    o.push(apt_leaf(952, 516, 26, 13, 12, "background:linear-gradient(135deg,#a8c69b,#446a50);border:2px solid #12141a;"))
+    o.push(apt_leaf(968, 552, 24, 12, 42, "background:linear-gradient(135deg,#86a880,#31533e);border:2px solid #12141a;"))
+    o.push(apt_leaf(938, 574, 22, 11, -58, "background:linear-gradient(135deg,#7b9d75,#2a4a38);border:2px solid #12141a;"))
+    o.push(apt_box(1020, 654, 64, 18, apt_shadow(".32")))
+    o.push(apt_box(1026, 630, 34, 32, "border-radius:5px 5px 12px 12px;background:linear-gradient(90deg,#fff3dc,#e0c59c);border:3px solid #12141a;"))
+    o.push(apt_box(1058, 636, 16, 18, "border:5px solid #12141a;border-left:none;border-radius:0 10px 10px 0;"))
+    o.push(apt_box(1030, 626, 26, 7, "border-radius:50%;border:2px solid #12141a;background:#4c2919;"))
+    o.push(apt_rot("apt-b", 1054, 660, 80, 22, -2, "border-radius:4px;background:repeating-linear-gradient(90deg,#f4e6d0 0 9px,#cf8f5c 9px 15px,#b86b4a 15px 20px);border:3px solid #12141a;box-shadow:5px 7px 0 rgba(8,9,16,.2);"))
+    // Bar stools in front of the island.
+    o.push(apt_kitchen_stool(328, 750, 74, 28, 890))
+    o.push(apt_kitchen_stool(700, 774, 80, 30, 894))
+    o
+}
+
+priv fn apt_kitchen_stool(cx: i64, sy: i64, rx: i64, ry: i64, bottom: i64) -> str {
+    let o = ""
+    o.push(apt_box(cx - rx - 34, bottom - 32, rx * 2 + 68, 48, apt_shadow(".5")))
+    let rear = ((bottom - sy) * 70) / 100
+    // back legs
+    o.push(apt_rot("apt-b", cx - 26, sy + 14, rear, 10, 96, "transform-origin:5px 5px;background:linear-gradient(180deg,#4f586a 0%,#121620 54%,#080a10 100%);border:2px solid #06070c;border-radius:5px;"))
+    o.push(apt_rot("apt-b", cx + 16, sy + 14, rear, 10, 84, "transform-origin:5px 5px;background:linear-gradient(180deg,#4f586a 0%,#121620 54%,#080a10 100%);border:2px solid #06070c;border-radius:5px;"))
+    // front legs
+    let fl = bottom - sy - 2
+    o.push(apt_rot("apt-b", cx - 34, sy + 18, fl, 12, 101, "transform-origin:6px 6px;background:linear-gradient(180deg,#586275 0%,#161a25 52%,#080a10 100%);border:2px solid #06070c;border-radius:6px;box-shadow:4px 5px 8px rgba(0,0,0,.34);"))
+    o.push(apt_rot("apt-b", cx + 22, sy + 18, fl - 4, 12, 79, "transform-origin:6px 6px;background:linear-gradient(180deg,#586275 0%,#161a25 52%,#080a10 100%);border:2px solid #06070c;border-radius:6px;box-shadow:4px 5px 8px rgba(0,0,0,.34);"))
+    // footrest rail and seat
+    o.push(apt_rot("apt-b", cx - 48, sy + ((bottom - sy) * 56) / 100, 96, 8, -5, "border-radius:4px;background:linear-gradient(180deg,#dcb27e,#7f5634);border:2px solid #12141a;"))
+    o.push(apt_box(cx - rx, sy - ry + 9, rx * 2, ry * 2, "border-radius:50%;background:linear-gradient(180deg,#9a6d45 0%,#573923 100%);border:4px solid #12141a;"))
+    o.push(apt_box(cx - rx, sy - ry, rx * 2, ry * 2, "border-radius:50%;background:radial-gradient(ellipse at 38% 26%,#fff3dc 0%,#e9c99d 48%,#b98a5a 100%);border:4px solid #12141a;box-shadow:inset 0 -7px 0 rgba(86,54,28,.32);"))
+    o.push(apt_box(cx - rx + 22, sy - ry + 8, rx - 30, 7, "border-radius:4px;background:rgba(255,250,238,.55);"))
+    o
+}
+
+priv fn apt_kitchen_light() -> str {
+    let o = ""
+    // Pendant light wash and floor pool (toggle: Kitchen).
+    o.push(apt_glow(380, 140, 700, 360, "Kitchen", apt_warm_soft()))
+    o.push(apt_glow(250, 300, 980, 520, "Kitchen", "background:radial-gradient(ellipse at 50% 20%,rgba(255,200,116,.36) 0%,rgba(255,184,92,.12) 46%,rgba(255,170,70,0) 76%);"))
+    o.push(apt_glow(150, 700, 980, 200, "Kitchen", apt_warm_soft()))
+    // Gallery ceiling spot cone near the door.
+    o.push(apt_glow(1360, 110, 250, 620, "Gallery", "clip-path:polygon(34% 0,52% 0,100% 100%,0 100%);background:linear-gradient(180deg,rgba(255,212,138,.30) 0%,rgba(255,190,104,.10) 56%,rgba(255,176,80,0) 100%);"))
+    // Cool window beam.
+    o.push(apt_box(0, 0, 1600, 900, "clip-path:polygon(0 152px,370px 152px,610px 900px,0 900px);background:linear-gradient(128deg,rgba(112,190,255,.10) 0%,rgba(112,190,255,0) 58%);"))
+    // Vignette.
+    o.push(apt_box(0, 0, 1600, 900, "background:radial-gradient(ellipse at 50% 44%,rgba(8,10,18,0) 48%,rgba(8,10,18,.24) 84%,rgba(6,8,15,.48) 100%);"))
+    o.push(apt_box(0, 0, 1600, 900, "background:linear-gradient(180deg,rgba(8,10,18,.16) 0%,rgba(8,10,18,0) 12%,rgba(8,10,18,0) 86%,rgba(8,10,18,.30) 100%);"))
+    o
+}
+
+// __REST__

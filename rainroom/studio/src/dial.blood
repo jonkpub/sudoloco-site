@@ -227,11 +227,11 @@ priv fn dial_smooth(edge0: f64, edge1: f64, x: f64) -> f64 {
 }
 
 /// Continuous room light level 0..1 for value 0..1. Rooms: 0 desk, 1 kitchen,
-/// 2 lounge, 3 gallery. At 0 (cream daylight) all are 0; as the theme moves to
-/// charcoal night each lamp eases in on a staggered curve, all 1 at value 1.
+/// 2 lounge, 3 gallery. At 0 (cream) all lamps are lit. Turning toward the moon
+/// dims each zone in sequence, leaving the device screens and skyline on.
 @export("dial_light")
 pub fn dial_light(value: f64, room: u32) -> f64 {
-    let v = dial_clamp_core(value)
+    let v = 1.0 - dial_clamp_core(value)
     if room == 0 { dial_smooth(0.03, 0.36, v) }
     else if room == 1 { dial_smooth(0.34, 0.82, v) }
     else if room == 2 { dial_smooth(0.06, 0.40, v) }
@@ -239,71 +239,42 @@ pub fn dial_light(value: f64, room: u32) -> f64 {
     else { 0.0 }
 }
 
-// ---- Page fragments (insert inside .bar / after style()) -------------------
-
-/// Markup for the dimmer, to be inserted inside #bar (.bar) under #viewport.
-/// No data-draw attribute: the dial is plain DOM, not an ink texture.
+// A single continuous control. A tap lands at the opposite stop, a drag
+// changes all four lighting circuits, and Home and End reach the two stops.
 priv fn dial_html() -> str {
     r#"
-<div id="dial" class="dial" data-tone="light">
-  <button type="button" class="dial-end dial-sun" aria-label="Light theme" title="Light"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg></button>
-  <div id="dial-knob" class="dial-knob" role="slider" tabindex="0" aria-label="Theme dimmer" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-valuetext="Light, 0%">
-    <span class="dial-ring" aria-hidden="true"></span>
-    <span class="dial-face" aria-hidden="true"><i class="dial-marker"></i></span>
+<div id="dial" data-tone="light">
+  <div id="dial-knob" role="slider" tabindex="0" aria-label="Room lighting" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-valuetext="Light">
+    <span class="dial-face" aria-hidden="true"></span>
+    <svg class="dial-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+    <svg class="dial-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 14.6A9.25 9.25 0 0 1 9.4 3a9.4 9.4 0 1 0 11.6 11.6Z"/></svg>
   </div>
-  <button type="button" class="dial-end dial-moon" aria-label="Dark theme" title="Dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.2A8.6 8.6 0 0 1 9.8 3.6a8.6 8.6 0 1 0 10.6 10.6Z"/></svg></button>
-  <input id="dial-range" class="dial-range" type="range" min="0" max="1" step="0.005" value="0" aria-label="Theme dimmer range">
 </div>
 "#
 }
 
-/// Theme overrides plus the rotary knob, sun/moon ends, range fallback and
-/// mobile layout. Insert after the existing page style.
 priv fn dial_css() -> str {
     r#"
-html:root{color-scheme:light;--dimmer-bg:#fff9ed;--dimmer-ink:#100d0a;--dimmer-muted:#58544e;--dimmer-surface:#fffdf7;--dimmer-line:#928d85;--dimmer-accent:#a34b10;--dimmer-stage:#e9dfcf;--dimmer-inverse:#211f1e;--dimmer-inverse-ink:#fff9ed;--dimmer-face:#f3e4cc;color:var(--dimmer-ink);background:var(--dimmer-bg)}
-html body{background:var(--dimmer-bg);color:var(--dimmer-ink)}
-html button:not(:disabled):hover,html .bar button[aria-pressed=true]{color:var(--dimmer-inverse-ink);background:var(--dimmer-inverse);border-color:var(--dimmer-inverse)}
-html :is(#hint,.hint):hover,html .repo:hover{color:var(--dimmer-accent)}
-html button:focus-visible,html select:focus-visible,html a:focus-visible{outline-color:var(--dimmer-accent)}
-html #viewport{background:var(--dimmer-stage)}
-html #load{background:var(--dimmer-surface);color:var(--dimmer-ink);border:1px solid var(--dimmer-line)}
-html .guide{border-top-color:var(--dimmer-line)}
-html .guide p{color:var(--dimmer-muted)}
-html .bar select{background:var(--dimmer-surface);color:var(--dimmer-ink)}
-html .bar option{color:var(--dimmer-ink);background:var(--dimmer-surface)}
-html dialog,html #lights{background:var(--dimmer-surface);color:var(--dimmer-ink);border-color:var(--dimmer-line)}
-dialog::backdrop{background:#120f0dbf}
-html textarea{background:var(--dimmer-surface);color:var(--dimmer-ink);border:1px solid var(--dimmer-line)}
-html #lights input{accent-color:var(--dimmer-accent)}
-html ::selection{background:var(--dimmer-accent);color:var(--dimmer-bg)}
-.dial{--dial-value:0;--dial-angle:-135deg;display:flex;align-items:center;gap:6px;flex:none;padding:3px 10px 3px 5px;border:1.7px solid var(--dimmer-line);border-radius:40px;background:var(--dimmer-surface);color:var(--dimmer-ink);font-size:15px;line-height:1;cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.bar>.dial{padding:3px 10px 3px 5px;font-size:15px}
-.dial .dial-end{display:grid;place-items:center;width:28px;height:28px;flex:none;padding:0;border:0;border-radius:50%;background:transparent;color:var(--dimmer-muted);box-shadow:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.dial .dial-end svg{display:block;width:18px;height:18px;pointer-events:none}
-html .dial .dial-end:hover{background:transparent;color:var(--dimmer-accent)}
-.dial[data-tone=light] .dial-sun,.dial[data-tone=dark] .dial-moon{color:var(--dimmer-accent)}
-.dial .dial-end:active{transform:scale(.92)}
-.dial .dial-end:focus-visible{outline:3px solid var(--dimmer-accent);outline-offset:2px}
-.dial-knob{position:relative;flex:none;width:42px;height:42px;border-radius:50%;cursor:grab;touch-action:none;outline:none;-webkit-tap-highlight-color:transparent}
-.dial-knob:active,.dial.dialing .dial-knob{cursor:grabbing}
-.dial-knob:focus-visible{outline:3px solid var(--dimmer-accent);outline-offset:3px}
-.dial-ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 225deg,var(--dimmer-accent) 0 calc(var(--dial-value,0)*270deg),var(--dimmer-line) calc(var(--dial-value,0)*270deg) 270deg,transparent 0);pointer-events:none}
-.dial-ring::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--dimmer-surface)}
-.dial-face{position:absolute;inset:5px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#ffffff47,transparent 58%),var(--dimmer-face);box-shadow:inset 0 1px 0 #ffffff55,inset 0 -2px 4px #00000033,0 2px 5px #0000002b;border:1px solid color-mix(in srgb,var(--dimmer-ink) 16%,transparent);pointer-events:none}
-.dial-marker{position:absolute;inset:0;transform:rotate(var(--dial-angle,-135deg));transform-origin:50% 50%;transition:transform .12s ease-out}
-.dial.dialing .dial-marker{transition:none}
-.dial-marker::before{content:"";position:absolute;left:50%;top:4px;width:4px;height:11px;margin-left:-2px;border-radius:4px;background:var(--dimmer-accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--dimmer-surface) 55%,transparent)}
-.dial-range{-webkit-appearance:none;appearance:none;flex:none;width:62px;height:24px;margin:0;padding:0;background:transparent;cursor:pointer;accent-color:var(--dimmer-accent);-webkit-tap-highlight-color:transparent}
-.dial-range::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--dimmer-accent) 0 calc(var(--dial-value,0)*100%),var(--dimmer-line) calc(var(--dial-value,0)*100%) 100%)}
-.dial-range::-moz-range-track{height:4px;border-radius:4px;background:var(--dimmer-line)}
-.dial-range::-moz-range-progress{height:4px;border-radius:4px;background:var(--dimmer-accent)}
-.dial-range::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;border:2px solid var(--dimmer-accent);background:var(--dimmer-surface);box-shadow:0 1px 3px #0003;cursor:grab}
-.dial-range::-moz-range-thumb{width:10px;height:10px;border-radius:50%;border:2px solid var(--dimmer-accent);background:var(--dimmer-surface);box-shadow:0 1px 3px #0003;cursor:grab}
-.dial-range:focus-visible{outline:3px solid var(--dimmer-accent);outline-offset:3px;border-radius:12px}
-@media(max-width:920px){.bar>.dial{gap:5px;font-size:14px}}
-@media(max-width:630px){.bar>.dial{gap:4px;padding:2px 7px 2px 3px;font-size:13px}.dial .dial-end{width:26px;height:26px}.dial-knob{width:40px;height:40px}.dial-range{width:54px}}
-@media(prefers-reduced-motion:reduce){.dial-marker{transition:none}}
+:root{--dimmer-bg:#fbf7ed;--dimmer-ink:#211d19;--dimmer-accent:#b14c27}
+#dial{--dial-value:0;--dial-angle:-135deg;position:relative;color:var(--dimmer-ink)}
+#dial-knob{display:flex;position:relative;align-items:center;justify-content:space-evenly;
+  width:calc(var(--pill, 26px) * 1.42);height:calc(var(--pill, 26px) - 2px);border-radius:999px;
+  touch-action:none;cursor:ew-resize;-webkit-tap-highlight-color:transparent}
+#dial-knob::before{content:"";position:absolute;inset:1px;border-radius:999px;
+  background:color-mix(in srgb,var(--dimmer-ink) 9%,transparent);box-shadow:inset 0 .5px 1px #1b120f30}
+#dial-knob>*{pointer-events:none}
+.dial-face{position:absolute;top:1px;left:1px;width:calc(var(--pill, 26px) - 4px);height:calc(var(--pill, 26px) - 4px);
+  translate:calc(var(--pill, 26px) * .48 * var(--dial-value)) 0;transform:rotate(var(--dial-angle));border-radius:50%;
+  background:#f99847;box-shadow:inset 0 0 0 1px #75361020,inset 0 1px 1px #fffc,0 1px 2px #1b120f42}
+.dial-face::after{content:"";position:absolute;top:6%;left:46%;width:8%;height:16%;border-radius:2px;background:#3a271f}
+#dial[data-tone=dark] .dial-face{background:#ffe3ae}
+#dial-knob svg{position:absolute;top:50%;width:calc(var(--pill, 26px) * .32);height:calc(var(--pill, 26px) * .32);translate:0 -50%}
+.dial-sun{left:calc(var(--pill, 26px) * .1)}
+.dial-moon{right:calc(var(--pill, 26px) * .1)}
+#dial[data-tone=dark] .dial-moon{color:#261c16}
+@media(prefers-reduced-motion:no-preference){
+  #dial:not(.dialing) .dial-face{transition:transform var(--turn-time) var(--turn-curve),translate var(--turn-time) var(--press-curve),background-color .3s}
+}
 "#
 }
 
@@ -355,14 +326,14 @@ test "dial key actions nudge, page, jump and toggle" {
 
 test "dial lights are continuous, monotonic, staggered and bounded" {
     for room in 0..4u32 {
-        assert dial_light(0.0, room) == 0.0
-        assert dial_light(1.0, room) == 1.0
-        let previous = 0.0
+        assert dial_light(0.0, room) == 1.0
+        assert dial_light(1.0, room) == 0.0
+        let previous = 1.0
         for i in 0..=100u64 {
             let v = std.u64.to_f64(i) / 100.0
             let level = dial_light(v, room)
             assert level >= 0.0 && level <= 1.0
-            assert level >= previous
+            assert level <= previous
             previous = level
         }
     }
@@ -401,29 +372,26 @@ test "dial colors run cream to charcoal and keep contrast across the range" {
     }
 }
 
-test "dial markup and styles carry light initial, moon/sun and accessible controls" {
+test "the light and dark stops share one focusable dial" {
     let html = dial_html()
     assert html.contains("id=\"dial\"")
-    assert html.contains("class=\"dial\"")
+    assert html.contains("data-tone=\"light\"")
     assert html.contains("id=\"dial-knob\"")
     assert html.contains("role=\"slider\"")
-    assert html.contains("tabindex=\"0\"")
+    assert html.split("tabindex=\"0\"").len()==2
     assert html.contains("aria-valuemin=\"0\"")
     assert html.contains("aria-valuemax=\"1\"")
     assert html.contains("aria-valuenow=\"0\"")
-    assert html.contains("aria-valuetext=\"Light, 0%\"")
+    assert html.contains("aria-valuetext=\"Light\"")
     assert html.contains("dial-sun")
     assert html.contains("dial-moon")
-    assert html.contains("type=\"range\"")
-    assert html.contains("value=\"0\"")
-    assert !html.contains("data-draw")
+    assert !html.contains("<button")
+    assert !html.contains("<input")
     let css = dial_css()
-    assert css.contains("--dimmer-bg:#fff9ed")
-    assert css.contains("--dimmer-ink:#100d0a")
-    assert css.contains(".dial-knob")
-    assert css.contains("conic-gradient")
+    assert css.contains("--dimmer-bg:#fbf7ed")
+    assert css.contains("--dimmer-ink:#211d19")
+    assert css.contains("#dial-knob")
+    assert css.contains("rotate(var(--dial-angle))")
     assert css.contains("touch-action:none")
     assert css.contains("prefers-reduced-motion")
-    assert css.contains("@media(max-width:630px)")
-    assert !css.contains("data-draw")
 }

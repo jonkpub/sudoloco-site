@@ -3,7 +3,7 @@ export function lamp(root){
  const screen=root.getObjectByName('Screen_Watch'),day=screen.material
  const colors=new Map()
  root.traverse(o=>{if(o.isMesh)colors.set(o.material,o.material.color.clone())})
- const lit=paint(1300,750,(q,w,h)=>{
+ function illuminate(q,w,h){
   q.drawImage(day.map.image,0,0)
   const image=q.getImageData(0,0,w,h),a=image.data
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -13,7 +13,18 @@ export function lamp(root){
    a[i]=3+94*k;a[i+1]=24+232*k;a[i+2]=26+205*k
   }
   q.putImageData(image,0,0)
- })
+ }
+ const lit=paint(1300,750,illuminate)
+ let version=day.map.version
+ screen.onBeforeRender=()=>{
+  day.refresh()
+  if(screen.material===lit&&version!==day.map.version){
+   const canvas=lit.map.image
+   illuminate(canvas.getContext('2d'),canvas.width,canvas.height)
+   lit.map.needsUpdate=true
+   version=day.map.version
+  }
+ }
  lit.name='Illuminator'
  const glow=paint(1024,800,(q,w,h)=>{
   const img=q.createImageData(w,h),a=img.data

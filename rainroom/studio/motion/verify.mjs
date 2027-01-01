@@ -197,7 +197,7 @@ for (const s of summary) {
     `  ${s.name.padEnd(6)} ${SAMPLES} samples @ ${FPS} fps (0..${DURATION_S.toFixed(3)} s)  ` +
       `start err ${fx(s.startPos * 1000, 1)} mm / ${fx(s.startAngle * 180 / Math.PI, 2)} deg  ` +
       `end err ${fx(s.endPos * 1000, 1)} mm / ${fx(s.endAngle * 180 / Math.PI, 2)} deg  ` +
-      `fov ${fx(s.fov0, 0)} -> ${fx(s.fov1, 0)}  ` +
+      `fov ${fx(s.fov0, 1)} -> ${fx(s.fov1, 1)}  ` +
       `max step ${fx(s.maxStepM, 3)} m / ${fx(s.maxStepRad * 180 / Math.PI, 2)} deg  ` +
       `roll dropped <= ${fx(audit.roll, 2)} deg`,
   )

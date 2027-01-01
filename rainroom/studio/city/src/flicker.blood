@@ -22,6 +22,39 @@ priv fn flicker_value(t: f64, i: u64) -> f64 {
     (0.86 + 0.09 * v) * (if i == 4u64 { 0.71 } else { 1.0 })
 }
 
+/// The sign and its spill share a power supply. Keep the damaged
+/// circuits out of phase and dim once per outage, including after a seek.
+@export("arcade_light")
+pub fn arcade_light(t: f64, sign: u32) -> f64 {
+    let id = sign.to_f64()
+    let glow = 0.97+0.065*std.f64.sin(t*2.3+id)
+    let hum = std.f64.max(0.0,std.f64.cos(t*1.92+id))
+    let current = glow-0.19*std.f64.pow(hum,180.0)
+    if sign!=3 && sign!=8 && sign!=18 { return current }
+    let phase = (t+id*1.91)%9.63
+    if phase>=0.39 { return current }
+    let dip = std.f64.sin(std.f64.PI*phase/0.39)
+    current*(1.0-0.68*dip*dip)
+}
+
+test "each faulty arcade sign dims once and recovers without a strobe" {
+    for id in [3u32,8,18] {
+        let t = 9.63*4.0-1.91*id.to_f64()
+        let prev = arcade_light(t-0.1,id)
+        let dips: u32 = 0
+        for i in 0..74 {
+            let now = arcade_light(t-0.1+i.to_f64()/120.0,id)
+            assert (now-prev).abs()<0.07
+            if prev>=0.5 && now<0.5 { dips+=1 }
+            prev = now
+        }
+        assert dips==1 && prev>0.7
+    }
+    for i in 0..600 {
+        assert arcade_light(i.to_f64()/60.0,4)>0.7
+    }
+}
+
 @export("city_lights")
 pub fn city_lights(mut s: CityState, t: f64) {
     let sum = 0.0

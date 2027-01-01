@@ -1,19 +1,13 @@
-// An explicit press opens the audio device. Nothing is preloaded, persisted
+// The handset or an explicit key opens the audio device. Nothing is preloaded, persisted
 // or connected to the guest. Hiding, pausing and muting fade out and suspend.
 export function roomSound(){
- const buttons=[document.querySelector('#sound'),document.querySelector('#listen')]
+ let unavailable=false
  if(!window.isSecureContext||!globalThis.AudioContext||!globalThis.AudioWorkletNode)return
  let ctx,node,level,opening,off,enabled=false,paused=false,primed=false,last=-Infinity
  const packet=new Float64Array(16)
  const hit=new Float64Array(2)
  function paint(){
-   const label=enabled?'Mute room sounds':'Enable room sounds'
-   for(const b of buttons){
-     b.setAttribute('aria-pressed',String(enabled))
-     b.setAttribute('aria-label',label)
-     b.title=label
-   }
-   buttons[1].textContent=enabled?'Mute room':'Room sounds'
+   document.getElementById('viewport').toggleAttribute('data-audio',enabled)
  }
  const active=()=>enabled&&!paused&&!document.hidden
  function mix(){
@@ -40,8 +34,7 @@ export function roomSound(){
  }
  function fail(){
    stop()
-   buttons[1].textContent='Room sounds unavailable'
-   for(const b of buttons)b.disabled=true
+   unavailable=true
  }
  async function start(){
    const device=ctx=new AudioContext({latencyHint:'interactive'})
@@ -63,14 +56,12 @@ export function roomSound(){
    level.gain.value=0
    node.connect(level).connect(device.destination)
  }
- for(const b of buttons){
-   b.hidden=false
-   b.onclick=()=>{
-     enabled=!enabled
-     paint()
-     if(!opening)opening=start().catch(fail)
-     else mix()
-   }
+ function toggle(){
+   if(unavailable)return
+   enabled=!enabled
+   paint()
+   if(!opening)opening=start().catch(fail)
+   else mix()
  }
  document.addEventListener('visibilitychange',mix)
  addEventListener('pagehide',e=>{if(!e.persisted)stop()})
@@ -83,6 +74,8 @@ export function roomSound(){
    node.port.postMessage(hit)
  }
  return {
+   toggle,
+   get enabled(){return enabled},
    pause(on){paused=on;mix()},
    frame(now,body,pose,props,session,light){
      if(!primed||!active()||now-last<31)return

@@ -53,7 +53,7 @@ pub fn handset_show(p: Phone,k: u32) -> bool {
         44 => p.scroll>=10.0
         45 => p.ready
         46 => !p.ready
-        47 => p.extra==3 && p.stage==5
+        47 => p.extra==3 && p.stage==5 && p.forwarding
         48 => p.snapshot
         49 => p.poster==6 && p.snapshot
         50 => p.poster<6 && !p.from_lock

@@ -22,6 +22,12 @@ export function actorHost(scene,create){
  const get=n=>scene.getObjectByName(n)
  const chair=get('Desk chair'),swivel=get('ChairSwivel'),hinge=get('Display hinge')
  const door=get('Entry hinge'),hall=get('Landing'),hands=get('Rowan seated')
+ // Keep the same light count across the doorway. Hiding a point light
+ // recompiles every lit material during the walk. The landing is fixed;
+ // attach its lamp to the scene without changing its world transform.
+ const lamp=hall.children.find(o=>o.isPointLight)
+ scene.attach(lamp)
+ const fill=w.fill.intensity
  const chairBase=chair.position.z
  let hidden=0
  return function apply(values,first){
@@ -39,7 +45,8 @@ export function actorHost(scene,create){
    if(lock.locked!==!!extra[1])lock.setLocked(!!extra[1])
    hall.visible=!!extra[2]
    if(hall.visible)hall.userData.update?.(values[0])
-   w.fill.visible=!!extra[5]
+   else lamp.intensity=0
+   w.fill.intensity=extra[5]?fill:0
    w.card.visible=!!extra[4]
    if(!w.root.visible)return
    for(let i=0;i<BONES;i++){

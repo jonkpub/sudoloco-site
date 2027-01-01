@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="248" viewBox="0 0 300 248">
+  <!-- The varying liquid column starts at (245,242), the centre of the bottle lip. -->
+  <defs>
+    <linearGradient id="honey" x1=".94" y1="1" x2=".33" y2="0">
+      <stop stop-color="#ffdb84"/><stop offset=".23" stop-color="#ef8b21"/><stop offset=".7" stop-color="#ffb632"/><stop offset="1" stop-color="#ffda76"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#4c240f" opacity=".68" d="M225 241Q224 152 180 122T84 88C178 91 246 123 262 241Z"/>
+    <path fill="url(#honey)" d="M227 241C232 223 238 206 221 177C211 156 229 146 192 124C168 109 155 118 134 97C120 86 117 97 99 88C75 72 51 80 32 62C52 75 63 55 88 68C115 82 108 52 146 78C175 96 176 70 212 110C245 145 250 142 253 182C255 207 248 212 262 241Q248 248 227 241Z"/>
+    <path d="M237 238C254 189 230 174 231 156M225 142Q213 120 192 113C174 105 174 103 162 99M150 95Q139 94 133 85M107 80Q84 80 81 74" stroke="#fff2bf" fill="none" stroke-width="6"/>
+    <path d="M257 235C241 190 270 123 186 83M136 72Q83 42 65 54M102 100C191 133 182 99 215 170" fill="none" stroke="#ffcc65" stroke-width="2.8"/>
+    <path fill="#ef8a20" d="M231 103Q224 78 214 66C199 46 189 75 207 81Q223 89 231 103ZM90 96C66 104 30 71 28 94C28 116 59 94 90 96ZM246 124Q282 138 274 171C261 208 264 143 246 124ZM177 71C162 50 129 59 147 40C162 23 159 53 177 71Z"/>
+    <path fill="#ffdc75" d="M140 43C116 46 106 18 95 32C84 48 123 48 140 43ZM76 69C47 53 16 67 24 46C34 27 42 51 76 69ZM195 128Q160 121 166 137Q174 145 195 128ZM210 67Q219 91 201 73Q193 56 210 67ZM217 173C207 143 177 180 206 180Z"/>
+    <path fill="#fff3c7" d="M32 44Q46 51 31 55Q23 49 32 44ZM37 91Q48 87 48 94Q32 105 37 91ZM159 41L155 54Q143 36 159 41ZM265 149Q278 163 266 165Z"/>
+    <g fill="#ffbe49">
+      <ellipse cx="188" cy="48" rx="5" ry="7"/><ellipse cx="99" cy="109" rx="8" ry="4"/>
+      <ellipse cx="231" cy="86" rx="4" ry="5"/><ellipse cx="270" cy="119" rx="5" ry="6"/>
+      <ellipse cx="15" cy="77" rx="7" ry="5"/><ellipse cx="68" cy="29" rx="6" ry="4"/>
+      <ellipse cx="222" cy="202" rx="4" ry="7"/>
+    </g>
+  </g>
+</svg>

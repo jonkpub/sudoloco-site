@@ -54,7 +54,15 @@ for(let i=0;i<palm.n;i++){
  if(q>34&&r<22&&a<18)tip[i]=1
 }
 const last=held.slice()
-const stats={case:1e3,eye:1e3,desk:1e3,laptop:1e3,speed:0,gap:0,touch:0,watchMin:1e3,watchMax:-1e3,ink:0,fold:1}
+// Track the supporting pads in the frame of the phone. A full-height swipe
+// used to drag them over 60 pattern mm across the edge of the laptop.
+const pads=[]
+for(let k=palm.start;k<palm.start+3*palm.n;k+=3){
+ const [x,y,z]=glass(rig,k)
+ if(x< -45)pads.push([k,x,y,z])
+}
+assert(pads.length>0)
+const stats={case:1e3,eye:1e3,desk:1e3,laptop:1e3,speed:0,gap:0,touch:0,watchMin:1e3,watchMax:-1e3,ink:0,fold:1,slide:0}
 const where={}
 let frames=0,vertices=0
 function check(key,x,label,max=false){
@@ -111,6 +119,15 @@ function inspect(dt,label,endpoint){
    }
  }
  if(endpoint){
+   if(endpoint[0]>=.5){
+     let slide=0
+     for(const [k,x,y,z] of pads){
+       const [u,v,w]=glass(rig,k)
+       assert(Math.abs(u-x)<.001&&Math.abs(w-z)<.001,'support left its rail at '+label)
+       slide=Math.max(slide,Math.abs(v-y))
+     }
+     check('slide',slide,label,true)
+   }
    assert(mass>0,'missing pad at '+label)
    const error=Math.hypot(xx/mass-(endpoint[0]-.5)*88.81,yy/mass-(.5-endpoint[1])*188.31)
    const {optics}=rig
@@ -175,6 +192,7 @@ console.table(Object.entries(stats).map(([field,x])=>({field,value:+x.toFixed(6)
 assert(stats.case>0&&stats.gap<1.1)
 assert(stats.eye>200&&stats.desk>0&&stats.laptop>0)
 assert(stats.speed<4&&stats.touch<.5)
+assert(stats.slide>0&&stats.slide<23)
 assert(stats.fold>0&&stats.ink<.001)
 assert(stats.watchMin>0&&stats.watchMax<1)
 assert(mount.equals(watch.matrix))

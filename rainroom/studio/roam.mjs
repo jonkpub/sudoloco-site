@@ -7,8 +7,8 @@ import {fileURLToPath} from 'node:url'
 
 // Couch roam regression, mirroring tour.mjs but with normal (non-reduced) motion.
 // Chain under test:
-//   #laptop -> .bar [data-view=couch] -> viewport[data-mode=couch]
-//   -> WASD stand up + walk -> drag orbit -> .bar [data-view=laptop] return.
+//   #laptop -> #couch -> viewport[data-mode=couch]
+//   -> WASD stand up + walk -> drag orbit -> #laptop return.
 // window.stageActor's frame array carries journey state: data[14] is eased couch
 // progress (0 standing, 1 seated on the couch); data[11] is the goal (5 = sofa).
 

@@ -1,7 +1,9 @@
 import {objects} from '../objects/host.js'
 import {actorHost} from 'studio:actor'
+import {lens} from './exposure.js'
+import {prepareCity} from './prepare.js'
 // Intersect the original display meshes so device interaction follows any camera.
-export function connect(renderer,scene,camera,T,create){
+export async function connect(renderer,scene,camera,T,demo,progress,renderFigureDepth){
   const ray=new T.Raycaster(), surface=renderer.domElement
   const screens=new Map()
   for(const [id,name] of [['phone','Screen_Phone'],['laptop','Screen_Mac']]){
@@ -41,9 +43,6 @@ export function connect(renderer,scene,camera,T,create){
     return {id:screens.get(hit.object),u:hit.uv.x,v:hit.uv.y}
   }
   const get=n=>scene.getObjectByName(n)
-  // Project the phone's upper glass, never a hard-coded corner of the
-  // browser. Reading the same world matrix also keeps it pinned on resize.
-  const phone=get('Screen_Phone'),beacon=new T.Vector3()
   // Align the emitter with the LED moulded into the camera island. Both
   // the origin and target follow the moving case through the entire lift.
   const shell=get('Phone')
@@ -56,14 +55,6 @@ export function connect(renderer,scene,camera,T,create){
   window.roomTorch=on=>{
     lit=on
     window.invalidateScene?.()
-  }
-  const signal=document.getElementById('signal')
-  window.placeSignal=()=>{
-    beacon.set(.012,.203,.001).applyMatrix4(phone.matrixWorld).project(camera)
-    const p=Math.max(.086,Math.min(.95,.5+.5*beacon.x))
-    const q=Math.max(.14,Math.min(.91,.5-.5*beacon.y))
-    signal.style.left=`clamp(24px,${p*100}%,calc(100% - 24px))`
-    signal.style.top=q*100+'%'
   }
   // A ripple is projected onto the floor at the actual walkable target.
   // It vanishes before Rowan arrives and does not cast or receive shadows.
@@ -97,8 +88,15 @@ export function connect(renderer,scene,camera,T,create){
   }
   const outdoor=['Skyline','Night district','Rain','Swift','Window • virtual interior'].map(get)
   const original=new Map()
-  window.roomVisibility=(p,time)=>{
-    const open=time>=4.25&&!!motion.aperture(p[0],p[1],p[2],p[3],p[4],p[6],camera.aspect)
+  const print=lens(renderer,T)
+  const doorway=motion.doorway()
+  let prime=await prepareCity(renderer,scene,camera,progress,renderFigureDepth)
+  let wide=0,close=0
+  window.roomVisibility=(p,time,journey)=>{
+    wide=journey?motion.exposure(journey,0):0
+    close=journey?motion.exposure(journey,1):0
+    if(journey)demo.light(motion.exposure(journey,2),motion.exposure(journey,3))
+    const open=time>=doorway&&!!motion.aperture(p[0],p[1],p[2],p[3],p[4],p[6],camera.aspect)
     const ground=open&&!!motion.street_visible(p[1],p[2])
     window.apartmentExterior=open
     window.streetLevel=ground
@@ -116,6 +114,7 @@ export function connect(renderer,scene,camera,T,create){
   }
   const shadows=motion.blood_alloc(motion.shadow_size(),8)
   motion.shadow_init(shadows)
+  renderer.domElement.addEventListener('webglcontextrestored',()=>motion.shadow_init(shadows))
   const seat=get('Desk chair'),swivel=get('ChairSwivel'),display=get('Display hinge'),mobile=get('Orb mobile')
   const art=get('Diptych • Ebb and Flow')
   let book=0
@@ -129,7 +128,13 @@ export function connect(renderer,scene,camera,T,create){
     hinge.rotation.y,book,mobile.rotation.y,art.position.x,caster,window.rowanTyping.active(),swivel.rotation.y)
   let update
   window.stageActor=v=>{
-    update??=actorHost(scene,create)
+    if(!update)update=actorHost(scene,demo.arrival)
+    // Give the landing its first few frames. A direct visit or a skipped
+    // walk has already drawn the exterior and needs no background work.
+    if(prime&&v[0]>=.48){
+      if(v[0]<doorway)prime()
+      prime=null
+    }
     const first=motion.first_person(v[7],v[9])
     window.holding=v[8]
     lamp.intensity=motion.hand_lamp(v[8],lit)
@@ -137,4 +142,5 @@ export function connect(renderer,scene,camera,T,create){
     caster=first===1?2:first===2?0:v[10]||v[0]<6.5?3:1
     return window.walker.root.position
   }
+  return ()=>print(wide,close)
 }

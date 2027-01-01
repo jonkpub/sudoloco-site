@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="542" viewBox="0 0 600 542">
+  <!-- SudoPapi. Keep the key earrings, lock and flat expression of Rune's
+       status mark. The raised brim follows the embroidered hat on the train. -->
+  <defs>
+    <linearGradient id="crown" x2="1" y2=".35">
+      <stop stop-color="#302623"/><stop offset=".4" stop-color="#161519"/><stop offset=".79" stop-color="#100e11"/><stop offset="1" stop-color="#3a281d"/>
+    </linearGradient>
+    <linearGradient id="oro" x2="0" y2="1">
+      <stop stop-color="#ffecae"/><stop offset=".4" stop-color="#efb54b"/><stop offset="1" stop-color="#bf691b"/>
+    </linearGradient>
+    <path id="top" d="M152 197C183 154 200 46 247 29Q272 22 300 30Q327 22 355 29C399 47 417 150 448 197Z"/>
+    <path id="brim" d="M12 145C85 167 131 167 198 162Q300 152 402 162C470 167 515 167 588 145C578 205 555 234 502 242C386 259 214 259 98 242C45 234 22 205 12 145Z"/>
+    <g id="ear">
+      <path d="M191 264C148 243 138 324 189 321Z" fill="#171417" stroke="#fff1d4" stroke-width="8"/>
+      <path d="M177 291Q167 278 169 296M167 316L160 336" fill="none" stroke="#ffc860" stroke-width="6.5"/>
+      <circle cx="157" cy="347" r="13" fill="#161315" stroke="#ffc860" stroke-width="7"/>
+      <path d="M154 361L145 403M141 379L150 381M134 392L146 395" fill="none" stroke="#ffc860" stroke-width="7"/>
+    </g>
+    <g id="link">
+      <rect width="34" height="18" x="-17" y="-9" rx="8" fill="#151318" stroke="#191316" stroke-width="12"/>
+      <rect width="34" height="18" x="-17" y="-9" rx="8" fill="none" stroke="#f2b745" stroke-width="6"/>
+      <path d="M-9 -10H8" stroke="#ffedab" stroke-width="3"/>
+    </g>
+    <g id="links">
+      <use href="#link" transform="translate(214 377) rotate(67)"/>
+      <use href="#link" transform="translate(226 402) rotate(61)"/>
+      <use href="#link" transform="translate(245 424) rotate(41)"/>
+      <use href="#link" transform="translate(269 440) rotate(18)"/>
+      <path d="M211 371L229 407M242 421L273 442" stroke="#ffc859" stroke-width="6"/>
+    </g>
+    <g id="stitch" stroke="#ffdb83" stroke-width="3" fill="none">
+      <path d="M-28 9L-14 -9L0 9L14 -9L28 9"/>
+      <path d="M-14 4L-11 9H-17ZM11 9L14 4L17 9Z" fill="#f6c969"/>
+    </g>
+    <g id="flare">
+      <path d="M0 -21L4 -5L16 0L4 4L0 22L-4 4L-16 0L-4 -4Z" fill="#fff1bd"/>
+      <path d="M-12 -12L-8 -8M10 11L14 15M-12 12L-9 9M9 -9L12 -12" fill="none" stroke="#ffc155" stroke-width="2.5"/>
+    </g>
+    <g id="inlay">
+      <path d="M-44 13L-21 -13L0 13L21 -13L44 13" fill="none" stroke="#fff2ce" stroke-width="5"/>
+      <path d="M-29 11L-21 1L-13 11ZM13 11L21 1L29 11ZM-7 -12H7L0 -3Z" fill="#ffc65b"/>
+      <path d="M-43 -13L-37 -7L-43 -1L-49 -7ZM43 -13L49 -7L43 -1L37 -7Z" fill="#e35f32"/>
+    </g>
+    <g id="side">
+      <path d="M194 157L224 82Q240 42 256 43M213 113L225 96M218 118L228 103M194 143L214 137" stroke="#564330" stroke-width="4" fill="none"/>
+      <path d="M196 133L220 76Q239 41 252 41" fill="none" stroke="#fff0cd" stroke-width="3.5"/>
+      <path d="M277 40C252 38 238 75 247 77Q257 75 277 40Z" fill="#4c3a2c"/>
+      <path d="M111 247C149 267 172 262 183 287C184 259 165 251 111 247Z" fill="#d6882a"/>
+      <path d="M64 244Q92 261 134 265M183 301L180 315" fill="none" stroke="#d7822a" stroke-width="4"/>
+    </g>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- The twin keys hang outside the chain. -->
+    <use href="#ear"/><use href="#ear" transform="translate(600 0) scale(-1 1)"/>
+    <path d="M189 217C166 480 434 480 411 217Z" fill="#141316" stroke="#171217" stroke-width="22"/>
+    <path d="M189 217C166 480 434 480 411 217Z" stroke="#ffeed0" stroke-width="9" fill="#141316"/>
+    <path d="M197 264C253 284 343 263 403 278V228H197Z" fill="#090a0c"/>
+    <path d="M207 312Q212 343 228 355M395 289L395 303" fill="none" stroke="#64513b" stroke-width="4"/>
+    <path d="M252 291V305M348 291V305" stroke="#fff2d5" stroke-width="13"/>
+    <path d="M269 346Q300 345 331 346" fill="none" stroke="#ffefd0" stroke-width="10"/>
+    <use href="#links"/><use href="#links" transform="translate(600 0) scale(-1 1)"/>
+    <path d="M279 468V449C279 417 321 417 321 449V467" stroke="#181116" stroke-width="23" fill="none"/>
+    <path d="M279 468V449C279 417 321 417 321 449V467" stroke="#f2b84f" stroke-width="11" fill="none"/>
+    <rect x="265" y="458" width="70" height="57" rx="9" fill="url(#oro)" stroke="#171214" stroke-width="7"/>
+    <path d="M274 472V466H309" fill="none" stroke="#fff1c3" stroke-width="4"/>
+    <path d="M295 487A8 8 0 1 1 305 487L307 500H293Z" fill="#241916"/>
+    <!-- Crown, pinched sides and agave filigree. -->
+    <use href="#top" fill="url(#crown)" stroke="#100e10" stroke-width="23"/>
+    <use href="#top" fill="none" stroke="#fff0d5" stroke-width="9"/>
+    <use href="#side"/><use href="#side" transform="translate(600 0) scale(-1 1)"/>
+    <path d="M184 147L199 112Q301 94 401 112L416 147Z" fill="#b84624" stroke="#ffcc6c" stroke-width="4.8"/>
+    <path d="M197 119Q297 101 403 119M187 141Q300 122 413 141" stroke="#31191a" stroke-width="4" fill="none"/>
+    <use href="#stitch" transform="translate(225 125) rotate(-6)"/>
+    <use href="#stitch" transform="translate(281 120)"/>
+    <use href="#stitch" transform="translate(337 120)"/>
+    <use href="#stitch" transform="translate(387 126) rotate(7) scale(.76 .95)"/>
+    <path d="M268 111Q278 88 300 84Q322 88 332 111L326 132L300 147L274 132Z" fill="#181318" stroke="#ffd268" stroke-width="4"/>
+    <path d="M300 133C295 112 292 88 300 74Q311 98 300 133ZM296 130Q271 114 268 93Q292 102 296 130ZM304 130Q329 114 332 93Q308 102 304 130ZM290 130Q274 113 254 113Q268 129 290 130ZM310 130Q326 113 346 113Q332 129 310 130Z" fill="#ffcb5b"/>
+    <!-- A single, upturned brim with a warm edge and repeating stitched band. -->
+    <use href="#brim" fill="#111013" stroke="#110e10" stroke-width="19"/>
+    <use href="#brim" fill="#191617" stroke="#fff1d3" stroke-width="9"/>
+    <path d="M29 162Q121 194 234 174T571 162" fill="none" stroke="#df7b2d" stroke-width="5"/>
+    <path d="M21 158Q81 174 132 173Q316 151 468 173Q516 174 579 158C462 198 149 198 21 158Z" fill="#f6d996"/>
+    <path d="M32 183Q94 198 172 194Q373 190 443 194Q515 198 568 183M62 223C147 248 456 248 538 223" fill="none" stroke="#f2ab46" stroke-width="3.7"/>
+    <use href="#inlay" transform="translate(85 210) rotate(6) scale(.92 1)"/>
+    <use href="#inlay" transform="translate(169 215) rotate(2)"/>
+    <use href="#inlay" transform="translate(256 216)"/>
+    <use href="#inlay" transform="translate(344 216)"/>
+    <use href="#inlay" transform="translate(431 215) rotate(-2)"/>
+    <use href="#inlay" transform="translate(515 210) rotate(-6) scale(.92 1)"/>
+    <path d="M109 229Q193 243 390 238M408 237L432 236" fill="none" stroke="#fff0bf" stroke-width="2.7"/>
+    <use href="#flare" transform="translate(502 173) scale(.95)"/>
+    <use href="#flare" transform="translate(148 243) scale(.58)"/>
+    <use href="#flare" transform="translate(332 467) scale(.53)"/>
+  </g>
+</svg>

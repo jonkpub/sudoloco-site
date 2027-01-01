@@ -1,0 +1,90 @@
+namespace studio
+
+priv fn security() -> str {
+    manual(Manual {
+        path: "/security/",
+        title: "Security model",
+        summary: "The phone signs an approval. The computer checks it. An optional notification service can wake the phone, but has no authority to approve a command.",
+        intro: r##"
+        <figure class="trust">
+          <div>
+            <span><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="7" width="42" height="28" rx="4"/><path d="M20 35v6m8-6v6m-13 0h18M13 17l5 5-5 5m11 0h8"/></svg>Computer</span>
+            <div><b>Request →</b><i></i><b>← Decision</b></div>
+            <span><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="11" y="3" width="26" height="42" rx="5"/><path d="M21 8h6m-6 32h6m-9-16 4 4 8-9"/></svg>Phone</span>
+          </div>
+          <figcaption>Live decisions travel over an encrypted iroh connection.</figcaption>
+        </figure>
+        "##,
+        sections: [
+            Section {
+                id: "pairing", heading: "First connection",
+                body: r##"
+                <p>A pairing code carries a private, single-use invitation. The phone registers a passkey and the computer asks you to confirm a fingerprint that identifies the new peer and its key.</p>
+                <p>Compare the entire fingerprint on the two devices. A matching name or the first few characters are insufficient. If either side is missing, abbreviated or different, deny the attempt. Rotate unused invitations.</p>
+                <p>Protect the HTTPS origin that serves the phone app. It delivers executable code and controls what you see before authorizing a decision. A dedicated origin, trusted certificate and protected deployment account matter as much as the host configuration.</p>
+                "##,
+            },
+            Section {
+                id: "approval", heading: "What approval proves",
+                body: r##"
+                <p>For a sudo approval, the host issues a fresh challenge. It checks the response against the registered passkey and the configured web app domain. It requires evidence of user presence and verification. The host cannot tell which biometric sensor or device unlock method the authenticator used.</p>
+                <p>A reply, a denial and an expired request do not approve sudo. The computer’s local authentication policy still applies. The signed audit history records decisions, including fallback. It cannot prove that a command completed successfully.</p>
+                "##,
+            },
+            Section {
+                id: "network", heading: "Where data travels",
+                body: r##"
+                <dl class="facts">
+                  <dt>Computer</dt><dd>Runs the daemon, keeps pairing state, verifies decisions and signs audit entries. Optional Deadbolt storage lives on the desktop.</dd>
+                  <dt>Phone</dt><dd>The app keeps a device identity and credential identifier in its browser profile. Protect that profile. Clearing site data can require pairing again. The authenticator manages the passkey.</dd>
+                  <dt>iroh</dt><dd>Encrypted device traffic can travel directly or through a relay. A relay can observe connection metadata such as timing and volume.</dd>
+                  <dt>Optional hub</dt><dd>Delivers push wake-ups and can store encrypted history. It sees metadata such as host names, public identifiers, timing, decision labels and push endpoints. It does not receive live screen frames, vault contents or authority to approve sudo.</dd>
+                </dl>
+                <p>For developers, the protocol separates approval, interactive desktop and vault messages across <code>/sudoloco/auth/1</code>, <code>/sudoloco/stream/1</code> and <code>/sudoloco/vault/1</code>. See the <a href="https://github.com/jonkpub/sudoloco/blob/dev/docs/trust-boundary.md">trust boundary reference ↗</a>.</p>
+                "##,
+            },
+            Section {
+                id: "permissions", heading: "Limit device access",
+                body: r##"
+                <ul>
+                  <li><strong>Notifications:</strong> choose whether to receive approval alerts separately from forwarding desktop notifications. Forwarded text can expose private messages.</li>
+                  <li><strong>Live Peek:</strong> close private windows before sharing. Other visible windows can leak sensitive information. Treat remote input as control over your logged-in session.</li>
+                  <li><strong>Quick Shell:</strong> a terminal runs with the desktop user’s access to files and processes. Keep it disabled on machines that do not need it.</li>
+                  <li><strong>Deadbolt:</strong> the optional desktop bridge has its own authorization path. Review <a href="#vault">vault permissions</a> before connecting it.</li>
+                </ul>
+                <p>Lost the phone? Disarming sudo alone leaves other access in place. <a href="/docs/troubleshooting/#lost">Revoke the device and retire its notification access</a>.</p>
+                "##,
+            },
+            Section {
+                id: "vault", heading: "Vault permissions",
+                body: r##"
+                <p>Deadbolt keeps the encrypted vault on the desktop. A secret request asks for one field for a stated purpose. On a test host with the bridge enabled, review the field, requester, destination process and expiry before authorizing a release.</p>
+                <p>The phone needs vault access and a fresh signed approval for the request. The computer verifies it over the encrypted iroh connection. A sudo approval cannot authorize a secret release.</p>
+                <div class="notice"><strong>Preview scope.</strong> The public build supports experimental secret leases. Treat editing as unavailable unless your build explicitly requires a separate write grant and fresh biometric approval. Use only dummy values for testing.</div>
+                <p>Keep values out of command arguments, browser storage, logs, messages, screenshots and Cloudflare configuration. A program that receives a value can copy it. <a href="/developers/cli/#leases">Revoking a lease</a> cannot erase copies. Rotate any exposed credential at its source.</p>
+                "##,
+            },
+            Section {
+                id: "limits", heading: "Preview limits",
+                body: r##"
+                <div class="notice warning"><strong>Use a test environment.</strong> Physical iPhone acceptance, background delivery and system-level integration are still being verified. Keep a working local login and a recovery plan.</div>
+                <ul>
+                  <li>macOS user mode leaves system sudo unchanged. System PAM on macOS remains experimental. Local builds are unnotarized.</li>
+                  <li>Some desktop builds show a shortened fingerprint or cannot present the confirmation. Stop pairing if the full comparison is unavailable.</li>
+                  <li>Screen capture filters cannot guarantee that all private content is hidden. Use a clean test desktop.</li>
+                  <li>The Rain Room simulates phone permissions and passkey prompts. It cannot verify physical Face ID, notification delivery or your host setup.</li>
+                </ul>
+                <p>Check the <a href="https://github.com/jonkpub/sudoloco/blob/dev/docs/DEVICE-CHECK.md">device acceptance checklist ↗</a> and <a href="https://github.com/jonkpub/sudoloco/blob/dev/SECURITY.md">current security notes ↗</a> for your revision.</p>
+                "##,
+            },
+            Section {
+                id: "report", heading: "Report a vulnerability",
+                body: r##"
+                <p>Contact the maintainer privately using the <a href="https://github.com/jonkpub/sudoloco/blob/dev/SECURITY.md#reporting-a-vulnerability">project reporting policy ↗</a>. Include the revision, affected component, minimum steps with test data, expected result and actual behavior.</p>
+                <p>Keep exploit details out of public issues. Remove tokens, pairing links, device identifiers, real commands and private screenshots before sharing evidence.</p>
+                "##,
+            },
+        ],
+        next: r##"<a href="/docs/troubleshooting/#lost">Lost a phone? →</a><a href="/developers/#architecture">Trace a request →</a>"##,
+    })
+}

@@ -1,0 +1,147 @@
+namespace studio
+
+priv fn overview() -> str {
+    reading_page(Reading {
+        current: "Home",
+        title: "SudoLoco — Review sudo requests from your phone",
+        summary: "Review a command, ask for a change or approve with a passkey. Try SudoLoco in the Rain Room, pair a test computer or build from source.",
+        content: """
+    ${field_guide()}
+    <section class="example" id="example">
+      <div class="wrap split">
+        <div>
+          <span class="kicker">SudoLoco &nbsp; / &nbsp; Example request</span>
+          <h2>One command.<br>Three ways to respond.</h2>
+          <p>SudoLoco sends approval requests from your computer to your phone. A coding agent wants to restart a server. Check the machine, command and timing before you decide.</p>
+          <a class="text-link" href="/docs/#review">How to review a request <span aria-hidden="true">→</span></a>
+          <button type="button" class="phone glass" popovertarget="zoom-activity">Enlarge Activity screen ↗</button>
+          ${enlarged_screen("activity", "Activity")}
+        </div>
+        <fieldset>
+          <legend class="sr">Explore sample responses. No command will run.</legend>
+          <div class="terminal">
+            <div><span class="lights" aria-hidden="true"></span>workstation <span>alice → root</span></div>
+            <code><span>&#36;</span> sudo systemctl restart nginx</code>
+          </div>
+          <div class="example-choices">
+            <label><input type="radio" name="decision" value="approve" aria-describedby="approve-answer">Approve</label>
+            <label><input type="radio" name="decision" value="reply" aria-describedby="reply-answer" checked>Reply</label>
+            <label><input type="radio" name="decision" value="decline" aria-describedby="decline-answer">Decline</label>
+          </div>
+          <div class="answers" aria-live="polite">
+            <p id="approve-answer" class="approve"><strong>Approve with a passkey.</strong> Your computer checks the signed response before letting this request proceed. Check the service afterwards.</p>
+            <p id="reply-answer" class="reply"><strong>“Show me the config changes first.”</strong> A reply closes this request without granting access. The agent has to ask again.</p>
+            <p id="decline-answer" class="decline"><strong>“Wait for the maintenance window.”</strong> Decline remote approval, with or without a reason. The host can still prompt locally.</p>
+          </div>
+          <small>Example only. No command will run.</small>
+        </fieldset>
+      </div>
+    </section>
+    <section class="wrap pathways">
+      <span class="kicker">Getting started</span>
+      <h2>Choose your starting point.</h2>
+      <p class="lede">Use a test machine for this preview. Keep a separate local login available before changing how <code>sudo</code> works.</p>
+      <div class="routes">
+        <a href="/docs/macos/">
+          <svg aria-hidden="true" viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="18" rx="3"/><path d="M3 11h26M14 23v4m4-4v4m-8 0h12M7 8h.5m3 0h.5"/></svg>
+          <h3>macOS</h3>
+          <p>Pair an iPhone from the menu bar. User mode leaves system authentication alone.</p>
+          <span>Set up a Mac →</span>
+        </a>
+        <a href="/docs/linux/">
+          <svg aria-hidden="true" viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="3"/><path d="m9 12 4 4-4 4m8 0h6"/></svg>
+          <h3>Linux</h3>
+          <p>Inspect the installer, test remote approvals in a VM and check local fallback.</p>
+          <span>Prepare a Linux host →</span>
+        </a>
+        <a href="/developers/">
+          <svg aria-hidden="true" viewBox="0 0 32 32"><path d="m9 9-7 7 7 7m14-14 7 7-7 7M19 5l-6 22"/></svg>
+          <h3>Developers</h3>
+          <p>Render the Rune phone interface with sample data or run a focused test from source.</p>
+          <span>Open the developer guide →</span>
+        </a>
+      </div>
+    </section>
+    <section class="wrap studio-invite">
+      <a href="/demo/" aria-label="Enter the Rain Room" class="still">
+        <img src="/guide/room.webp" alt="" width="1348" height="840" loading="lazy">
+        <span class="play" aria-hidden="true"></span>
+      </a>
+      <div>
+        <span class="kicker">Interactive demo</span>
+        <h2>Step into the Rain Room.</h2>
+        <p>Pair a virtual phone with a disposable Linux laptop in your browser. Try a decision and check the result in the terminal. Installation and Face ID are simulated.</p>
+        <a class="action" href="/demo/">Open the Rain Room <span aria-hidden="true">→</span></a>
+        <a class="text-link" href="/about/#rain-room">What’s running inside?</a>
+      </div>
+    </section>
+    <section id="questions" class="wrap questions">
+      <div>
+        <span class="kicker">Common questions</span>
+        <h2>Before you connect.</h2>
+        <a class="text-link" href="/security/">Read the security model <span aria-hidden="true">→</span></a>
+      </div>
+      <div>
+        <details><summary>Does the agent need my password?</summary>
+          <p>No. The phone signs an approval using a passkey. The computer verifies it for that request. Keep passwords out of commands and messages to the agent.</p>
+        </details>
+        <details><summary>Do I need a cloud account?</summary>
+          <p>You can run SudoLoco with a self-hosted HTTPS phone app and a direct connection. Keep the app open. The optional hub supports background alerts and encrypted history.</p>
+        </details>
+        <details><summary>What happens if my phone is offline?</summary>
+          <p>On a correctly configured Linux host, the local authentication prompt is still available. <a href="/docs/linux/#test">Test the fallback</a> in a VM before depending on it.</p>
+        </details>
+        <details><summary>Can I use this on my everyday computer?</summary>
+          <p>Use a test environment for now. Physical iPhone checks are still underway. Mac user mode supports pairing and desktop features. System-level sudo on macOS is experimental.</p>
+        </details>
+      </div>
+    </section>
+    """ })
+}
+
+priv fn about() -> str {
+    reading_page(Reading {
+        current: "About",
+        title: "About SudoLoco — The project and the Rain Room",
+        summary: "Why SudoLoco puts a phone in the approval loop, how a computer checks a decision and what the Rain Room demonstrates.",
+        content: r##"
+    <div class="wrap story">
+      <header>
+        <span class="kicker">About SudoLoco</span>
+        <h1>A second look before <em>sudo.</em></h1>
+        <p class="intro">A coding agent can work through a long task on its own. Then it asks to make a change as an administrator. You still need to know exactly what it wants to run.</p>
+      </header>
+      <figure class="diptych">
+        <img src="/art/left.webp" width="1100" height="1500" alt="A bear with an orange telephone, standing in the rain.">
+        <img src="/art/right.webp" width="1100" height="1500" alt="A cloud hangs tiny moons and stars above the rooftops.">
+        <figcaption>Hold the Line &amp; Hanging Moons <span>Rain Room · prints I &amp; II</span></figcaption>
+      </figure>
+      <div class="prose">
+        <section>
+          <h2>Why a phone?</h2>
+          <p>Imagine leaving a build running while you go downstairs. A dependency needs an update. The terminal is waiting for an administrator, and you’re holding the one device you took with you.</p>
+          <p>SudoLoco brings the request to that device. Read the command and its context, ask the agent to change the plan, or approve with a passkey. The computer checks your response. You can keep working without leaving a blanket passwordless rule behind.</p>
+          <a class="text-link" href="/security/">Where trust lives <span aria-hidden="true">→</span></a>
+        </section>
+        <section id="rain-room">
+          <h2>Inside the Rain Room</h2>
+          <p>The apartment is a working demonstration. On the desk, Unkernel runs a disposable Alpine Linux guest with a macOS-style desktop. The handset uses the SudoLoco Rune interface. The camera, movement and interactions run in Blood WebAssembly.</p>
+          <ol>
+            <li>Let the camera settle at the desk, or press Space to skip the arrival. Open SudoLoco in the laptop’s menu bar and choose <strong>Pair Phone</strong>.</li>
+            <li>Pick up the phone and swipe up. In the phone’s Safari, open <strong>sudolo.co</strong>. Add SudoLoco to the Home Screen, open it and scan the code on the laptop.</li>
+            <li>Compare every row of the fingerprint on both screens. Stop if anything is missing or different. Confirm the match on the laptop, then review the separate notification forwarding request in Activity. Check the result on the laptop.</li>
+          </ol>
+          <p>Drag outside a screen to look around. Press Shift + Escape to step away from the laptop. Use [ and ] to focus an object in view and Enter to interact. The light dial and the link back to the guide appear at the top edge.</p>
+          <div class="notice"><strong>Use sample data only.</strong> Safari, camera access, notifications and Face ID are simulated. Reloading starts a new guest. Keep real passwords and pairing links out of the room.</div>
+          <a class="action" href="/demo/">Try the Rain Room <span aria-hidden="true">→</span></a>
+        </section>
+        <section>
+          <h2>Open development</h2>
+          <p>SudoLoco is an MIT-licensed developer preview. The host and phone app are open source. You can inspect the approval path, render the phone with sample data or help verify a physical device.</p>
+          <p>The website uses Blood to publish these pages. Bloodshot animates the lettering and the spinning bottles. BloodGrip helps frame the camera moves. PsychoScript prepares behavior at build time, and Three.js draws the apartment.</p>
+          <a class="text-link" href="/developers/#contribute">How to contribute <span aria-hidden="true">→</span></a>
+        </section>
+      </div>
+    </div>
+    "## })
+}

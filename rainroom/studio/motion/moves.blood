@@ -178,7 +178,7 @@ priv fn audit(name: str, take: bloodgrip.Take, eye: bloodgrip.Vec3, pitch: f64, 
     let first_fov = take.camera(0.0, ASPECT.to_f32()).fov_y_deg.to_f64()
     let last_fov = take.camera(DURATION_S.to_f32(), ASPECT.to_f32()).fov_y_deg.to_f64()
     let line = "$name: shoulder ease=${fixed(EASE, 2)} samples=$SAMPLES @ ${fixed(FPS, 0)} fps, ${fixed(DURATION_S, 1)} s | fov ${fixed(first_fov, 3)} -> ${fixed(last_fov, 3)} (target ${fixed(fov, 3)}) | start error ${fixed(start_mm, 1)} mm ${fixed(start_deg, 2)} deg | end error ${fixed(end_mm, 1)} mm ${fixed(end_deg, 2)} deg | max |roll| ${fixed(roll, 2)} deg"
-    std.sys.Stdio.eprintln(line.clone())
+    std.sys.Stdio.eprintln(line)
     line
 }
 
@@ -196,25 +196,16 @@ priv fn build() -> str needs { std.sys.Stdio } fails { bloodgrip.Error } {
     let laptop = laptop_take()?
     let phone = phone_take()?
     let room = room_take()?
-    let _ = audit("laptop", laptop.clone(), laptop_eye(), laptop_pitch(), laptop_yaw(), laptop_fov())?
-    let _ = audit("phone", phone.clone(), phone_eye(), phone_pitch(), phone_yaw(), phone_fov())?
-    let _ = audit("room", room.clone(), room_eye(), room_pitch(), room_yaw(), room_fov())?
-    let out: str = "{\"laptop\":["
-    for i in 0..SAMPLES {
-        if i > 0 { out.push(",") }
-        out.push(numeric(sample(laptop, i)))
-    }
-    out.push("],\"phone\":[")
-    for i in 0..SAMPLES {
-        if i > 0 { out.push(",") }
-        out.push(numeric(sample(phone, i)))
-    }
-    out.push("],\"room\":[")
-    for i in 0..SAMPLES {
-        if i > 0 { out.push(",") }
-        out.push(numeric(sample(room, i)))
-    }
-    out.push("]}\n")
+    let _ = audit("laptop", laptop, laptop_eye(), laptop_pitch(), laptop_yaw(), laptop_fov())?
+    let _ = audit("phone", phone, phone_eye(), phone_pitch(), phone_yaw(), phone_fov())?
+    let _ = audit("room", room, room_eye(), room_pitch(), room_yaw(), room_fov())?
+    let out = "{"
+    out.push(track("laptop", laptop))
+    out.push(",")
+    out.push(track("phone", phone))
+    out.push(",")
+    out.push(track("room", room))
+    out.push("}\n")
     out
 }
 
@@ -223,6 +214,8 @@ pub fn main() -> u8 {
         let json = try { build()? } catch {
             bloodgrip.Error { detail } => { std.sys.Stdio.eprintln("motion: $detail"); return 1u8 }
         }
-        try { std.sys.Stdio.write_out(json)?; 0u8 } catch { _ => 1u8 }
+        try { std.sys.Stdio.write_out(json)?; 0u8 } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("motion: cannot write camera moves to stdout"); 1u8 }
+        }
     }
 }

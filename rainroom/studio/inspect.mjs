@@ -24,6 +24,8 @@ try{
  }
  console.log('rendering', await p.evaluate(()=>{
    const scene=walker.root.parent
+   const tick=window.tickObjects
+   window.tickObjects=dt=>window.propsFrame=tick(dt)
    window.stat={}
    for(const group of scene.children)group.traverse(o=>{
      if(!o.isMesh&&!o.isLine)return
@@ -46,27 +48,27 @@ try{
  for(const id of ['sink','kitchen','book','mobile','art']){
    await visit(p,id)
    await mode(id)
-   const use=p.locator('#use')
-   const label=await use.innerText()
-   const hit=await p.evaluate(()=>{
+   const xy=await p.evaluate(id=>{
      const r=document.querySelector('#viewport').getBoundingClientRect()
-     return window.roomHit(r.left+r.width/2,r.top+r.height/2)?.id
-   })
+     const hits=[]
+     for(let y=80;y<r.height;y+=12)for(let x=4;x<r.width;x+=12){
+       const h=window.roomHit(x,y)
+       if(h?.id===id&&h.activate)hits.push({x,y})
+     }
+     return hits[Math.floor(hits.length/2)]
+   },id)
+   assert(xy,'No visible surface for '+id)
+   const index={sink:0,art:12,book:13,kitchen:11,mobile:3}[id]
+   const before=await p.evaluate(n=>propsFrame[n],index)
    await snap(id)
-   await p.mouse.move(475,424)
-   await use.click()
-   await p.waitForFunction(([id,label])=>id==='mobile'||document.querySelector('#use').textContent!==label,[id,label])
-   await p.evaluate(()=>new Promise(done=>{
-     const start=performance.now()
-     function wait(now){if(now-start>=640)done();else requestAnimationFrame(wait)}
-     requestAnimationFrame(wait)
-   }))
-   console.log('Object',id,'center',hit,label,'→',await use.innerText())
+   await p.mouse.click(xy.x,xy.y)
+   await p.waitForFunction(([n,v])=>propsFrame[n]!==v,[index,before])
    await snap(id+'-on')
    if(id!=='mobile'){
      await p.keyboard.press('e')
-     await p.waitForFunction(label=>document.querySelector('#use').textContent===label,label)
+     await p.waitForFunction(([n,v])=>propsFrame[n]===v,[index,before])
    }
+   console.log('Object',id,'changed via projected surface')
  }
  for(const id of ['couch','floor','window']){
    await visit(p,id)

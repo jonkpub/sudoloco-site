@@ -1,0 +1,47 @@
+namespace rainroom.camera
+
+priv const SHUTTER_TIME: f64 = 0.195
+
+// When leaving a clear laptop display, start pulling back as the shutter
+// closes. Integrate the speed ramp over the frame, including the part of
+// a long frame after full speed. A move through the desk from the phone
+// is already shaded and keeps its original pace.
+priv fn pullback(j: Journey, dt: f64) -> f64 {
+    if j.follow.reduced || j.lean<0.84 || j.shutter==1.0 { return dt }
+    let a = j.shutter
+    let b = std.f64.min(1.0,a+dt/SHUTTER_TIME)
+    let full = std.f64.max(0.0,dt-(b-a)*SHUTTER_TIME)
+    full + SHUTTER_TIME*(b*b*b-a*a*a)/3.0
+}
+
+// The shoulder push and pickup are adjacent takes. Measure distance to
+// the requested stop so passing the keyboard on the way to the phone
+// never opens the shutter for a single frame. On reversal we keep the
+// current exposure and approach the new stop from there.
+priv fn expose(mut j: Journey, dt: f64) {
+    if j.follow.reduced { j.shutter = 0.0; return }
+    let at = j.lean+j.phone
+    let stop = if j.goal==2 { 2.0 } else if j.goal==1 { 1.0 } else { 0.0 }
+    // The last row of keycaps moves across the cuffs just before the
+    // lens comes to rest. Keep the highlights down through that crossing.
+    let range = if stop==1.0 && at<=1.0 { 0.061 } else { 0.154 }
+    let left = if at>0.0 && at<2.0 { limit((at-stop).abs()/range,0.0,1.0) } else { 0.0 }
+    j.shutter = approach(j.shutter,left,dt/SHUTTER_TIME)
+}
+
+// Channels 0 and 1 compress moving highlights on the wide and close shots.
+// Channels 2 and 3 light the hands and fine pen lines in the held pose.
+// These are material properties, including when travel is skipped.
+@export("exposure")
+pub fn exposure(j: Journey, channel: u32) -> f64 {
+    if channel==2 { return ease((j.phone-0.817)/0.183) }
+    if channel==3 { return ease((j.phone-0.755)/0.212) }
+    if j.follow.reduced { return 0.0 }
+    if channel==1 { return ease(j.shutter) }
+    if channel!=0 { return 0.0 }
+    let landing = 1.0-ease((j.time-2.63)/0.67)
+    let cross = ease((j.time-4.4)/0.64)*(1.0-ease((j.time-8.83)/1.01))
+    let chair = ease(j.sit)
+    let turn = ease(chair/0.13)*(1.0-ease((chair-0.822)/0.178))
+    std.f64.max(landing,std.f64.max(cross,turn))
+}

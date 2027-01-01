@@ -32,7 +32,7 @@ try{
      c.frame_pose(state.byteOffset,s,j,root.x,root.z)
      c.frame_gate(state.byteOffset,j,1420/960,960)
      const shot=lens||pose
-     roomVisibility(shot,12)
+     roomVisibility(shot,12,j)
      shoot(...shot,7+1.8*time)
      const pt=location()
      return {eye:[...shot].map(x=>+x.toFixed(4)),phone:pt.map(x=>+x.toFixed(4)),phase:+take.read(8).toFixed(4),jpg:canvas.toDataURL('image/jpeg',.96).split(',')[1]}

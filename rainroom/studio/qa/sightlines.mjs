@@ -1,8 +1,9 @@
 // Check the sightline from the released camera to the walker's silhouette.
 // Partition the actual room triangles once; individual ray queries then cost
 // little enough to run during turnarounds, not only at named endpoints.
-import {open,address,controlClock,city,labs} from './browser.mjs'
+import {open,address,controlClock,city,labs,studio} from './browser.mjs'
 import {writeFileSync} from 'node:fs'
+import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 const probe=await labs('esbuild').build({stdin:{contents:`import {Vector3,Box3,Ray} from 'three'
 globalThis.sight={Vector3,Box3,Ray}`,resolveDir:city},bundle:true,write:false,minify:true})
@@ -153,7 +154,7 @@ try{
   }
   return {stops,triangles:rows.length,visited,frames,intercepted,blocks,longest,records,examples,worst:worst.sort((a,b)=>b.span-a.span).slice(0,15)}
  },{n:+process.env.RUNS||270,hz:+process.env.HZ||30,man:!!process.env.ORBIT,keys:!!process.env.KEYS})
- writeFileSync(`target/${process.env.TAKE||'sight'}.json`,JSON.stringify(result,null,2))
+ writeFileSync(resolve(studio,'target',`${process.env.TAKE||'sight'}.json`),JSON.stringify(result,null,2))
  const {records,worst,examples,stops,...report}=result
  console.log(report,records,'obstructed stops',stops.length)
  assert.equal(stops.length,0,'occluded after releasing the keys: '+JSON.stringify(stops[0]))

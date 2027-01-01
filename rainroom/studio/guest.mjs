@@ -63,8 +63,10 @@ export async function guest(){
    if(!source.includes('await init();'))throw Error('Check phone initializer')
    write(runtime,source.replace('await init();',`const response=await fetch('./phone_bg.wasm.gz')
     if(!response.ok)throw Error('Phone download failed')
-    const bytes=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-    await init({module_or_path:bytes});`))
+    const wasm=new Response(response.body.pipeThrough(new DecompressionStream('gzip')),{
+      headers:{'Content-Type':'application/wasm'}
+    })
+    await init({module_or_path:wasm});`))
  }
  else if(!process.env.SCENE_ONLY)throw Error('Build phone/dist first')
 }

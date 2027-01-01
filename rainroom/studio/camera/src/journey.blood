@@ -13,6 +13,7 @@ pub struct Journey {
     sit: f64
     lid: f64
     lean: f64
+    shutter: f64
     phone: f64
     glass: f64
     pan: f64
@@ -50,7 +51,7 @@ pub fn journey_size() -> u32 { std.mem.size_of<Journey>().to_u32() }
 
 priv fn initial() -> Journey {
     Journey { time: 0.0, x: -1.5438994648850346, z: 7.276432853693666, yaw: 0.09491186495561044, tx: DESK_X, tz: DESK_Z, stride: 0.765,
-        sit: 0.0, lid: 0.0, lean: 0.0, phone: 0.0, glass: 0.0, pan: 0.0, tilt: 0.0,
+        sit: 0.0, lid: 0.0, lean: 0.0, shutter: 0.0, phone: 0.0, glass: 0.0, pan: 0.0, tilt: 0.0,
         wx: DESK_X, wz: DESK_Z, couch: 0.0, detail: 0.0, subject: 0, goal: 1, moving: 0, manual: 0, pace: 0.0,
         next_x:DESK_X,next_z:DESK_Z,tail:0.0,follow:steady(4.0/3.0,false) }
 }
@@ -241,6 +242,7 @@ pub fn advance(mut j: Journey, delta: f64, side: f64, forward: f64) {
     j.follow.keys = keys
     travel(mut j,dt,side,forward)
     follow_step(mut j,x,z,dt)
+    expose(mut j,dt)
 }
 
 priv fn travel(mut j: Journey,dt: f64,side: f64,forward: f64) {
@@ -286,7 +288,8 @@ priv fn travel(mut j: Journey,dt: f64,side: f64,forward: f64) {
     let close = at_desk && j.sit==1.0 && j.lid==1.0 && j.goal!=4 && (j.lean>0.0 || aligned)
     j.phone = approach(j.phone, if close && j.goal == 2 && j.lean == 1.0 { 1.0 } else { 0.0 }, dt/1.8)
     if j.phone == 0.0 {
-        j.lean = approach(j.lean, if close { 1.0 } else { 0.0 }, dt / 1.65)
+        let step = if close { dt } else { pullback(j,dt) }
+        j.lean = approach(j.lean, if close { 1.0 } else { 0.0 }, step / 1.65)
     }
     let outside = arrived && j.goal==3
     // A look to either side belongs to the view through the glass. Ease it
@@ -528,13 +531,34 @@ pub fn settle(mut j: Journey) {
 }
 @export("room_mode")
 pub fn room_mode(j: Journey) -> u32 {
+    // A late redirection can stop the camera just as it crosses the
+    // keyboard. Give the current exposure time to open before the guest
+    // takes focus, even when the lens has already reached its mark.
+    if j.shutter>0.000001 { return 0 }
     if j.detail == 1.0 && j.subject == j.goal { return j.goal }
-    if j.couch == 1.0 { return 5 }
-    if j.phone == 1.0 { return 2 }
+    // A released pose can still be visible on the first zero-delta draw.
+    // Only the current destination may take input.
+    if j.couch == 1.0 && j.goal == 5 { return 5 }
+    if j.phone == 1.0 && j.goal == 2 { return 2 }
     if j.lean == 1.0 && j.phone == 0.0 && j.goal == 1 { return 1 }
-    if j.glass == 1.0 { return 3 }
+    if j.glass == 1.0 && j.goal == 3 { return 3 }
     if j.sit == 1.0 && j.lid == 1.0 && j.lean == 0.0 && j.goal == 4 { return 4 }
     0
+}
+
+test "leaving any view releases focus before the next camera step" {
+    for goal in 1..=10u32 {
+        let j = initial()
+        begin(mut j,true)
+        destination(mut j,goal,0.0,0.0)
+        settle(mut j)
+        assert room_mode(j)==goal
+        release_view(mut j)
+        assert room_mode(j)==0
+        // Resuming the frame clock draws the old pose with a zero delta.
+        advance(mut j,0.0,0.0,0.0)
+        assert room_mode(j)==0
+    }
 }
 
 test "keyboard moves only the actor after leaving a device" {

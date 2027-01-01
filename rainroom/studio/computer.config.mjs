@@ -5,7 +5,15 @@ export default defineConfig({
  base:'/computer/',worker:{format:'es'},build:{license:{fileName:'licenses.json'}},
  define:{__KW_BUILD__:JSON.stringify({linux:'7.3.8+',kernel:'v0.3.0-261211-8c60aa6',commit:'294f21348e98458a950cb2638f836e27114c7e22',date:'2026-12-14'}),__KW_WISP__:'[]'},
  plugins:[react(),tailwind(),{name:'studio-guest',enforce:'pre',
- transformIndexHtml(html){return html.replace('<head>',`<head>
+ transformIndexHtml(html){
+   // The embedded module waits for the Alpine disk before creating KW.ui.
+   // On a slow link the standalone eight-second watchdog can mark that
+   // download as a fatal script error. The host owns the frame deadline
+   // and still checks Unkernel's actual load and feature errors.
+   const check='if (!KW.ui) KW.report("watchdog",'
+   if(!html.includes(check))throw Error('Check Unkernel startup watchdog')
+   html=html.replace(check,'if (window === top && !KW.ui) KW.report("watchdog",')
+   return html.replace('<head>',`<head>
  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; connect-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
  <script>
  // Settings in this disposable VM last only for the life of its frame.

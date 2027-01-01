@@ -1,0 +1,173 @@
+namespace studio
+
+priv fn documentation() -> str {
+    manual(Manual {
+        path: "/docs/",
+        title: "Getting started",
+        summary: "Connect an iPhone to a test computer, check both identities and review your first request.",
+        intro: r##"
+        <div class="notice">
+          <strong>Want to try it first?</strong> The <a href="/demo/">Rain Room</a> gives you a disposable laptop and a simulated phone. You can try pairing without installing anything or registering a personal passkey.
+        </div>
+        "##,
+        sections: [
+            Section {
+                id: "setup", heading: "Set up a computer",
+                body: r##"
+                <p>The <strong>host</strong> is the computer asking for permission. Start with one host you control and a phone that supports passkeys. SudoLoco is a developer preview built from source.</p>
+                <p><strong>Check your build first.</strong> Some Mac previews shorten the pairing fingerprint. Some Linux widgets cannot show the confirmation. If either screen cannot show the entire fingerprint, stop and <a href="/docs/troubleshooting/#pairing">check the pairing requirements</a>.</p>
+                <div class="directory">
+                  <a href="/docs/macos/"><strong>macOS</strong><span>Pair through the menu bar. User mode leaves system authentication unchanged.</span></a>
+                  <a href="/docs/linux/"><strong>Linux</strong><span>Test remote sudo on a disposable machine with a separate recovery login.</span></a>
+                </div>
+                <p>If someone already set up the computer, ask them for the HTTPS address of your SudoLoco phone app. Otherwise, <a href="/developers/#web">build and host the app</a>. Use that trusted address for pairing. This website and the Rain Room are separate from your phone app.</p>
+                "##,
+            },
+            Section {
+                id: "pair", heading: "Pair your phone",
+                body: """
+                <div class="illustrated">
+                  <div>
+                    <ol>
+                      <li>Open the trusted app address in Safari. Choose <strong>Share → Add to Home Screen</strong>. Launch the new icon.</li>
+                      <li>On the Mac, choose <strong>Pair Phone via QR</strong>. On Linux, run <code>sudo loco pair</code> on the test host.</li>
+                      <li>Choose <strong>Pair via QR Code</strong> on the phone. Scan the new code or paste the pairing link privately. Check the hostname, then follow the passkey prompt.</li>
+                      <li>Compare the <strong>full fingerprint</strong> on both displays. Check every row. Confirm independently on the computer only if they match.</li>
+                      <li>Check that the computer lists your phone with its passkey enrolled. Close and reopen the app to check that it reconnects.</li>
+                    </ol>
+                  </div>
+                  ${guide_screen("pair", "Pairing")}
+                </div>
+                <div class="notice warning"><strong>Missing or different fingerprint?</strong> Cancel. A QR scan alone does not establish trust. If the comparison disappears or the computer never asks for confirmation, <a href="/docs/troubleshooting/#pairing">check pairing</a> before trying again.</div>
+                """,
+            },
+            Section {
+                id: "alerts", heading: "Choose what to share",
+                body: r##"
+                <p>You can pair without enabling notifications. Start with the phone app open and connected.</p>
+                <dl class="facts">
+                  <dt>Approval alerts</dt><dd>The optional hub can wake your phone for a pending request. You need a push subscription and notification permission. Open the app to see the command.</dd>
+                  <dt>Forwarding</dt><dd>Desktop notifications can include message text. Decide separately whether to send them to the phone. Review the per-app rules in Settings.</dd>
+                  <dt>Live Peek</dt><dd>Shows desktop context. Close private windows first, limit capture to the active window and stop the stream afterwards.</dd>
+                  <dt>Quick Shell</dt><dd>Runs commands as the desktop user. It needs its own permission. Leave it off unless you need a terminal on your phone.</dd>
+                </dl>
+                <p>Review the <a href="/security/#permissions">permissions and limits</a> before sharing desktop access.</p>
+                "##,
+            },
+            Section {
+                id: "review", heading: "Review a request",
+                body: """
+                <p>Use a <a href="/docs/linux/#test">configured Linux test host</a> for a real sudo request, or <a href="/#example">explore the three responses</a> with sample data. A Mac running in user mode cannot authorize system sudo.</p>
+                <div class="illustrated">
+                  <div>
+                    <p>In <strong>Activity → Requests</strong>, check the computer, requesting user, target account and exact command. Read the arguments and working directory. If several hosts are connected, check the host again before deciding.</p>
+                    <ul>
+                      <li><strong>Approve</strong> only the action you expected. Complete passkey verification. Check the result on the computer.</li>
+                      <li><strong>Reply</strong> with a question or a change, such as “Can you show me the diff?” This closes the request without approving it. The caller must ask again.</li>
+                      <li><strong>Decline</strong> to refuse remote approval. You may include a reason. The computer can still offer its normal local login prompt.</li>
+                    </ul>
+                  </div>
+                  ${guide_screen("activity", "Activity")}
+                </div>
+                <p>Messages are limited to 280 characters. They may appear in the requesting terminal and signed history. Keep passwords, tokens and other private details out of replies.</p>
+                """,
+            },
+            Section {
+                id: "audit", heading: "Check the outcome",
+                body: """
+                <div class="illustrated">
+                  <div>
+                    <p>Open <strong>Audit</strong> on the phone. Match the host, time and command to the entry. An approval tells you what the host authorized. The terminal tells you whether the command finished successfully.</p>
+                    <p><strong>Local fallback</strong> means the request went back to local authentication. <strong>Timeout</strong> means there was no decision in time. Check the terminal before starting another request.</p>
+                    <p>If the signed history shows a gap or a verification failure, stop using remote approvals and investigate on the computer.</p>
+                  </div>
+                  ${guide_screen("audit", "Audit")}
+                </div>
+                """,
+            },
+            Section {
+                id: "reference", heading: "Help and reference",
+                body: r##"
+                <div class="directory">
+                  <a href="/docs/troubleshooting/"><strong>Troubleshooting</strong><span>Pairing, push delivery, local fallback and lost phones.</span></a>
+                  <a href="/developers/cli/"><strong>Command reference</strong><span>Read host status, rotate an invitation or revoke a phone.</span></a>
+                  <a href="https://github.com/jonkpub/sudoloco/blob/dev/docs/DEVICE-CHECK.md"><strong>iPhone checklist ↗</strong><span>Follow physical-device tests and see what is still pending.</span></a>
+                </div>
+                "##,
+            },
+        ],
+        next: r#"<a href="/security/">Read the security model →</a><a href="/developers/">Build from source →</a>"#,
+    })
+}
+
+priv fn troubleshooting() -> str {
+    manual(Manual {
+        path: "/docs/troubleshooting/",
+        title: "Troubleshooting",
+        summary: "Start with the symptom you can see. Keep a trusted local session open while you check the host.",
+        intro: r##"<div class="notice warning"><strong>Lost a phone or received an unexpected request?</strong> Decline any pending prompt and <a href="#lost">secure the host first</a>.</div>"##,
+        sections: [
+            Section {
+                id: "status", heading: "Check the host",
+                body: r##"
+                <p>Check the host’s saved state before changing anything. On Linux, check that the service is running too.</p>
+                <pre><code>systemctl is-active sudoloco.service
+sudo loco status</code></pre>
+                <p>On a Mac, open <strong>Paired Devices</strong> in the menu bar, or run this with the app in Applications:</p>
+                <pre><code>/Applications/SudoLoco.app/Contents/MacOS/SudoLoco status</code></pre>
+                <p>Look for the expected hostname, enrolled phone and passkey. A saved pairing alone cannot tell you if the phone is online. Check the connection in the app. Keep raw status output private.</p>
+                "##,
+            },
+            Section {
+                id: "pairing", heading: "Pairing stalls",
+                body: r##"
+                <h3>Safari shows a certificate warning</h3>
+                <p>Stop. Verify the hostname with your host operator. The phone needs a trusted HTTPS certificate, and the passkey domain must match the configured host name for the web app.</p>
+                <h3>The code fails or the camera is unavailable</h3>
+                <p>Launch the installed web app. Generate a fresh code on the computer and use it once. If scanning is unavailable, paste the private link directly into the pairing sheet. Never put it in a ticket or chat.</p>
+                <h3>There is no confirmation on the computer</h3>
+                <p>On macOS, open the menu bar popover. On Linux, check which daemon is serving the invitation. A service may issue the code in a terminal but expect its confirmation in the desktop widget. Some preview builds cannot display the confirmation in an unprivileged session.</p>
+                <p>If either side omits the fingerprint, deny the attempt. Keep the confirmation files protected. Use the <a href="/demo/">isolated demo</a> while investigating the <a href="https://github.com/jonkpub/sudoloco/blob/dev/docs/IMPROVEMENTS.md">known limitations ↗</a>.</p>
+                "##,
+            },
+            Section {
+                id: "prompts", heading: "No approval appears",
+                body: r##"
+                <ol>
+                  <li>Open Activity on the phone and select the same host. Confirm it is connected and the passkey is enrolled.</li>
+                  <li>Check <code>disarmed</code> on the host. macOS user mode cannot approve system sudo. On Linux a cached local authorization may also skip a prompt.</li>
+                  <li>Check the terminal. Offline, expired or declined requests may return to local authentication. Cancel the old prompt before retrying.</li>
+                </ol>
+                <p>If local login stops working, use your separate recovery session and <a href="/docs/linux/#rollback">review the rollback steps</a>. Do not close the working session until you can verify a new local login.</p>
+                "##,
+            },
+            Section {
+                id: "push", heading: "Alerts only work in-app",
+                body: r##"
+                <p>A direct connection can work while the app is open. Background alerts also need the optional hub, a push subscription and iPhone notification permission. Open the Home Screen app, check Settings → Notifications, and test with the phone locked.</p>
+                <p>Check Focus settings and the notification permission for the installed app. A test banner confirms delivery only. Forwarding other desktop notifications is a separate setting.</p>
+                "##,
+            },
+            Section {
+                id: "lost", heading: "Lost or replaced phone",
+                body: r##"
+                <ol>
+                  <li>Use a trusted local session. On Linux, pause remote sudo with <code>sudo loco toggle --armed false</code>. This switch alone leaves other device permissions intact.</li>
+                  <li>Identify the missing phone in host status. Revoke its full node ID with the running daemon. Follow the <a href="/developers/cli/#revoke">Linux or macOS user-mode instructions</a> for your host.</li>
+                  <li>Check the phone is gone from the paired list. If using the optional hub, ask the operator to rotate the shared phone credential and retire the old push subscription. Other phones may need updating.</li>
+                  <li>Recheck desktop sharing and any active sessions. Enroll a replacement phone with a new invitation only after securing the old one.</li>
+                </ol>
+                <p>If the device is missing from the list but still has access, isolate the host and <a href="/security/#report">report the issue privately</a>.</p>
+                "##,
+            },
+            Section {
+                id: "help", heading: "Get support",
+                body: r##"
+                <p>For an ordinary bug, include the platform, build revision, failing step and expected behavior in a <a href="https://github.com/jonkpub/sudoloco/issues">GitHub issue ↗</a>. Reproduce with dummy data. Omit raw logs, QR codes, private commands and device or account identifiers.</p>
+                <p>For a security concern, use the <a href="/security/#report">private reporting instructions</a>.</p>
+                "##,
+            },
+        ],
+        next: r#"<a href="/docs/">Getting started →</a><a href="/developers/cli/">CLI reference →</a>"#,
+    })
+}

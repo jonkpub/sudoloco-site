@@ -1,7 +1,7 @@
 // Independent browsing routes on Rowan's phone. Interactions travel through
 // the real mesh, including the on-screen keyboard. The OS state is read-only.
 import {open,address,glass,mode,session,visit,studio} from './browser.mjs'
-import {handset,desktop,command,showCode,phonePage,appPage,appTap,tap} from './setup.mjs'
+import {handset,desktop,command,showCode,phonePage,appPage,appTap,tap,shellLocked} from './setup.mjs'
 import {mkdirSync} from 'node:fs'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
@@ -45,7 +45,7 @@ try{
  const lamp=()=>p.evaluate(()=>walker.root.parent.getObjectByName('Phone • flashlight').intensity)
  const frameNames=()=>p.evaluate(()=>walker.root.parent.getObjectByName('Diptych • Ebb and Flow').children.filter(e=>e.name==='Screenprint').map(e=>e.material.map.image?.src?.split('/').at(-1)))
  const check=async()=>{
-    assert(await p.isDisabled('#shell'))
+    await shellLocked(p)
     assert.equal(await p.locator('#viewport').getAttribute('data-session'),'9')
     const peers=await desktop(p).evaluate(async()=>{
       const r=await KW.vm.exec('/bin/sh',['-c','sudo loco status'])

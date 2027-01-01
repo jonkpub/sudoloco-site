@@ -13,11 +13,27 @@ priv fn knuckles(p: Pin,t: f64) -> Pin {
     pin(p.x,p.y-k*row*(1.8*valley+2.1*ramp(x,111.0,123.0)),p.z+k*ridge)
 }
 
+// Fold the free thumb towards the palm when pointing. Use the thumb
+// saddle's local axes to taper the turn before the index and watch.
+priv fn tuck(p: Pin,t: f64) -> Pin {
+    if p.x< -58.0 || p.y<392.0 || p.y>468.0 { return p }
+    let x = p.x+44.0
+    let y = p.y-400.0
+    let q = 0.64*x+0.768*y
+    let r = -0.768*x+0.64*y
+    let a = p.z-802.0+0.204*q
+    let cut = 0.748*r+0.664*a
+    let angle = 0.28*t*ramp(q,4.0,39.0)*ramp(cut,35.0,17.0)*ramp(r,33.0,20.0)
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    pin(-44.0+c*x-s*y,400.0+s*x+c*y,p.z)
+}
+
 // A far-side control calls for the other hand. In this rig the index and
 // middle finger are separated just beyond y=468. Follow that gap as the
 // fingers splay; a vertical selection cuts through the first phalanx.
 priv fn index_curl(base: Pin,t: f64) -> Pin {
-    let p = knuckles(base,t)
+    let p = tuck(knuckles(base,t),t)
     if p.y<442.0 || p.z>850.0 { return p }
     let x = p.x
     let y = p.y
@@ -119,7 +135,9 @@ priv fn index_tip() -> Pin { pin(-33.63729,520.96937,798.04044) }
 
 priv fn pointing(x: f64,y: f64,t: f64) -> Pointing {
     let phone = display(1.115,-0.19,0.0,0.018)
-    let angle = 0.76+0.00144*y
+    // Let the arm do more of a vertical swipe. Less wrist rotation keeps
+    // the folded thumb off the left bezel as the index moves up the glass.
+    let angle = 0.85+0.00073*y
     let c = std.f64.cos(angle)
     let s = std.f64.sin(angle)
     let distal = place(phone,pin(c*std.f64.cos(0.56),s*std.f64.cos(0.56),-std.f64.sin(0.56)))
@@ -202,6 +220,23 @@ pub fn index_pose(mut s: Skin,pattern: [f32],phase: f64,mut watch: [f64]) -> u32
         }
     }
     2
+}
+
+test "the pointing hand folds its thumb without moving the index or watch" {
+    let saddle = pin(-44.0,400.0,802.0)
+    let tip = pin(-15.0,449.0,793.0)
+    let from = sub(tip,saddle)
+    let to = sub(tuck(tip,1.0),saddle)
+    assert to.x<from.x-12.0 && to.y>from.y && to.z==from.z
+    assert (project(from,from)-project(to,to)).abs()<1e-8
+    for p in [tip,saddle,left_wrist(),pin(-33.63729,520.96937,798.04044)] {
+        let start = sub(tuck(p,0.0),p)
+        assert project(start,start)<1e-10
+        if p.y!=tip.y {
+            let end = sub(tuck(p,1.0),p)
+            assert project(end,end)<1e-10
+        }
+    }
 }
 
 test "index rotation preserves the palm and registers the pad at opposite corners" {
