@@ -1,0 +1,82 @@
+namespace rig
+
+// Only a small patch at the saddle has to redistribute tension as the
+// thumb crosses the bezel. Precompute the closed one-ring of this patch
+// in the neutral hand. The solver never searches the 62,192 triangles.
+@derive(Copy)
+priv struct Fan {
+    ids: [u32;12]
+    degree: u64
+    amount: u32
+    live: bool
+}
+priv fn saddle(p: Point) -> u32 {
+    let x = -1000.0*p.x
+    let y = -1000.0*p.y
+    let q = 0.64*(44.0-x)+0.768*(y-400.0)
+    let r = 0.768*(x-44.0)+0.64*(y-400.0)
+    let a = 1000.0*p.z-802.0+0.204*q
+    let span = smoothstep(q,-13.0,10.0)*(1.0-smoothstep(q,31.0,44.0))
+    let web = 1.0-smoothstep(0.748*r+0.664*a,25.0,38.0)
+    (0.5+255.0*span*web).to_u32()
+}
+
+priv fn neighbours(vertices: [Point],faces: [u32]) -> Vec<u32> fails { std.Malformed } {
+    if vertices.len()>65535 || faces.len()%3!=0 { fail std.Malformed { at:vertices.len() } }
+    let fans = Vec.new<Fan>()
+    let indices = Vec.filled<u32>(vertices.len(),0)
+    for p in vertices {
+        let gain = saddle(p)
+        fans.push(Fan { ids:[0u32;12],degree:0,amount:gain,live:gain!=0 })
+    }
+    for i in 0..faces.len() {
+        let a = faces[i].to_u64()
+        let b = faces[if i%3==2 { i-2 } else { i+1 }]
+        if a>=vertices.len() || b.to_u64()>=vertices.len() { fail std.Malformed { at:i } }
+        if fans[a].amount==0 { continue }
+        let at = fans[a].degree
+        if at>=12 { fail std.Malformed { at:i } }
+        fans[a].ids[at] = b
+        fans[a].degree += 1
+        fans[b.to_u64()].live = true
+    }
+    let out = Vec.new<u32>()
+    out.push(0)
+    let count: u32 = 0
+    for i in 0..fans.len() {
+        if fans[i].live {
+            indices[i] = count
+            count += 1
+        }
+    }
+    out[0] = count
+    // Row: source vertex (16), degree (8), influence (8).
+    // Edge: local neighbour (16), inverse-length weight (16).
+    for i in 0..fans.len() {
+        let f = fans[i]
+        if !f.live { continue }
+        if f.amount!=0 && f.degree==0 { fail std.Malformed { at:i } }
+        out.push(i.to_u32() | (f.degree.to_u32()<<16) | (f.amount<<24))
+        let weight = [0.0f64;12]
+        let sum = 0.0
+        for j in 0..f.degree {
+            let d = minus(vertices[i],vertices[f.ids[j].to_u64()])
+            weight[j] = std.f64.pow(std.f64.max(0.09,dot(d,d)*1000000.0),-0.35)
+            sum += weight[j]
+        }
+        let total: u32 = 0
+        for j in 0..f.degree {
+            let w = if j+1==f.degree { 65535-total } else { (0.5+65535.0*weight[j]/sum).to_u32() }
+            total += w
+            out.push(indices[f.ids[j].to_u64()] | (w<<16))
+        }
+    }
+    out
+}
+
+test "only the web and lower thumb flex against the case" {
+    assert saddle(point(-0.036,-0.421,0.801))==255
+    assert saddle(point(-0.016,-0.442,0.798))==0
+    assert saddle(point(-0.061,-0.529,0.797))==0
+    assert saddle(point(-0.122,-0.327,0.792))==0
+}

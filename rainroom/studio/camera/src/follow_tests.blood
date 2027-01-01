@@ -1,0 +1,304 @@
+namespace rainroom.camera
+
+priv fn walking(x: f64,z: f64) -> Journey {
+    let j = initial()
+    j.time = 20.0
+    j.x = x
+    j.z = z
+    j.tx = x
+    j.tz = z
+    j.goal = 0
+    waypoint(mut j)
+    j
+}
+
+test "the lens leads a strafe without curving a held key" {
+    for sign in [-1.0f64,1.0] {
+        let j = walking(0.0,4.26)
+        for _ in 0..60 { advance(mut j,1.0/60.0,sign,0.0) }
+        assert (j.x-sign*2.28).abs()<0.00001 && j.z==4.26
+        assert j.pan==0.0 && j.follow.swing*sign < -0.36
+        assert j.follow.side*sign>0.70 && j.follow.speed>0.90
+        let c = Camera { pose: DESK_SHOT }
+        compose(mut c,j,j.x,j.z)
+        assert c.pose[4]*sign < -0.42
+        assert c.pose[6]>65.0 && c.pose[6]<68.0
+    }
+}
+
+test "a nudge does not swing the boom and a long stop is stationary" {
+    let j = walking(-1.87,4.30)
+    advance(mut j,1.0/60.0,1.0,0.0)
+    for _ in 0..95 { advance(mut j,1.0/60.0,0.0,0.0) }
+    assert j.follow.swing==0.0 && j.follow.side==0.0
+    for _ in 0..65 { advance(mut j,1.0/60.0,1.0,0.0) }
+    for _ in 0..120 { advance(mut j,1.0/60.0,0.0,0.0) }
+    assert j.follow.swing < -0.4
+    assert j.follow.speed==0.0 && j.follow.side==0.0 && j.follow.rate==0.0
+    let c = Camera { pose: DESK_SHOT }
+    compose(mut c,j,j.x,j.z)
+    let pose = c.pose
+    for _ in 0..180 { advance(mut j,1.0/30.0,0.0,0.0) }
+    compose(mut c,j,j.x,j.z)
+    check_shot(c,pose)
+}
+
+test "a held pointer keeps its framing until release and motion resumes gently" {
+    let j = walking(-2.12,4.25)
+    for _ in 0..36 { advance(mut j,1.0/60.0,1.0,0.0) }
+    let a = j.follow.swing
+    let lead = j.follow.side
+    orbit_grab(mut j,true)
+    look(mut j,35.0,20.0)
+    for _ in 0..75 { advance(mut j,1.0/60.0,1.0,0.0) }
+    assert j.follow.swing==a && j.follow.side==lead
+    assert (j.pan-0.14).abs()<0.0001 && j.tilt==0.08
+    orbit_grab(mut j,false)
+    for _ in 0..30 { advance(mut j,1.0/60.0,1.0,0.0) }
+    assert j.follow.swing==a && j.follow.side==lead
+    for _ in 0..42 {
+        let before = j.follow.swing
+        advance(mut j,1.0/60.0,1.0,0.0)
+        assert (j.follow.swing-before).abs()<=0.014
+    }
+    assert (j.follow.swing-a).abs()>0.08 && j.tilt<0.08
+}
+
+test "dragging at rest keeps the visitor's angle until they move" {
+    let j = walking(-1.5,3.95)
+    orbit_grab(mut j,true)
+    look(mut j,190.0,-60.0)
+    orbit_grab(mut j,false)
+    let c = Camera { pose: DESK_SHOT }
+    compose(mut c,j,j.x,j.z)
+    let before = c.pose
+    for _ in 0..250 { advance(mut j,0.05,0.0,0.0) }
+    compose(mut c,j,j.x,j.z)
+    check_shot(c,before)
+}
+
+test "blocked keys do not create false travel or rotate the steering reference" {
+    let j = walking(5.0,3.7)
+    for _ in 0..255 { advance(mut j,0.02,1.0,0.0) }
+    assert j.x==6.04 && j.z==3.7 && j.pan==0.0
+    assert j.follow.speed==0.0 && j.follow.forward==0.0 && j.follow.side==0.0
+    let angle = j.follow.swing
+    for _ in 0..90 { advance(mut j,0.02,1.0,0.0) }
+    assert j.follow.swing==angle
+}
+
+test "turn anticipation uses the next visible leg and forgets it on retarget" {
+    let j = walking(-1.65,6.52)
+    destination(mut j,0,3.92,-1.23)
+    assert j.tail>0.0 && clear(j.x,j.z,j.wx,j.wz)
+    assert clear(j.wx,j.wz,j.next_x,j.next_z)
+    assert distance(j.next_x-j.wx,j.next_z-j.wz)>0.01
+    let c = Camera { pose: DESK_SHOT }
+    for _ in 0..78 { advance(mut j,1.0/60.0,0.0,0.0) }
+    compose(mut c,j,j.x,j.z)
+    let before = c.pose
+    destination(mut j,0,j.x,j.z)
+    assert j.tail==0.0 && j.next_x==j.x && j.next_z==j.z
+    compose(mut c,j,j.x,j.z)
+    check_shot(c,before)
+}
+
+test "anticipation bends the gaze before the feet reach a corner" {
+    let j = walking(-1.0,4.25)
+    destination(mut j,0,0.0,4.25)
+    j.yaw = -std.f64.PI/2.0
+    j.tail = 2.4
+    j.next_x = 0.0
+    j.next_z = 6.65
+    // Compare the same step with and without the recorded turn.
+    let straight = walking(-1.0,4.25)
+    destination(mut straight,0,0.0,4.25)
+    straight.yaw = j.yaw
+    for _ in 0..34 {
+        advance(mut j,1.0/60.0,0.0,0.0)
+        advance(mut straight,1.0/60.0,0.0,0.0)
+    }
+    assert j.x<0.0 && j.x==straight.x && j.z==straight.z
+    assert j.follow.forward<straight.follow.forward-0.08
+}
+
+test "turns end in calibrated device shots, with no motion of the glass" {
+    let j = walking(4.80,1.4)
+    let c = Camera { pose: DESK_SHOT }
+    for id in [2u32,1u32,3u32,2u32,4u32] {
+        destination(mut j,id,0.0,0.0)
+        for _ in 0..640 {
+            advance(mut j,0.04,0.0,0.0)
+            if room_mode(j)==id { break }
+        }
+        assert room_mode(j)==id
+        compose(mut c,j,j.x,j.z)
+        if id==2 { check_shot(c,PHONE_SHOT) }
+        if id==1 { check_shot(c,LAPTOP_SHOT) }
+        if id==4 { check_shot(c,DESK_SHOT) }
+        let before = c.pose
+        for _ in 0..100 { advance(mut j,0.04,0.0,0.0) }
+        compose(mut c,j,j.x,j.z)
+        check_shot(c,before)
+    }
+}
+
+test "reduced motion preserves intentional panning and disables travel effects" {
+    let j = walking(-2.15,4.27)
+    framing(mut j,0.46,true)
+    look(mut j,35.0,-12.0)
+    for _ in 0..85 { advance(mut j,1.0/60.0,1.0,0.0) }
+    assert j.x>0.1 && (j.pan-0.14).abs()<0.0001 && j.tilt== -0.048
+    assert j.follow.swing==0.0 && j.follow.side==0.0 && j.follow.speed==0.0
+    framing(mut j,1.85,false)
+    for _ in 0..50 { advance(mut j,1.0/60.0,1.0,0.0) }
+    assert j.follow.speed>0.8
+    let angle = j.pan+j.follow.swing
+    framing(mut j,1.85,true)
+    assert (j.pan-angle).abs()<0.0001 && j.follow.speed==0.0
+}
+
+test "shortened booms at the front door and kitchen keep a side view" {
+    for x in [-1.75f64,5.84] {
+        let j = walking(-2.0,4.26)
+        destination(mut j,0,x,if x<0.0 { 7.96 } else { 7.2 })
+        settle(mut j)
+        let c = Camera { pose: DESK_SHOT }
+        compose(mut c,j,j.x,j.z)
+        assert distance(c.pose[0]-j.x,c.pose[2]-j.z)>2.3
+        assert c.pose[3]> -0.8
+    }
+}
+
+test "a full drag through the chair handoff keeps the lens outside the body" {
+    for sign in [-1.0f64,1.0] {
+        let j = initial()
+        begin(mut j,true)
+        j.lean = 0.0
+        let c = Camera { pose: DESK_SHOT }
+        destination(mut j,0,4.4,0.8)
+        orbit_grab(mut j,true)
+        for _ in 0..139 {
+            let before = c.pose[4]
+            look(mut j,14.0*sign,0.0)
+            advance(mut j,1.0/60.0,0.0,0.0)
+            compose(mut c,j,j.x,j.z)
+            let diff = c.pose[4]-before
+            assert std.f64.atan2(std.f64.sin(diff),std.f64.cos(diff)).abs()<0.14
+            let x = mix(j.x,0.0,ease(j.sit))
+            let z = mix(j.z,2.51,ease(j.sit))
+            assert distance(c.pose[0]-x,c.pose[2]-z)>2.56
+        }
+    }
+}
+
+test "a drag during sitting ends before the calibrated shoulder push begins" {
+    let j = walking(DESK_X,DESK_Z)
+    j.yaw = std.f64.PI/2.0
+    j.lid = 1.0
+    destination(mut j,1,0.0,0.0)
+    for _ in 0..30 { advance(mut j,0.02,0.0,0.0) }
+    orbit_grab(mut j,true)
+    look(mut j,350.0,52.0)
+    for _ in 0..110 { advance(mut j,0.02,0.0,0.0) }
+    assert j.sit==1.0 && j.lean==0.0 && j.pan>1.2
+    orbit_grab(mut j,false)
+    for _ in 0..240 {
+        advance(mut j,0.02,0.0,0.0)
+        if j.lean>0.0 { assert j.pan.abs()<0.0001 && j.tilt.abs()<0.0001 }
+    }
+    assert room_mode(j)==1
+}
+
+test "the wall softens the orbit without changing a window look" {
+    let j = walking(5.78,7.32)
+    look(mut j,50.0,0.0)
+    assert j.pan>0.05 && j.pan<0.14
+    destination(mut j,3,0.0,0.0)
+    settle(mut j)
+    look(mut j,50.0,0.0)
+    assert j.pan==0.2
+}
+
+test "a stationary branch only redirects automatic shots behind it" {
+    let x = 4.90
+    let z = 7.18
+    let angle = std.f64.atan2(3.57-x,6.12-z)
+    let j = walking(x,z)
+    j.pan = angle
+    let score = reach(x,z,angle,true)
+    assert score<1.3 && reach(x,z,angle,false)>3.4
+    assert orbit_gain(j)==1.0
+    assert bough(x,z,0.7,0.0)==0.0
+    assert bough(x,z,-0.20,-0.12)==0.0
+    j.follow.run = 1.0
+    for _ in 0..90 { advance(mut j,1.0/60.0,0.0,0.0) }
+    assert reach(x,z,j.pan+j.follow.swing,true)>score+1.2
+    assert j.follow.rate==0.0
+}
+
+test "the door and the palm keep a clear line from the cap to the camera" {
+    let c = Camera { pose: DESK_SHOT }
+    for x in [-0.23f64,3.07] {
+        let j = walking(x,if x<0.0 { 8.48 } else { 7.18 })
+        for k in 0..180 {
+            j.pan = k.to_f64()*std.f64.PI/90.0
+            compose(mut c,j,j.x,j.z)
+            let dx = c.pose[0]-j.x
+            if dx.abs()>0.001 {
+                let u = (0.19-j.x)/dx
+                if u>=0.0 && u<=1.0 { assert mix(j.z,c.pose[2],u)<8.30 }
+            }
+        }
+    }
+    let j = walking(-5.69,0.86)
+    j.pan = 2.55
+    compose(mut c,j,j.x,j.z)
+    // The foremost frond ends at z = 0.04; the tallest reaches y = 2.112.
+    let u = (j.z-0.04)/(j.z-c.pose[2])
+    assert u>0.0 && mix(1.22,c.pose[1],u)>2.13
+}
+
+test "the window side of the palm clears a stopped lateral slide" {
+    let c = Camera { pose: DESK_SHOT }
+    for x in [-4.37f64,-4.35] {
+        for z in [-1.8f64,-1.50] {
+            let j = walking(x,z)
+            for i in 0..33 {
+                j.pan = -0.16-0.01*i.to_f64()
+                compose(mut c,j,x,z)
+                // The tallest blade reaches x = -4.53. Keep both ends
+                // of the face ray on its open side after the boom settles.
+                assert c.pose[0]> -4.49
+                assert distance(c.pose[0]-x,c.pose[2]-z)>2.95
+            }
+        }
+    }
+}
+
+test "a low drag at the island clears the bough without turning the keys" {
+    let j = walking(4.90,5.13)
+    j.pan = -0.61371
+    j.tilt = 0.07828
+    orbit_grab(mut j,true)
+    let c = Camera { pose: DESK_SHOT }
+    compose(mut c,j,j.x,j.z)
+    assert c.pose[1]>1.69 && c.pose[1]<1.88
+    assert j.pan== -0.61371
+    let before=c.pose
+    orbit_grab(mut j,false)
+    for _ in 0..100 { advance(mut j,1.0/60.0,0.0,0.0) }
+    compose(mut c,j,j.x,j.z)
+    check_shot(c,before)
+}
+
+test "the short side of the kitchen pendant stays above the cap ray" {
+    let c=Camera { pose: DESK_SHOT }
+    let j=walking(0.39,6.59)
+    j.pan=0.83
+    j.tilt=0.02
+    compose(mut c,j,j.x,j.z)
+    let u=(7.036-j.z)/(c.pose[2]-j.z)
+    assert u>0.0 && u<1.0
+    assert mix(1.48,c.pose[1],u)<1.87
+}

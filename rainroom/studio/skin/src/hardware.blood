@@ -1,0 +1,172 @@
+namespace skin
+
+// All measurements below are in the watch's local millimetres. The lacquer,
+// fine engraving and live LCD each take a single draw, shared across the two
+// fits. There are no per-link scene nodes or runtime mesh concatenations.
+priv const ONYX: u32 = 0x18130f
+priv const GOLD: u32 = 0xefbd57
+priv const SHINE: u32 = 0xffe29b
+priv const FLASH: u32 = 0xffefc4
+priv const COPPER: u32 = 0xb57830
+priv const OCHRE: u32 = 0x875120
+priv const COAL: u32 = 0x161414
+priv const DIAL_Z: f64 = -11.7
+priv const KEYPAD_Z: f64 = 11.84
+
+@derive(Copy)
+priv struct Die {
+    o: Pin
+    x: Pin
+    y: Pin
+    z: Pin
+}
+priv struct Solid {
+    axes: Die
+    w: f64
+    h: f64
+    d: f64
+    r: f64
+    sides: u64
+    tint: u32
+}
+priv fn level(y: f64,z: f64) -> Die {
+    Die { o:pin(0.0,y,z),x:pin(1.0,0.0,0.0),y:pin(0.0,1.0,0.0),z:pin(0.0,0.0,1.0) }
+}
+priv fn die_point(a: Die,x: f64,y: f64,z: f64) -> Pin {
+    add(a.o,add(add(mul(a.x,x),mul(a.y,y)),mul(a.z,z)))
+}
+priv fn shift(a: Die,x: f64,y: f64,z: f64) -> Die {
+    Die { o:die_point(a,x,y,z),x:a.x,y:a.y,z:a.z }
+}
+priv fn flip_case(y: f64) -> Die {
+    Die { o:pin(0.0,y,0.0),x:pin(1.0,0.0,0.0),y:pin(0.0,-1.0,0.0),z:pin(0.0,0.0,-1.0) }
+}
+priv fn slab(mut list: Vec<Solid>,a: Die,y: f64,w: f64,h: f64,d: f64,r: f64,tint: u32) {
+    list.push(Solid { axes:shift(a,0.0,y,0.0),w,h,d,r,sides:20,tint })
+}
+priv fn post(mut list: Vec<Solid>,a: Die,r: f64,h: f64,tint: u32) {
+    list.push(Solid { axes:a,w:r*2.0,h,d:r*2.0,r,sides:12,tint })
+}
+priv fn rivet(mut list: Vec<Solid>,a: Die,x: f64,y: f64,z: f64,r: f64,h: f64,tint: u32) {
+    let sideways=Die { o:die_point(a,x,y,z),x:a.y,y:mul(a.x,-1.0),z:a.z }
+    post(mut list,sideways,r,h,tint)
+}
+priv fn bezel(mut list: Vec<Solid>,a: Die,y: f64,w: f64,d: f64,r: f64,h: f64) {
+    slab(mut list,a,y,w,h,d,r,ONYX)
+    slab(mut list,a,y+0.16,w-0.44,h,d-0.44,r-0.22,COPPER)
+    slab(mut list,a,y+0.31,w-0.82,h,d-0.82,r-0.41,FLASH)
+    slab(mut list,a,y+0.45,w-1.34,h,d-1.34,r-0.67,GOLD)
+}
+
+priv fn key_location(i: u64) -> Pin {
+    pin(((i%4).to_f64()-1.5)*7.18,29.35,KEYPAD_Z+((i/4).to_f64()-1.5)*4.14)
+}
+priv fn make_case(mut list: Vec<Solid>) {
+    let a=level(0.0,0.0)
+    slab(mut list,a,21.55,32.8,1.5,45.0,3.8,ONYX)
+    slab(mut list,a,22.6,34.0,1.1,46.0,3.5,COPPER)
+    slab(mut list,a,25.2,35.1,4.7,46.8,3.25,ONYX)
+    slab(mut list,a,25.3,35.25,3.85,46.35,3.3,GOLD)
+    slab(mut list,a,26.69,35.32,0.39,46.38,3.33,SHINE)
+    slab(mut list,a,23.65,35.29,0.61,46.38,3.33,COPPER)
+    for side in [-1.0f64,1.0] {
+        for z in [-16.45f64,-6.7] {
+            let k=Die { o:pin(side*17.6,25.5,z),x:pin(0.0,-side,0.0),y:pin(side,0.0,0.0),z:a.z }
+            if side<0.0 && z < -10.0 {
+                post(mut list,k,1.68,0.72,ONYX)
+                post(mut list,shift(k,0.0,0.55,0.0),1.3,1.0,COPPER)
+                post(mut list,shift(k,0.0,1.0,0.0),1.23,0.33,SHINE)
+            } else {
+                slab(mut list,k,0.0,3.62,0.65,5.02,0.65,ONYX)
+                slab(mut list,k,0.55,3.22,1.24,4.6,0.6,COPPER)
+                slab(mut list,k,1.03,3.25,0.3,4.64,0.62,ONYX)
+                slab(mut list,k,1.14,2.95,0.33,4.34,0.52,SHINE)
+                slab(mut list,k,1.33,2.61,0.12,3.94,0.43,GOLD)
+            }
+        }
+        for z in [-22.7f64,22.7] {
+            rivet(mut list,a,side*14.4,24.0,z,2.05,3.45,ONYX)
+            rivet(mut list,a,side*14.57,24.0,z,1.85,3.45,GOLD)
+            rivet(mut list,a,side*16.35,24.0,z,0.84,0.26,OCHRE)
+            rivet(mut list,a,side*16.48,24.0,z,0.51,0.15,SHINE)
+        }
+    }
+
+    let face=level(0.0,DIAL_Z)
+    bezel(mut list,face,27.8,34.8,24.1,2.9,1.5)
+    slab(mut list,face,29.0,31.5,0.32,20.9,2.0,COPPER)
+    slab(mut list,face,29.18,30.86,0.21,20.4,1.8,COAL)
+    slab(mut list,face,29.34,23.15,0.19,13.9,0.69,0x4c3422)
+    slab(mut list,face,29.45,22.8,0.12,13.51,0.5,ONYX)
+
+    let deck=level(0.0,KEYPAD_Z)
+    bezel(mut list,deck,27.68,34.45,23.3,2.96,1.5)
+    slab(mut list,deck,28.93,31.4,0.29,19.72,1.66,OCHRE)
+    slab(mut list,deck,29.08,30.79,0.31,19.24,1.48,ONYX)
+    slab(mut list,deck,29.26,28.84,0.14,16.72,0.66,0xb59c76)
+    for i in 0..16 {
+        let p=key_location(i)
+        slab(mut list,shift(a,p.x,p.y,p.z),0.15,7.07,0.64,4.034,0.19,COAL)
+    }
+    let spine=level(27.9,0.26)
+    slab(mut list,spine,0.0,33.4,1.76,1.44,0.55,COPPER)
+    slab(mut list,spine,0.84,33.0,0.23,0.57,0.23,SHINE)
+
+    let back=flip_case(20.83)
+    slab(mut list,back,0.0,31.5,0.52,43.8,3.0,0xb4a592)
+    slab(mut list,back,0.26,28.5,0.16,35.0,2.0,0x837465)
+    slab(mut list,back,0.36,28.0,0.12,34.45,1.9,0xd6cbbb)
+    for x in [-12.0f64,12.0] {
+        for z in [-18.8f64,18.8] {
+            let k=shift(back,x,0.0,z)
+            post(mut list,shift(k,0.0,0.34,0.0),1.25,0.23,ONYX)
+            post(mut list,shift(k,0.0,0.48,0.0),1.02,0.17,0xe2d7c3)
+            slab(mut list,k,0.57,1.48,0.03,0.25,0.09,ONYX)
+            slab(mut list,k,0.57,0.25,0.03,1.48,0.09,ONYX)
+        }
+    }
+}
+
+priv fn buckle(mut list: Vec<Solid>,height: f64) {
+    let a=flip_case(height)
+    bezel(mut list,a,0.0,20.6,15.8,1.44,1.42)
+    for s in [-1.0f64,1.0] {
+        slab(mut list,shift(a,s*9.68,0.0,0.0),-1.0,1.07,3.4,14.2,0.37,COPPER)
+        rivet(mut list,a,s*10.0,-0.6,5.91,1.0,0.77,ONYX)
+        rivet(mut list,a,s*10.44,-0.6,5.91,0.65,0.35,GOLD)
+    }
+    slab(mut list,shift(a,0.0,0.0,-6.11),1.22,12.5,0.28,1.3,0.4,OCHRE)
+    slab(mut list,shift(a,0.0,0.0,-6.18),1.41,12.0,0.16,0.78,0.3,SHINE)
+}
+
+// Six values per label: centre, width, depth and face orientation. Each key
+// and its printing use the same centre and the same deck spacing.
+priv fn dial_print(mut out: [f32],i: u64,p: Pin,w: f64,d: f64,face: f64) {
+    let k=4+6*i
+    out[k]=p.x.to_f32()
+    out[k+1]=p.y.to_f32()
+    out[k+2]=p.z.to_f32()
+    out[k+3]=w.to_f32()
+    out[k+4]=d.to_f32()
+    out[k+5]=face.to_f32()
+}
+priv fn marks(mut out: [f32],clasp: f64) {
+    dial_print(mut out,0,pin(0.0,29.31,DIAL_Z),30.5,19.97,1.0)
+    for i in 0..16 {
+        dial_print(mut out,i+1,add(key_location(i),pin(0.0,0.481,0.0)),7.05,4.02,1.0)
+    }
+    dial_print(mut out,17,pin(0.0,20.39,5.0),15.0,3.25,-1.0)
+    dial_print(mut out,18,pin(0.0,20.39,0.0),19.0,2.1,-1.0)
+    dial_print(mut out,19,pin(0.0,20.39,-5.0),21.0,1.6,-1.0)
+    dial_print(mut out,20,pin(0.0,clasp-1.2,0.0),11.3,2.5,-1.0)
+    dial_print(mut out,21,pin(0.0,29.53,DIAL_Z),22.35,12.96,1.0)
+}
+
+test "the watch print follows all sixteen keycaps and the fitted clasp" {
+    let layout=[0.0f32;136]
+    marks(mut layout,-35.1)
+    assert layout[10] < -10.7 && layout[10+15*6]>10.7
+    assert layout[11]>29.82 && layout[12]<6.0 && layout[12+15*6]>18.0
+    assert layout[125]==-36.3f32 && layout[129]==-1.0
+    assert layout[131]==29.53f32 && layout[132]==-11.7f32
+}

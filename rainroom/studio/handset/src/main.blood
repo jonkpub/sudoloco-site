@@ -1,0 +1,45 @@
+namespace handset
+
+// Export once during the native build. Page number, ink, focus target and
+// touch rectangles always travel together, including the optional sheets.
+priv fn panels() -> Vec<Panel> {
+    [
+        lock_screen(), home_screen(), safari_start(), search_field(false),
+        website(), page_menu(), share_sheet(), install(), app_view(),
+        camera_prompt(), scanner(), passkey_prompt(), checking(), compare(),
+        alert_prompt(), retry(), paired(), page_options(), tabs(false),
+        messages(), photos(), app_details(), viewfinder(), install_help(),
+        paste_prompt(), search_field(true), tabs(true), control_center()
+    ]
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let pages=panels()
+        std.sys.write_text("../dist/handset.json",std.json.encode(pages))?
+    }
+}
+
+test "every scene has a unique index, a name and a visible or accessible focus target" {
+    let pages=panels()
+    assert pages.len()==28
+    for i in 0..pages.len() {
+        let panel=pages[i]
+        assert panel.id.to_u64()==i && panel.name.len()>0
+        let scroll=false
+        let focus=panel.focus==0
+        for m in panel.marks {
+            assert m.a.len()==6 && m.show<60
+            if m.kind=="path" { assert m.text.len()>0 }
+            if m.kind=="scroll" { assert !scroll; scroll=true }
+            if m.kind=="end" { assert scroll; scroll=false }
+            if m.kind!="tap" { continue }
+            let key=m.a[4].to_u32()
+            if key==panel.focus { focus=true }
+            assert m.a[2]>0.0 && (m.a[3]>0.0 || key==1)
+            assert key==0 || m.text.len()>0
+            assert key<=75 || (key>=90 && key<=99) || key==1008 || (key>=1032 && key<=1126)
+        }
+        assert !scroll && focus
+    }
+}

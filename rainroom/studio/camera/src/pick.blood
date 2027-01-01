@@ -1,0 +1,72 @@
+namespace rainroom.camera
+
+// Selection volumes use the same world coordinates as the navigation mesh.
+// Return the closest positive ray parameter; a negative value means a miss.
+priv fn box(ox: f64,oy: f64,oz: f64,dx: f64,dy: f64,dz: f64,b: [f64; 6]) -> f64 {
+    let origin = [ox,oy,oz]
+    let dir = [dx,dy,dz]
+    let front = 0.0
+    let back = 40.0
+    for i in 0..3 {
+        if std.f64.abs(dir[i]) < 0.0000001 {
+            if origin[i]<b[i] || origin[i]>b[i+3] { return -1.0 }
+        } else {
+            let a = (b[i]-origin[i])/dir[i]
+            let h = (b[i+3]-origin[i])/dir[i]
+            front = std.f64.max(front,std.f64.min(a,h))
+            back = std.f64.min(back,std.f64.max(a,h))
+            if front > back { return -1.0 }
+        }
+    }
+    if front < 0.01 { return -1.0 }
+    front
+}
+
+@repr(C)
+pub struct Hit { x: f64,z: f64,range: f64 }
+
+@export("pick")
+pub fn pick(mut h: Hit,ox: f64,oy: f64,oz: f64,dx: f64,dy: f64,dz: f64) -> i32 {
+    let id: i32 = -1
+    let best = 40.0
+    for i in 0..7 {
+        // In first person the lens is just above the chair: its back and
+        // cushion are behind our shoulders. Do not let the top of an
+        // invisible selection box swallow the phone or the keyboard.
+        if i==4 && ox.abs()<0.60 && oz>1.66 && oz<2.90 && oy>0.32 && oy<0.8 { continue }
+        let bounds: [f64; 6] = match i {
+            0 => [-6.5,-1.19,-2.30,6.5,-1.18,9.0]
+            1 => [-1.57,-0.15,0.14,1.57,0.008,2.04]
+            2 => [0.38,0.009,1.57,0.61,0.07,2.0]
+            3 => [-2.82,-0.72,-2.32,2.82,2.55,-2.29]
+            4 => [-0.53,-1.18,2.13,0.53,0.42,2.88]
+            5 => [-6.22,-1.18,2.01,-4.55,-0.39,6.79]
+            _ => [-6.22,-0.42,2.01,-5.70,0.19,6.79]
+        }
+        let d = box(ox,oy,oz,dx,dy,dz,bounds)
+        if d >= 0.0 && d < best {
+            best = d
+            id = if i == 6 { 5 } else { i.to_i32() }
+        }
+    }
+    h = Hit { x: ox+dx*best,z: oz+dz*best,range: best }
+    id
+}
+
+test "picking distinguishes sofa, floor, glass, chair and desk hardware" {
+    let h = Hit { x: 0.0,z: 0.0,range: 0.0 }
+    assert pick(mut h,-5.1,2.0,4.1,0.0,-1.0,0.0) == 5
+    assert pick(mut h,0.0,1.1,3.2,0.0,0.0,-1.0) == 3
+    assert pick(mut h,2.1,1.1,3.2,0.0,-1.0,0.0) == 0
+    assert pick(mut h,0.0,1.1,2.5,0.0,-1.0,0.0) == 4
+    assert pick(mut h,0.5,1.1,1.8,0.0,-1.0,0.0) == 2
+    assert pick(mut h,0.7,1.1,1.8,0.0,-1.0,0.0) == 1
+    assert pick(mut h,0.0,1.1,3.2,0.0,1.0,0.0) == -1
+}
+test "the desk chair does not intercept a glance towards the phone" {
+    let h = Hit { x: 0.0,z: 0.0,range: 0.0 }
+    assert pick(mut h,0.048,0.45,2.268,0.453,-0.416,-0.507)==2
+    assert pick(mut h,0.008,0.44,2.26,0.0,-0.44,-0.85)==1
+    assert pick(mut h,0.496,0.445,1.85,0.0,-1.0,0.0)==2
+    assert pick(mut h,0.0,1.18,3.01,0.0,-0.9,-0.62)==4
+}

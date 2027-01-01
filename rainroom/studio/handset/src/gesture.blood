@@ -1,0 +1,232 @@
+namespace handset
+
+// The art generator and hit tester use the same 390 × 827 coordinate space.
+// Visibility predicates are shared by drawing, pointer picks and keyboard
+// traversal; controls under a sheet never receive events.
+@export("handset_show")
+pub fn handset_show(p: Phone,k: u32) -> bool {
+    match k {
+        0 => true
+        1 => p.icon
+        2 => !p.icon
+        3 => p.webapp
+        4 => !p.webapp
+        5 => p.torch
+        6 => !p.torch
+        7 => p.keyboard && !p.digits
+        8 => p.keyboard && p.digits
+        9 => p.keyboard
+        10 => !p.keyboard
+        11 => p.launched
+        12 => !p.launched
+        13 => p.card
+        14 => !p.card
+        15 => p.selected
+        16 => p.keyboard && p.shift
+        17 => p.guide
+        18 => !p.shift && p.keyboard
+        19 => p.marked
+        20 => !p.marked
+        21 => p.tab==SITE
+        22 => p.quiet
+        23 => !p.quiet
+        24 => p.icon && p.standalone
+        25 => p.icon && !p.standalone
+        26 => p.stage==3
+        27 => p.stage==4
+        28 => p.stage==5
+        29 => !p.selected
+        30 => p.name_len==0
+        31 => p.url_len==0
+        32 => p.url_len!=0
+        33 => p.tab!=SITE
+        34 => p.extra==0
+        35 => p.extra==1
+        36 => p.extra==2
+        37 => p.extra==3
+        38 => p.extra==4
+        39 => p.extra==5
+        40 => p.extra==6
+        41 => p.extra==7
+        42 => p.site
+        43 => p.scroll<10.0
+        44 => p.scroll>=10.0
+        45 => p.ready
+        46 => !p.ready
+        47 => p.extra==3 && p.stage==5 && p.forwarding
+        48 => p.snapshot
+        49 => p.poster==6 && p.snapshot
+        50 => p.poster<6 && !p.from_lock
+        51 => p.copied
+        52 => !p.snapshot
+        53 => p.poster<6 && p.from_lock
+        54 | 55 | 56 | 57 | 58 | 59 => k-54==p.poster
+        _ => false
+    }
+}
+
+@export("handset_pick")
+pub fn handset_pick(p: Phone,hits: [f64],x: f64,y: f64) -> u32 {
+    if !(x>=0.0 && x<390.0 && y>=0.0 && y<827.0) || hits.len()%7!=0 { return 0 }
+    for t in 0..hits.len()/7 {
+        let k = hits.len()-7*(t+1)
+        let offset = hits[k+6]
+        let h = y+offset*p.scroll
+        if offset>0.0 && y<153.0 { continue }
+        if x<hits[k+1] || h<hits[k+2] || x>=hits[k+1]+hits[k+3] || h>=hits[k+2]+hits[k+4] { continue }
+        if handset_show(p,hits[k+5].to_u32()) { return hits[k].to_u32() }
+    }
+    0
+}
+
+@export("handset_cancel")
+pub fn handset_cancel(mut p: Phone) {
+    if p.page==LOCK && p.down!=0 { p.release=std.num.clamp(p.drag/350.0,0.0,0.94) }
+    p.down=0
+    p.travel=0.0
+    p.drag=0.0
+}
+
+@export("handset_down")
+pub fn handset_down(mut p: Phone,button: u32,x: f64,y: f64) {
+    handset_cancel(mut p)
+    p.down=if button==0 { 999 } else { button }
+    p.px=x
+    p.py=y
+    p.origin=if p.page==LOCK { p.lift*350.0 } else { p.scroll }
+    if p.page==LOCK { p.drag=p.origin }
+    if p.page==HOME { p.release=1.0 }
+}
+
+@export("handset_move")
+pub fn handset_move(mut p: Phone,x: f64,y: f64) {
+    if p.down==0 { return }
+    let dx = x-p.px
+    let dy = y-p.py
+    p.travel=std.f64.max(p.travel,std.f64.max(dx.abs(),dy.abs()))
+    if p.page==LOCK || p.py>783.0 {
+        let base=if p.page==LOCK { p.origin } else { 0.0 }
+        p.drag=std.num.clamp(base-dy,0.0,460.0)
+    } else if p.page==SHARE {
+        p.scroll=std.num.clamp(p.origin-dy,0.0,168.0)
+        p.drag=std.num.clamp(dy-p.origin,0.0,390.0)
+    } else if p.page==ADD && p.py<241.0 {
+        p.drag=std.num.clamp(dy,0.0,340.0)
+    }
+}
+
+// Preserve immediate drags and text editing. A quick release can hold the
+// pressed image until the reaching finger arrives, never the input itself.
+@export("handset_tap")
+pub fn handset_tap(p: Phone,x: f64,y: f64) -> bool {
+    p.down!=0 && p.down<1000 && p.travel<=12.0 && (x-p.px).abs()<=12.0
+        && (y-p.py).abs()<=12.0 && x>=0.0 && x<390.0 && y>=0.0 && y<827.0
+}
+
+test "gliding beyond a control does not hold a stale pressed image" {
+    let p=empty()
+    handset_down(mut p,3,195.0,763.0)
+    assert handset_tap(p,190.0,762.0)
+    handset_move(mut p,178.0,763.0)
+    assert !handset_tap(p,195.0,763.0)
+    handset_down(mut p,1097,170.0,608.0)
+    assert !handset_tap(p,170.0,608.0)
+    handset_down(mut p,0,189.0,464.0)
+    assert handset_tap(p,189.0,465.0)
+    handset_cancel(mut p)
+    assert !handset_tap(p,189.0,465.0)
+}
+
+@export("handset_up")
+pub fn handset_up(mut p: Phone,button: u32,x: f64,y: f64) -> u32 {
+    if p.down==0 { return 0 }
+    handset_move(mut p,x,y)
+    let start = p.down
+    let dx = x-p.px
+    let dy = y-p.py
+    let travel = p.travel
+    let drag = p.drag
+    handset_cancel(mut p)
+    if !(x>=0.0 && y>=0.0 && x<390.0 && y<827.0) { return 0 }
+    if p.page==LOCK && -dy>44.0 && -dy>dx.abs()*0.67 { return 1 }
+    if p.page!=LOCK && p.py>783.0 && -dy>39.0 && -dy>dx.abs() { return 91 }
+    if (p.page==SHARE || p.page==ADD) && drag>78.0 { return 90 }
+    if p.page==PHOTO && dx.abs()>37.0 && dx.abs()>dy.abs() { return if dx>0.0 { 38 } else { 37 } }
+    if p.page==HOME && dy>56.0 && dy>dx.abs() { return if p.px>246.0 && p.py<94.0 { 98 } else { 5 } }
+    if p.page==SITE && p.px<26.0 && dx>60.0 && dx>dy.abs() { return 90 }
+    if start==button && travel<=12.0 && start!=999 { return button }
+    0
+}
+
+@export("handset_wheel")
+pub fn handset_wheel(mut p: Phone,amount: f64) -> bool {
+    if p.page!=SHARE || !std.f64.is_finite(amount) { return false }
+    p.scroll=std.num.clamp(p.scroll+amount,0.0,168.0)
+    true
+}
+
+// An upward pull first moves the clock and shortcuts. The wallpaper stays
+// planted under them; Home eases in above it. No app or decision frame is
+// eligible to show through Lock. Distances are in logical phone points.
+priv fn fade(x: f64,low: f64,high: f64) -> f64 {
+    let a=std.num.clamp((x-low)/(high-low),0.0,1.0)
+    a*a*(3.0-2.0*a)
+}
+
+priv fn unveil(mut p: Phone,seconds: f64,reduced: bool,mut out: [f64]) {
+    out[9]= -1.0
+    let lock=p.page==LOCK
+    let opening=p.page==HOME && p.prev==LOCK
+    if !lock && !opening { return }
+    let held=lock && p.down!=0
+    let duration=if lock { 0.245 } else { 0.345 }
+    let left=if reduced { 0.0 } else { 1.0-std.num.clamp(seconds/duration,0.0,1.0) }
+    let tail=left*left*left
+    let base=if lock { 0.0 } else { 1.0 }
+    let f=if held && !reduced { std.num.clamp(p.drag/350.0,0.0,0.94) } else {
+        base+(p.release-base)*tail
+    }
+    p.lift=f
+    out[0]=1.0
+    out[1]=1.0
+    out[4]=0.0
+    out[8]=if held || left==0.0 || p.release==base { 0.0 } else { 1.0 }
+    if f==base && !held { p.release=base }
+    if (lock && f<=0.0) || (!lock && f>=1.0) { return }
+    out[5]=0.0
+    out[9]=f
+    out[10]= -270.0*f
+    out[11]=1.0-fade(f,0.045,0.418)
+    out[12]=1.0+0.156*(1.0-f)*(1.0-f)
+    out[13]=fade(f,0.32,0.86)
+}
+
+// Frame channels: alpha, zoom, offset X/Y, scrim, press, swipe fraction,
+// presenter progress and remaining animation. The shell never interpolates
+// addresses, comparison text or an approval; those belong to one state.
+@export("handset_motion")
+pub fn handset_motion(mut p: Phone,ms: f64,reduced: bool,mut out: [f64]) -> bool {
+    if out.len()<14 { return false }
+    let seconds = std.f64.max(0.0,ms)*0.001
+    let t = if reduced { 1.0 } else { std.num.clamp(seconds/0.36,0.0,1.0) }
+    let settle = (1.0-std.f64.exp(-t*7.4)*std.f64.cos(4.0*t))
+    let q = if t>=1.0 { 1.0 } else { settle }
+    let swipe = std.num.clamp(p.drag/300.0,0.0,1.0)
+    let home = p.page==HOME
+    let sheet = p.page==SHARE || p.page==ADD || p.page==PASSKEY || p.page==READER || p.page==HELP || p.page==FINDER
+    let alert = p.page==CAMERA || p.page==PASTE || p.page==ALERTS || p.page==PAIR_OK || p.page==RETRY
+    let menu = p.page==MENU
+    let zoom = if menu { 0.76 } else if home { 1.095 } else if alert { 1.14 } else { 0.957 }
+    let alpha = std.num.clamp(t*4.4,0.0,1.0)
+    out[0]=if sheet { 1.0 } else { alpha }
+    out[1]=if sheet { 1.0 } else { zoom+(1.0-zoom)*q }
+    out[2]=if menu { 89.0 } else if p.page==APP && p.prev==HOME { 60.0 } else { 195.0 }
+    out[3]=if menu { 761.0 } else { 414.0 }
+    out[4]=if sheet { (827.0-100.0)*(1.0-q)+p.drag*0.77 } else if p.page==LOCK { -0.89*p.drag } else { 0.0 }
+    out[5]=if p.down!=0 && p.travel<9.0 { 0.20 } else { 0.0 }
+    out[6]=swipe
+    out[7]=if reduced { 1.0 } else { std.num.clamp(seconds/0.94,0.0,1.0) }
+    out[8]=if t<1.0 || (p.page==CHECK || p.page==SCAN) && out[7]<1.0 { 1.0 } else { 0.0 }
+    unveil(mut p,seconds,reduced,mut out)
+    true
+}

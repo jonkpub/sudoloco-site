@@ -1,0 +1,40 @@
+/// Run from rainroom/dom with a configured local Bloodshot checkout.
+/// Build in a fresh workspace so the checkout and its examples stay intact.
+namespace bake
+
+priv fn run(dir: str, argv: Vec<str>) -> str needs { std.sys.Process, std.sys.Stdio } fails { std.sys.Nonzero, std.sys.IoError } {
+    let cmd = std.sys.command(argv[0])
+    cmd.args = argv[1..].to_vec()
+    cmd.cwd = dir.clone()
+    cmd.stderr = .Inherit
+    std.sys.Process.run(cmd)?.stdout
+}
+
+pub fn main() fails { std.sys.Nonzero, std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: blood run build.blood -- /path/to/bloodshot")
+            return
+        }
+        let root = args[0]
+        let rev = run(".", ["git", "-C", root.clone(), "rev-parse", "HEAD"])?
+        assert rev.trim() == "d3585dc2473cb2bb86b89c405bec1aa82001fc01"
+        let (pid, nonce) = std.sys.Fs.temp_seed("rainroom")
+        let work = "target/studio-$pid-$nonce"
+        std.sys.Fs.make_dir_all(work)?
+        defer { std.sys.Fs.remove_tree(work) ?? () }
+        for part in ["pkg", "src", "tools", "workspace.blood"] {
+            let _ = run(".", ["cp", "-R", "$root/$part", work.clone()])?
+        }
+        let _ = std.sys.Fs.copy_file("bloodshot/score.blood", "$work/src/examples/flagship/rainroom.blood")?
+        let studio = "$root/.toolchain/blood-0.0.23-f3fc22cb0/bin/blood"
+        let _ = run(work, [studio, "build", "bloodshot.rainroom.main", "--dev", "-o", "score"])?
+        let css = run(work, ["./score"])?
+        assert css.starts_with("@keyframes rr-entry")
+        std.sys.Fs.make_dir_all("dist")?
+        std.sys.write_text("dist/score.css", css)?
+        let _ = run(".", ["blood", "run", "rain.main"])?
+        std.sys.Stdio.write_out("Rain Room written to dist/\n")?
+    }
+}

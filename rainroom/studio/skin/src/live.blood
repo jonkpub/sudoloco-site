@@ -1,0 +1,111 @@
+namespace skin
+
+// The live rig has independent portrait, finger and elbow motion. A resting
+// palm keeps its exact position, outline and normal buffers as the cuff moves
+// with breathing. The portrait can be skipped entirely past the shoulder.
+priv const BODY: u32 = 1
+priv const LEFT: u32 = 2
+priv const RIGHT: u32 = 4
+priv const SLEEVE_L: u32 = 8
+priv const SLEEVE_R: u32 = 16
+
+priv fn part_mask(side: u32,flags: u32) -> u32 {
+    let sleeve = (flags & F_ELBOW)!=0
+    if side==SIDE_L { if sleeve { SLEEVE_L } else { LEFT } }
+    else if side==SIDE_R { if sleeve { SLEEVE_R } else { RIGHT } }
+    else { BODY }
+}
+
+priv fn changes(mut s: Skin,frame: u32,arm: [f64],body: bool) -> u32 {
+    let dirty: u32 = 0
+    if body && (!s.visible || s.previous!=frame) { dirty |= BODY }
+    s.previous = frame
+    s.visible = body
+    for side in 0..2 {
+        let i = side*ARM
+        let hand = if side==0 { LEFT } else { RIGHT }
+        let sleeve = if side==0 { SLEEVE_L } else { SLEEVE_R }
+        for k in [0u64,2,3,7,8,9,14,15,16,17,18] {
+            if !s.bound || arm[i+k]!=s.last[i+k] {
+                dirty |= sleeve
+                if k<15 { dirty |= hand }
+                s.last[i+k] = arm[i+k]
+            }
+        }
+    }
+    s.bound = true
+    dirty
+}
+
+// The input slice is the pair of arm rows written by typing_step. No hand
+// objects or vertex buffers have to cross the host boundary on each stroke.
+@export("skin_live")
+pub fn skin_live(mut s: Skin,frame: u32,arm: [f64],body: bool) -> u32 {
+    if arm.len()<2*ARM { return 0 }
+    let dirty = changes(mut s,frame,arm,body)
+    if s.holding { dirty &= BODY | LEFT | SLEEVE_L }
+    if s.pointing { dirty &= BODY | RIGHT | SLEEVE_R }
+    if dirty==0 { return 0 }
+    skin_flex(mut s,arm[14],arm[ARM+14])
+    provide { std.Unsafe } {
+        for p in 0..s.count.to_u64() {
+            let part = s.parts[p]
+            if (part.mask & dirty)==0 { continue }
+            if part.side==SIDE_NONE {
+                step_rest(s,part,frame)
+            } else {
+                let i: u64 = if part.side==SIDE_L { 0 } else { ARM }
+                step_hand(s,part,arm[i].to_i32(),arm[i+2],arm[i+3],arm[i+7],arm[i+8],arm[i+9],
+                    arm[i+15],arm[i+16],arm[i+17],arm[i+18])
+            }
+        }
+    }
+    dirty
+}
+
+test "idle palms keep their GPU buffers while sleeves breathe and portrait returns" {
+    let s = blank()
+    let a = [0.0f64; 40]
+    assert changes(mut s,5,a,true)==31
+    assert changes(mut s,6,a,true)==BODY
+    assert changes(mut s,6,a,false)==0
+    a[18] = 0.001
+    assert changes(mut s,7,a,false)==SLEEVE_L
+    a[ARM+14] = 0.5
+    assert changes(mut s,7,a,false)==(RIGHT | SLEEVE_R)
+    assert changes(mut s,7,a,true)==BODY
+    assert changes(mut s,7,a,true)==0
+}
+
+test "registering a mesh returns the same update channel used by the solver" {
+    let s = blank()
+    assert skin_add_part(mut s,SIDE_NONE,F_OUTER,8,0)==BODY
+    assert skin_add_part(mut s,SIDE_L,F_OUTER,8,24)==LEFT
+    assert skin_add_part(mut s,SIDE_L,F_ELBOW,8,48)==SLEEVE_L
+    assert skin_add_part(mut s,SIDE_R,F_OUTER | F_ELBOW,8,72)==SLEEVE_R
+    assert s.parts[2].mask==SLEEVE_L
+}
+
+// A compact channel holds either all portrait frames or the palm poses
+// used by its five fingers. Output offsets remain those of the source rig.
+@export("skin_track")
+pub fn skin_track(mut s: Skin,start: u32,pitch: u32,frames: u32,len: u32) -> bool {
+    if s.count==0 || frames==0 || frames>72 { return false }
+    let last = s.count.to_u64()-1
+    let n = s.parts[last].n.to_u64()*3
+    if pitch.to_u64()<n || start.to_u64()+(frames.to_u64()-1)*pitch.to_u64()+n>len.to_u64() { return false }
+    if s.parts[last].side==SIDE_NONE && frames!=72 { return false }
+    s.parts[last].base = start
+    s.parts[last].pitch = pitch
+    s.parts[last].frames = frames
+    true
+}
+
+test "packed channel bounds cover the last vertex of the final sample" {
+    let s = blank()
+    assert skin_add_part(mut s,SIDE_L,F_OUTER,2,0)==LEFT
+    assert !skin_track(mut s,3,9,2,17)
+    assert !skin_track(mut s,3,5,2,18)
+    assert skin_track(mut s,3,9,2,18)
+    assert s.parts[0].base==3 && s.parts[0].pitch==9
+}

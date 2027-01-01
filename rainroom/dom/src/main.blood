@@ -1,0 +1,69 @@
+namespace rain
+
+/// Eight independently moving sheets. Every streak is an HTML element;
+/// the browser composites the parent strips instead of animating every drop.
+priv fn rainfall() -> str {
+    let out = "<div class='rr-rain'>"
+    for k in 0..8 {
+        let duration = timeline.ms(545 + 79 * k) / timeline.NS_PER_MS
+        let alpha = 0.18 + motion.ease_at(.QuadOut, k.to_f32() / 8.0) * 0.38
+        out.push("<div style='opacity:$alpha;animation-duration:${duration}ms;animation-delay:-${k*143}ms'>")
+        for n in 0..47 {
+            let x = (n * 397 + k * 827 + n * n * 27) % 2000
+            let y = (n * 241 + k * 57 + n * n * 5) % 900
+            let h = 9 + (k * 41 + n * 23) % 44
+            out.push("<i style='left:${x}px;top:${y}px;height:${h}px'></i>")
+        }
+        out.push("</div>")
+    }
+    out.push("</div>")
+    out
+}
+
+priv fn composition(view: str, i: u64) -> str {
+    let out = "<div class='rr-stage'><div class='rr-focus'><div class='rr-frame' style='transform:${framing(view)}'>"
+    let inside = i < 14
+    let backdrop = if inside { "Panorama" } else { view }
+    out.push("<div class='rr-layer rr-city'>${city(backdrop)}</div>")
+    if i >= 14 && i < 22 {
+        out.push("<div class='rr-layer'>${skyline(view)}</div>")
+    }
+    if i >= 22 {
+        out.push("<div class='rr-layer'>${traffic(view)}</div>")
+    }
+    out.push(rainfall())
+    if inside {
+        out.push("<div class='rr-layer'>${apartment(view)}</div>")
+        if i < 8 {
+            let arrival = if view == "Walk in" { " rr-arrival" } else { "" }
+            if view == "Walk in" { out.push("<div class='rr-pool'></div>") }
+            out.push("<div class='rr-layer$arrival'>${rowan(view)}</div>")
+        }
+    }
+    out.push("</div></div></div>")
+    out
+}
+
+pub fn document(views: Vec<str>, i: u64) -> str {
+    let name = views[i]
+    let page = "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#0b0b11'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><title>$name · Rain Room</title><link rel='stylesheet' href='./score.css'><link rel='stylesheet' href='./room.css'></head><body>"
+    page.push("<input class='rr-switch' id='hold' type='checkbox' aria-label='Pause motion'><input class='rr-switch' id='closeup' type='checkbox' aria-label='Zoom'>")
+    page.push("<main aria-label='Rain Room: $name'><div class='rr-window' aria-hidden='true'>${composition(name,i)}</div></main>")
+    page.push(controls(views,i))
+    page.push("</body></html>")
+    page
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let score = std.sys.Fs.read_text("dist/score.css")?
+        assert score.contains("@keyframes rr-entry")
+        std.sys.write_text("dist/room.css", style())?
+        let names = cameras()
+        for i in 0..names.len() {
+            let page = document(names, i)
+            assert !page.contains("<script") && !page.contains("<canvas") && !page.contains("<svg")
+            std.sys.write_text("dist/${path(names[i])}.html", page)?
+        }
+    }
+}

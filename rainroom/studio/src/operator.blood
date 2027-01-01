@@ -1,0 +1,170 @@
+namespace studio
+
+// A simulated, reversible call. The frames are captures of the disposable
+// Rain Room guest. No live command, pairing link or system prompt is involved.
+priv fn take_bar(other: str) -> str {
+    """
+    <nav class="take-bar glass" aria-label="Rain Room">
+      <a href="#guide">← Guide</a>$other
+    </nav>
+    """
+}
+
+priv fn switch_link() -> str {
+    "<label for=\"night\" class=\"swap\" title=\"Room lighting\">${light_track()}</label>"
+}
+
+priv fn iris(route: str) -> str {
+    // Each arm is one turn of the same score. Vector ink plays without
+    // scripts. The optional GPU pass replaces only the glass and spray.
+    let arms = ""
+    for arm in 0..4u64 {
+        arms.push("<div class=\"arm\" style=\"--arm:$arm\">")
+        for row in 0..7u64 {
+            arms.push("<i class=\"bottle row-$row\"></i>")
+        }
+        arms.push("</div>")
+    }
+    """
+    <div class="iris $route" aria-hidden="true">
+      <div class="hub">
+        <div class="sleeve"><div class="exposures"></div></div>
+        <div class="spiral">$arms</div>
+        <div class="sombrero">
+          <svg viewBox="0 0 600 542" fill="#141316" stroke="#fff1d4" stroke-linecap="round" stroke-width="10">
+            <g class="bite">
+              <path stroke="none" d="M229 283H371V326L349 368H246L229 326Z"/>
+              <path d="M241 299L261 292M339 292L359 299M260 344Q300 405 340 344Z"/>
+            </g>
+            <g class="grin">
+              <path stroke="none" d="M229 283H371V326L349 368H246L229 326Z"/>
+              <path fill="none" d="M238 302Q250 281 264 302M336 302Q350 281 362 302M258 340Q300 375 342 340M260 336L254 346M340 336L346 346"/>
+              <path fill="#ffcf66" stroke="none" d="M455 45L462 75L487 82L462 88L455 119L449 88L423 82L449 75ZM508 70L512 84L526 88L512 92L508 106L504 92L490 88L504 84Z"/>
+            </g>
+          </svg>
+        </div>
+        <div class="taco"></div>
+      </div>
+    </div>
+    """
+}
+
+priv fn train_stop() -> str {
+    """
+    <section id="train" class="take crossing" aria-label="The last train" tabindex="-1">
+      ${take_bar(switch_link())}
+      <div class="moving-glass" aria-hidden="true"><span><img src="/icon.png" alt="" width="38" height="38">SudoLoco</span>
+        <img src="/guide/field/dialring.svg" alt="" width="64" height="64" loading="lazy">
+      </div>
+      <div class="backdrop">
+        <div class="line-art"></div><div class="shadows"></div><div class="weather"></div><div class="streaks"></div>
+        <div class="platform">
+          <label class="sun" for="night" title="Turn the dial to change the light">
+            <img src="/guide/field/dialring.svg" alt="Turn the rotary sun" loading="lazy" width="960" height="960">
+          </label>
+          <a href="#incoming" class="rider" aria-label="Follow SudoPapi to the request">
+            <img src="/guide/field/sudopapi.webp" width="548" height="1422" alt="SudoPapi on the train" loading="lazy" decoding="async">
+          </a>
+        </div>
+        <div class="call-box">
+          <a class="ring" href="#incoming" aria-label="Answer the telephone"><img src="/guide/field/neon.svg" alt="" width="330" height="252" loading="lazy"></a>
+        </div>
+      </div>
+    </section>
+    """
+}
+
+priv fn choice_areas() -> str {
+    r##"
+    <a class="hit accept" href="#confirm" aria-label="Approve sample"></a>
+    <a class="hit reply" href="#draft" aria-label="Reply to the sample request"></a>
+    <a class="hit decline" href="#declined" aria-label="Decline sample"></a>
+    <a class="hit message" href="#draft" aria-label="Draft a message"></a>
+    <a class="hit command" href="#host" aria-label="Inspect the command on the laptop"></a>
+    "##
+}
+
+priv fn response_card(take: str) -> str {
+    if take == "sample" || take == "incoming" {
+        return r##"
+        <small>Unkernel &nbsp;/&nbsp; Sample request</small>
+        <h2>Forward desktop notifications?</h2>
+        <p>Sample only. No command will run.</p>
+        <a class="explain" href="#host">What does --forward do? ↗</a>
+        "##
+    }
+    if take == "host" {
+        return r##"
+        <small>Alpine Linux / Unkernel</small><h2>forward=false</h2>
+        <p><code>sudo loco toggle --forward true</code> turns on notification forwarding. Remote sudo has its own setting, <code>--armed</code>.</p>
+        <div><a class="glass" href="#sample">Pick up phone →</a><a href="/developers/cli/#toggle">CLI docs ↗</a></div>
+        "##
+    }
+    if take == "confirm" {
+        return r##"
+        <small>Sample passkey step</small><h2>Allow notification forwarding?</h2>
+        <p>A real passkey signs this request for Unkernel. This example uses no credential.</p>
+        <div><a href="#approved" class="glass">Confirm sample</a><a href="#sample">Cancel</a></div>
+        "##
+    }
+    if take == "draft" {
+        return r##"
+        <small>Sample message</small><h2>Reply to the agent</h2>
+        <p>“Keep forwarding off for now.”</p><p>A reply closes this request without approval.</p>
+        <div><a href="#replied" class="glass">Send sample →</a><a href="#sample">Cancel</a></div>
+        "##
+    }
+    let status = match take { "approved" => "Approved", "declined" => "Declined", _ => "Replied" }
+    let result = if take == "approved" { "forward=true" } else { "forward=false" }
+    let report = match take {
+        "approved" => "The sample host reported the change in <code>loco status</code>.",
+        "declined" => "Remote approval was refused. Forwarding stayed off.",
+        _ => "The reply closed the request. Forwarding stayed off.",
+    }
+    """
+    <small>Sample &nbsp;/&nbsp; $status</small><h2>$result</h2><p>$report</p>
+    <div><a href="#sample" class="glass">Try again ↩</a><a href="/developers/cli/#status">Read status ↗</a></div>
+    """
+}
+
+priv fn reading_stop(take: str) -> str {
+    let image = match take {
+        "host" => "terminal",
+        "incoming" | "confirm" | "sample" => "pending",
+        _ => take,
+    }
+    let note = match take {
+        "incoming" | "sample" | "confirm" => "Activity · Unkernel. User requests root to run loco toggle --forward true.",
+        "host" => "The laptop shows Alpine Linux and loco status before the sample request.",
+        "approved" => "Activity · Forwarding enabled on Unkernel.",
+        "draft" => "Activity · A draft reply asks to keep forwarding off.",
+        _ => "Activity · Forwarding stayed off on Unkernel.",
+    }
+    let demo = "<a href=\"/demo/\">Demo ↗</a>"
+    let targets = match take {
+        "sample" | "incoming" => choice_areas(),
+        "host" => "<a class=\"hit pickup\" href=\"#sample\" aria-label=\"Lift the phone\"></a>",
+        "draft" => "<a class=\"hit reply\" href=\"#replied\" aria-label=\"Send this reply\"></a>",
+        _ => "",
+    }
+    """
+    <section class="take decision" id="$take" tabindex="-1" aria-label="Sample · $take">
+      ${take_bar(demo)}
+      <div class="backdrop">
+        <div class="device-shot">${lights(image, note)}$targets</div>
+        <div class="response glass">${response_card(take)}</div>
+      </div>
+    </section>
+    """
+}
+
+priv fn the_operator() -> str {
+    let html = "<div class=\"operator\">${train_stop()}"
+    for take in ["incoming", "sample", "host", "confirm", "draft", "approved", "declined", "replied"] {
+        html.push(reading_stop(take))
+    }
+    html.push(iris("entry"))
+    html.push(iris("through"))
+    html.push("</div>")
+    html
+}

@@ -1,0 +1,43 @@
+namespace rainroom.camera
+
+// Start device boot after the hallway's city uploads. Direct visits and
+// reduced motion begin past this point on their very first draw.
+@export("doorway")
+pub fn doorway() -> f64 { 4.25 }
+
+// A phone must keep the walking shot, shadow maps, two live displays and
+// the Linux guest in memory together. Choose backing sizes before drawing.
+// The lens, UVs, pointer coordinates and logical paint sizes never change.
+@export("paint_scale")
+pub fn paint_scale(w: f64,h: f64) -> f64 {
+    if w<=0.0 || h<=0.0 { return 1.0 }
+    // Keep tiny masks intact. Large artwork takes one ninth the pixel area.
+    limit(std.f64.sqrt(4800.0/(w*h)),1.0/3.0,1.0)
+}
+
+@export("touch_pixels")
+pub fn touch_pixels(w: f64,h: f64,device: bool) -> u32 {
+    if w<1.0 || h<1.0 { return 1 }
+    let aspect = w/h
+    let pixels = if device { 740000.0 } else { 400000.0 }
+    let edge = 1600.0*std.f64.min(1.0,aspect)
+    std.f64.max(1.0,std.f64.round(std.f64.min(edge,std.f64.sqrt(pixels*aspect)))).to_u32()
+}
+
+test "portable artwork keeps small marks and caps large painted surfaces" {
+    assert paint_scale(32.0,8.0)==1.0
+    assert paint_scale(3072.0,2048.0)==1.0/3.0
+    assert paint_scale(128.0,128.0)>0.5
+    assert paint_scale(128.0,128.0)<0.6
+}
+
+test "portrait and landscape keep the same pixel budget, with extra detail for screens" {
+    for a in [0.22f64,0.35,390.0/844.0,0.75,1.0,4.0/3.0,844.0/390.0,4.0] {
+        let walk = touch_pixels(844.0*a,844.0,false).to_f64()
+        let desk = touch_pixels(844.0*a,844.0,true).to_f64()
+        assert desk>=walk && desk<=1600.0
+        assert desk/a<1603.0
+        assert walk*walk/a<402000.0
+        assert desk*desk/a<742000.0
+    }
+}

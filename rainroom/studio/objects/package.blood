@@ -1,0 +1,8 @@
+Package {
+    name: "objects"
+    toolchain: "0.0.25"
+    src: "src"
+    entry: "main"
+    caps: []
+    ffi: .Some { value: Ffi { symbols: ["*"] } }
+}

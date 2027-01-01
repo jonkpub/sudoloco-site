@@ -1,0 +1,71 @@
+namespace skin
+
+// Keep the light and the two contact shadows in the same frame as the
+// deformed fingers. Coordinates are pattern mm; +Y points down the glass.
+// One forward transform is shared by both hand meshes, including the nails.
+priv fn plane_row(mut out: [f32],k: u64,carrier: [f64],column: u64,centre: Pin,offset: f64) {
+    let a = mul(pin(carrier[column],-carrier[column+2],carrier[column+1]),1.0/0.365)
+    out[k]=(-1000.0*a.x).to_f32()
+    out[k+4]=(-1000.0*a.y).to_f32()
+    out[k+8]=(1000.0*a.z).to_f32()
+    out[k+12]=(-project(a,centre)-offset).to_f32()
+}
+
+// Describe the distal phalanx from the centre of its compressed pad.
+// During a swipe, t.x/y follow the skin, even when input runs far ahead.
+// Both fingers may be in flight at a handover. Never draw two full presses.
+priv fn print_pad(mut out: [f32],k: u64,t: Thumb,left: bool,phase: f64) {
+    let reach = t.amount*ramp(phase,0.855,1.0)
+    let ink = ramp(reach,if left { 0.927 } else { 0.71 },1.0)
+    let weight: u64=if left { 25 } else { 24 }
+    out[weight]=ink.to_f32()
+    if ink==0.0 {
+        for i in 0..4 { out[k+i]=0.0 }
+        return
+    }
+    let x = t.x
+    let y = t.y
+    let tail = pin(0.0,0.0,0.0)
+    if left {
+        // The index follows an arc from above the rail. Its last
+        // centimetre closes on a diagonal, toward the upper right.
+        let a = pointing(x,y,reach)
+        let tip = add(a.pivot,place(a.frame,sub(index_tip(),left_wrist())))
+        let d = sub(tip,world(0.243,0.342,1.916))
+        let screen = display(1.115,-0.19,0.0,0.018)
+        x=project(screen.right,d)
+        y=project(screen.top,d)
+        tail=pin(-project(screen.right,a.frame.top),project(screen.top,a.frame.top),0.0)
+    } else {
+        let aim=contact(t,phase)
+        let pad=unroll(rail(49.0),extended(aim,49.0),reach)
+        let end=extended(aim,49.0)
+        x+=pad.centre.x-end.centre.x
+        y+=pad.centre.y-end.centre.y
+        tail=pin(std.f64.sin(pad.turn),std.f64.cos(pad.turn),0.0)
+    }
+    out[k]=x.to_f32()
+    out[k+1]=(-y).to_f32()
+    out[k+2]=(tail.x*17.0).to_f32()
+    out[k+3]=(tail.y*17.0).to_f32()
+}
+
+@export("grip_optics")
+pub fn grip_optics(s: Skin,phase: f64,carrier: [f64],mut out: [f32]) -> bool {
+    if carrier.len()<16 || out.len()!=26 || !(phase>=0.0 && phase<=1.0) { return false }
+    if !s.holding || phase==0.0 {
+        for i in 0..26 { out[i]=0.0 }
+        return true
+    }
+    let centre=world(carrier[12],carrier[13],carrier[14])
+    plane_row(mut out,0,carrier,0,centre,0.0)
+    plane_row(mut out,1,carrier,8,centre,0.0)
+    plane_row(mut out,2,carrier,4,centre,0.0873*0.365/SCALE_M)
+    out[3]=0.0
+    out[7]=0.0
+    out[11]=0.0
+    out[15]=ramp(phase,0.16,0.57).to_f32()
+    print_pad(mut out,16,s.thumb,false,phase)
+    print_pad(mut out,20,s.finger,true,phase)
+    true
+}

@@ -1,0 +1,73 @@
+namespace rainroom.camera
+
+// One persistent block shared with WebGL. The host reads two typed views:
+// actor values [0..15] and the optical pose [15..22].
+@repr(C)
+pub struct Frame {
+    samples: [f64; 22]
+    average: f64
+    span: f64
+    width: u32
+}
+
+@export("frame_size")
+pub fn frame_size() -> u32 { std.mem.size_of<Frame>().to_u32() }
+
+@export("frame_init")
+pub fn frame_init(mut f: Frame) {
+    f = Frame { samples: [0.0; 22], average: 18.0, span: 0.0, width: 1120 }
+}
+
+@export("frame_actor")
+pub fn frame_actor(mut f: Frame,j: Journey) {
+    for i in 0..15 { f.samples[i] = value(j,i.to_u32()) }
+}
+
+@export("frame_pose")
+pub fn frame_pose(mut f: Frame,mut c: Camera,j: Journey,x: f64,z: f64) {
+    compose(mut c,j,x,z)
+    for i in 0..7 { f.samples[15+i] = c.pose[i] }
+}
+
+// Change render targets only after sustained pressure. Keep both display
+// textures at their original resolution and restore native size at the desk.
+@export("frame_width")
+pub fn frame_width(mut f: Frame,elapsed: f64,device: bool) -> u32 {
+    if device { f.span = 0.0; f.average = 18.0; f.width = 1120; return f.width }
+    if elapsed <= 0.0 || elapsed > 180.0 { return f.width }
+    f.average += (elapsed-f.average)*0.13
+    f.span += elapsed
+    if f.span > 950.0 {
+        if f.average > 39.0 && f.width > 800 { f.width -= 160 }
+        else if f.average < 22.0 && f.width < 1120 { f.width += 160 }
+        f.span = 0.0
+    }
+    f.width
+}
+
+test "isolated stalls do not reduce quality, sustained pressure scales then recovers" {
+    let f = Frame { samples: [0.0; 22], average: 18.0, span: 0.0, width: 1120 }
+    assert frame_width(mut f,150.0,false) == 1120
+    for _ in 0..80 { let _ = frame_width(mut f,55.0,false) }
+    assert f.width == 800
+    for _ in 0..150 { let _ = frame_width(mut f,16.0,false) }
+    assert f.width == 1120
+}
+// In the second beat, the lens pushes past Rowan's shoulder towards the
+// print or the open pages. An interrupted visit unwinds the same move.
+@export("inspect_prop")
+pub fn inspect_prop(mut f: Frame,j: Journey,art: f64,book: f64,panel: f64) {
+    if j.detail <= 0.0 || (j.subject != 8 && j.subject != 9) { return }
+    let print = j.subject == 8
+    let t = ease(j.detail) * ease(if print { art } else { book })
+    let x = if print { 4.27 } else { -3.36 }
+    let y = if print { 1.054 } else { 0.85 }
+    let z = if print { 3.41+1.05*limit(panel,-1.0,1.0) } else { 5.52 }
+    let pitch = if print { -0.011 } else { -1.29 }
+    let yaw = if print { -std.f64.PI/2.0 } else { 0.0 }
+    let fov = if print { 66.0 } else { 45.0 }
+    let target: [f64; 7] = [x,y,z,pitch,yaw,0.0,fov]
+    for i in 0..7 {
+        if i != 5 { f.samples[15+i] = mix(f.samples[15+i],target[i],t) }
+    }
+}

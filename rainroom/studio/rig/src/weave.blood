@@ -1,0 +1,55 @@
+namespace rig
+
+// A square of unlit cloth, in two channels. The first is a wash of pigment
+// with fine brush streaks; the second is a dry, flecked weave. Repeat in
+// garment space so folds keep their marks through animation. The same tile
+// is mipmapped for close shots, the apartment and the distant landing.
+priv const TILE: u64 = 256
+
+priv fn speck(x: u64,y: u64,salt: u64) -> f64 {
+    let i = x+y*263+salt*937
+    let fraction = sin(i.to_f64()*178.5317+5.871)*25613.254
+    fraction-std.f64.floor(fraction)-0.5
+}
+priv fn wash(u: f64,v: f64,n: u64,m: u64,salt: u64) -> f64 {
+    let x = (u-std.f64.floor(u))*n.to_f64()
+    let y = (v-std.f64.floor(v))*m.to_f64()
+    let i = x.to_u64()
+    let j = y.to_u64()
+    let a = smoothstep(x-i.to_f64(),0.0,1.0)
+    let b = smoothstep(y-j.to_f64(),0.0,1.0)
+    let c = (i+1)%n
+    let d = (j+1)%m
+    lerp(lerp(speck(i,j,salt),speck(c,j,salt),a),lerp(speck(i,d,salt),speck(c,d,salt),a),b)
+}
+
+priv fn canvas_tile() -> Vec<u8> {
+    let pixels = Vec.with_capacity<u8>(TILE*TILE*2)
+    for y in 0..TILE {
+        let v = fraction(y,TILE)
+        for x in 0..TILE {
+            let u = fraction(x,TILE)
+            let fray = speck(x,y,94)
+            let lean = 0.031*sin(2.0*PI*v+2.9)+0.008*sin(6.0*PI*v+1.8)
+            let tooth = wash(u+lean,v,64,11,12)
+            let tint = wash(u,v,7,5,16)
+            let nap = wash(u+lean*0.6,v,22,9,45)
+            let paint = 0.51*tint+0.47*nap+0.37*tooth+0.15*fray
+            let slub = wash(u,v,136,17,27)
+            let twill = sin(2.0*PI*(64.0*u+96.0*v)+2.1*tooth)
+            let light = 0.73*fray+0.36*slub+0.11*twill
+            pixels.push(byte(0.5+paint))
+            pixels.push(byte(0.5+light))
+        }
+    }
+    pixels
+}
+
+test "brushed cotton repeats at every border, including negative coordinates" {
+    for i in 0..24 {
+        let u = fraction(i,24)
+        let coat = wash(u,-u,19,7,11)
+        assert (wash(u+1.0,1.0-u,19,7,11)-coat).abs()<0.000000001
+        assert coat.abs()<=0.5
+    }
+}

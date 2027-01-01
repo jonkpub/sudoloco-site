@@ -1,0 +1,176 @@
+// All three joint centres are in the exported armature's bind space. The
+// mirrored rig has slightly different patellar landmarks on each side.
+priv struct Contact {
+    ankle: P
+    foot: M
+    bend: f64
+}
+priv struct Leg { thigh: M, shin: M, foot: M }
+
+priv fn hip_pin(side: f64) -> P { vec(0.106*side,0.0,0.907) }
+priv fn knee_pin(side: f64) -> P {
+    if side>0.0 { vec(0.124847,-0.033437,0.463930) }
+    else { vec(-0.125765,-0.033250,0.463960) }
+}
+priv fn ankle_pin(side: f64) -> P { vec(0.132*side,0.0,0.102) }
+
+// Translate a rotation so an anatomical landmark maps to a specified point.
+priv fn pin(m: M,bind: P,target: P) -> M {
+    let delta = sub(target,m_pointp(m,bind))
+    let r = M { a:m.a }
+    r.a[3] += delta.x
+    r.a[7] += delta.y
+    r.a[11] += delta.z
+    r
+}
+
+// Lower convex profile of the actual shoe in the forward plane, relative
+// to the ankle. Roll over the heel, flat sole, ball and toe in that order.
+// Correct the height at *every* angle, including when a step is interrupted.
+priv fn sole_height(angle: f64) -> f64 {
+    let s = std.f64.sin(angle)
+    let c = std.f64.cos(angle)
+    // Support function of the locked outsole vertices. The two shoes
+    // share the same profile after toe-out. Keep the contact rim even
+    // when the simplifier collapses neighbouring upper leather.
+    let h = 0.102002*c
+    if angle<0.0 {
+        h = std.f64.max(h,0.102*c-0.047848*s)
+        h = std.f64.max(h,0.101938*c-0.051703*s)
+        h = std.f64.max(h,0.101688*c-0.055269*s)
+        h = std.f64.max(h,0.101438*c-0.058487*s)
+        return std.f64.max(h,0.100313*c-0.071065*s)
+    }
+    h = std.f64.max(h,0.102*c+0.148811*s)
+    h = std.f64.max(h,0.101688*c+0.160915*s)
+    h = std.f64.max(h,0.100875*c+0.171768*s)
+    h = std.f64.max(h,0.096*c+0.228097*s)
+    std.f64.max(h,0.095063*c+0.232547*s)
+}
+priv fn foot_rotation(turn: f64,roll: f64) -> M {
+    let c = std.f64.cos(turn)
+    let s = std.f64.sin(turn)
+    let r = std.f64.cos(roll)
+    let q = std.f64.sin(roll)
+    M { a:[c,-s,0.0,0.0, s*r,c*r,-q,0.0, s*q,c*q,r,0.0] }
+}
+
+// Weight acceptance, extension over the planted shoe and push-off. A
+// human stance never needs a locked joint: leave a small bend at extension.
+priv fn foot_contact(s: Actor,side: f64,stride: f64,sway: f64) -> Contact {
+    let rest = ankle_pin(side)
+    let b = if side>0.0 { 45u64 } else { 49u64 }
+    let idle = m_zero()
+    for i in 0..12 { idle.a[i] = s.idle[b*12+i] }
+    let q = m_pointp(idle,rest)
+    let walk = 1.0-s.stand_blend
+    let phase = stride+if side<0.0 { 0.5 } else { 0.0 }
+    let u = phase-std.f64.floor(phase)
+    let forward = smooth(u,0.54,1.0)
+    let heel = 1.0-smooth(u,0.0,0.085)+smooth(u,0.80,0.955)
+    let toe = smooth(u,0.355,0.575)*(1.0-smooth(u,0.635,0.84))
+    let pitch = walk*(0.305*toe-0.105*heel)
+    let arc = std.f64.sin(PI*forward)
+    let air = 0.056*arc*walk
+    let pivot = if pitch>0.0 { -0.205 } else { 0.058 }
+    let roll = pivot*(1.0-std.f64.cos(pitch))-0.102*std.f64.sin(pitch)
+    let x = mix(q.x,side*(0.144+0.012*arc)/RIG_SCALE,walk)-sway/RIG_SCALE
+    let y = mix(q.y,(u-0.25-forward)*1.4/RIG_SCALE,walk)+roll
+    let ankle = vec(x,y,sole_height(pitch)+air)
+    let turn = mix(std.f64.atan2(idle.a[4],idle.a[0]),-side*0.385,walk)
+    let load = smooth(u,0.0,0.098)*(1.0-smooth(u,0.098,0.282))
+    let bend = mix(0.052,0.068+0.174*load,walk)
+    Contact { ankle,foot:pin(foot_rotation(turn,pitch),rest,ankle),bend }
+}
+
+// The lower of the two reachable pelvis heights controls the body. Derive
+// it from the actual thigh/shin lengths and ankle positions, rather than a
+// fixed crouch or a guessed bob. No stretch is needed on the support side.
+priv fn rise_for(hips: M,side: f64,contact: Contact) -> f64 {
+    let h = hip_pin(side)
+    let k = knee_pin(side)
+    let a = ankle_pin(side)
+    let upper = len(sub(h,k))
+    let lower = len(sub(k,a))
+    let d = sub(contact.ankle,m_pointp(hips,h))
+    let r2 = upper*upper+lower*lower+2.0*upper*lower*std.f64.cos(contact.bend)
+    d.z+std.f64.sqrt(std.f64.max(0.0,r2-d.x*d.x-d.y*d.y))
+}
+
+priv fn pelvis_rise(hips: M,l: Contact,r: Contact,fold: f64) -> f64 {
+    let a = rise_for(hips,1.0,l)
+    let b = rise_for(hips,-1.0,r)
+    // Round the crossover when both soles bear weight.
+    let range = 0.00025+0.022*smooth((l.ankle.y-r.ankle.y).abs(),0.12,0.33)
+    let cross = std.f64.max(0.0,range-(a-b).abs())
+    (std.f64.min(a,b)-cross*cross/(4.0*range))*(1.0-smooth(fold,0.0,0.64))
+}
+
+// Step back around the plinth, one foot at a time. The seat is 0.75 m
+// behind the mark, 0.435 m to its left. Both soles stay in place during
+// the descent. The same curves run backwards on stand or interruption.
+priv const SOFA_STEP: f64 = 0.75-0.35*RIG_SCALE
+priv const SOFA_SIDE: f64 = 0.435
+priv fn sofa_step(t: f64) -> f64 { smooth(t,0.055,0.515) }
+priv fn sofa_foot(q: Contact,side: f64,t: f64) -> Contact {
+    if t<=0.0 || t>=0.515 { return q }
+    let advance = if side>0.0 { smooth(t,0.05,0.273) } else { smooth(t,0.277,0.50) }
+    let u = (advance-sofa_step(t))/RIG_SCALE
+    let air = 0.031*std.f64.sin(advance*PI)
+    let sole = add(q.ankle,vec(SOFA_SIDE*u,SOFA_STEP*u,air))
+    Contact { ankle:sole,foot:pin(q.foot,ankle_pin(side),sole),bend:q.bend }
+}
+
+priv fn solve_leg(hips: M,side: f64,shoe: Contact,raise: f64,drop: f64,reach: f64) -> Leg {
+    let h = hip_pin(side)
+    let k = knee_pin(side)
+    let a = ankle_pin(side)
+    let top = add(m_pointp(hips,h),vec(0.0,0.0,raise))
+    let end = add(shoe.ankle,vec(0.0,-reach,drop))
+    let pole = vec(0.043*side,-1.0,0.0)
+    let knee = elbow(top,end,pole,len(sub(k,h)),len(sub(a,k)))
+    let origin = vec(0.0,0.0,0.0)
+    let thigh = swing(origin,sub(k,h),sub(knee,top),1.0)
+    let shin = swing(origin,sub(a,k),sub(end,knee),1.0)
+    Leg { thigh:pin(thigh,h,top),shin:pin(shin,k,knee),foot:pin(shoe.foot,a,end) }
+}
+
+test "full extension keeps soft knees, the foot planted and the two bones connected" {
+    let s = blank()
+    rig_identity(mut s)
+    let hips = m_identity()
+    let l = foot_contact(s,1.0,0.0,0.0)
+    let r = foot_contact(s,-1.0,0.0,0.0)
+    let up = pelvis_rise(hips,l,r,0.0)
+    for side in [1.0f64,-1.0] {
+        let contact = foot_contact(s,side,0.0,0.0)
+        let leg = solve_leg(hips,side,contact,up,0.0,0.0)
+        let h = m_pointp(leg.thigh,hip_pin(side))
+        let k = m_pointp(leg.thigh,knee_pin(side))
+        let a = m_pointp(leg.shin,ankle_pin(side))
+        let flexion = std.f64.acos(dot(unit(sub(k,h)),unit(sub(a,k))))
+        assert flexion>0.045 && flexion<0.12
+        assert (a.z-0.102002).abs()<0.00001
+        assert len(sub(k,m_pointp(leg.shin,knee_pin(side))))<0.000001
+    }
+}
+
+test "each shoe rolls from heel to toe, clears the floor and lands without a jump" {
+    let s = blank()
+    rig_identity(mut s)
+    s.stand_blend = 0.0
+    let peak = 0.0
+    let previous = foot_contact(s,1.0,0.0,0.0)
+    for i in 0..=240 {
+        let u = i.to_f64()/240.0
+        let q = foot_contact(s,1.0,u,0.0)
+        let a = std.f64.atan2(-q.foot.a[6],q.foot.a[10])
+        let air = q.ankle.z-sole_height(a)
+        assert air>= -0.000001
+        if u<=0.54 { assert air<0.000001 }
+        assert len(sub(q.ankle,previous.ankle))<0.014
+        peak = std.f64.max(peak,air)
+        previous = q
+    }
+    assert peak>0.04
+}

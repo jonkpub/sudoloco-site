@@ -1,0 +1,429 @@
+namespace skin
+
+// The phone moves with the supporting fingers. Once it is up, the other
+// four digits keep their grip while the thumb traces a contact on the glass.
+// Coordinates: screen UV (top left origin) at the boundary, then pattern mm.
+@derive(Copy)
+@repr(C)
+priv struct Thumb {
+    down: bool
+    cancel: bool
+    glide: bool
+    u: f64
+    v: f64
+    x: f64
+    y: f64
+    time: f64
+    dwell: f64
+    amount: f64
+}
+priv fn relaxed() -> Thumb {
+    Thumb { down:false,cancel:false,glide:false,u:0.0,v:0.0,x:0.0,y:0.0,time:0.0,dwell:0.0,amount:0.0 }
+}
+
+// Press, drag, release, interrupt. Only contacts on the handheld mesh reach
+// this solver. Neither hover nor a keyboard activation moves the thumb.
+priv fn withdraw(mut t: Thumb) {
+    t.down = false
+    t.cancel = true
+    t.u = t.x
+    t.v = t.y
+}
+
+@export("grip_touch")
+pub fn grip_touch(mut s: Skin,kind: u32,u: f64,v: f64) -> bool {
+    if kind==4 {
+        withdraw(mut s.thumb)
+        withdraw(mut s.finger)
+        return true
+    }
+    if !s.holding || !(u>=0.0 && u<=1.0 && v>=0.0 && v<=1.0) || kind<1 || kind>3 { return false }
+    let was = if s.use_left { s.finger } else { s.thumb }
+    if kind!=1 && !was.down { return false }
+    // A long drag can outgrow the thumb's arc. Bring the index in from
+    // the keyboard then let it finish that stroke, including a reversal.
+    let left = if kind==1 { u<0.5 } else { s.use_left || u<0.45 }
+    let t = if left { s.finger } else { s.thumb }
+    t.u = (u-0.5)*88.81
+    t.v = (0.5-v)*188.31
+    if kind==1 || left!=s.use_left {
+        if t.time==0.0 {
+            t.x = t.u
+            t.y = t.v
+        }
+        t.down = true
+        t.cancel = false
+        t.dwell = 0.048
+        if left { withdraw(mut s.thumb) } else { withdraw(mut s.finger) }
+    }
+    // Only a discrete tap needs extra time to arrive. A traced swipe
+    // already touched the surface and should lift as soon as it ends.
+    if kind==1 { t.glide=false }
+    else if kind==2 {
+        let dx=t.u-was.u
+        let dy=t.v-was.v
+        t.glide=was.glide || dx*dx+dy*dy>0.25
+    }
+    if kind==3 { t.down=false }
+    if left { s.finger=t } else { s.thumb=t }
+    s.use_left = left
+    true
+}
+
+priv fn gesture_tick(mut t: Thumb,step: f64,attack: f64,release: f64,enabled: bool) -> bool {
+    if !enabled {
+        let changed = t.amount!=0.0
+        t = relaxed()
+        return changed
+    }
+    if !t.down && t.time==0.0 && (t.cancel || t.dwell==0.0) { return false }
+    if !(step>0.0) { return false }
+    let old = t
+    // A quick tap still lands once. Cancel at the current joint angles,
+    // and stop following an obsolete target on the way out.
+    let d = std.f64.sqrt((t.x-t.u)*(t.x-t.u)+(t.y-t.v)*(t.y-t.v))
+    if t.down || (!t.cancel && t.dwell>0.0) {
+        if t.time>=1.0 && (d<=0.5 || t.glide) { t.dwell = std.f64.max(0.0,t.dwell-step) }
+        t.time = std.f64.min(1.0,t.time+step/attack)
+    } else {
+        t.time = std.f64.max(0.0,t.time-step/release)
+    }
+    let k = if d<0.025 { 1.0 } else { std.f64.min(1.0-std.f64.exp(-step*42.0),step*730.0/d) }
+    t.x += (t.u-t.x)*k
+    t.y += (t.v-t.y)*k
+    t.amount = ramp(t.time,0.0,1.0)
+    t.amount!=old.amount || t.x!=old.x || t.y!=old.y
+}
+
+// Independent dirty bits: the support remains still on an index tap.
+// The travel and dwell continue even after the physical pointer is up.
+@export("grip_tick")
+pub fn grip_tick(mut s: Skin,dt: f64,enabled: bool) -> u32 {
+    let on = enabled && s.holding
+    let step = if dt>0.0 { std.f64.min(0.05,dt) } else { 0.0 }
+    let dirty: u32 = 0
+    if gesture_tick(mut s.thumb,step,0.178,0.229,on) { dirty |= 1 }
+    if gesture_tick(mut s.finger,step,0.346,0.365,on) { dirty |= 2 }
+    dirty
+}
+
+// No event or authorization is buffered here. The handset can leave the
+// pressed surface on the glass for the remainder of a quick tap. Only the
+// current pad matters. Bound the wait for paused or heavily loaded scenes.
+@export("grip_airborne")
+pub fn grip_airborne(s: Skin,elapsed_ms: f64) -> bool {
+    let t=if s.use_left { s.finger } else { s.thumb }
+    if !s.holding || t.cancel || t.glide || t.down || t.dwell<=0.0 || !(elapsed_ms>=0.0 && elapsed_ms<390.0) { return false }
+    let dx=t.u-t.x
+    let dy=t.v-t.y
+    t.time<1.0 || dx*dx+dy*dy>0.25
+}
+
+test "quick taps present on the landing frame and can be interrupted" {
+    let s=blank()
+    s.holding=true
+    for u in [0.22f64,0.78] {
+        assert grip_touch(mut s,1,u,0.5)
+        assert !grip_airborne(s,0.0)
+        assert grip_touch(mut s,3,u,0.5)
+        assert grip_airborne(s,0.0) && !grip_airborne(s,390.0)
+        let frames: u32=0
+        while grip_airborne(s,0.0) {
+            assert grip_tick(mut s,1.0/60.0,true)>0
+            frames+=1
+            assert frames<=21
+        }
+        assert frames==(if u<0.5 { 21 } else { 11 })
+        assert grip_touch(mut s,1,u,0.97)
+        assert grip_touch(mut s,3,u,0.97)
+        assert grip_airborne(s,0.0)
+        for i in 0..18 { let _=grip_tick(mut s,1.0/60.0,true) }
+        assert !grip_airborne(s,0.0)
+        let t=if u<0.5 { s.finger } else { s.thumb }
+        assert (t.y-t.v).abs()<0.5
+        assert grip_touch(mut s,4,u,0.5)
+        assert !grip_airborne(s,0.0)
+        let _=grip_tick(mut s,0.0,false)
+    }
+}
+
+test "one finger owns each contact; a held pad stops invalidating the skin" {
+    let s = blank()
+    assert !grip_touch(mut s,1,0.2,0.7)
+    s.holding=true
+    assert !grip_touch(mut s,2,0.2,0.7)
+    assert !grip_touch(mut s,1,1.1,0.7)
+    assert grip_touch(mut s,1,0.7,0.7)
+    assert grip_tick(mut s,0.01,true)==1
+    assert grip_touch(mut s,2,0.22,0.8)
+    assert grip_tick(mut s,0.05,true)==3
+    for i in 0..12 { assert grip_tick(mut s,0.05,true)<=2 }
+    assert s.use_left && s.finger.amount==1.0 && s.thumb.amount==0.0
+    assert grip_tick(mut s,0.016,true)==0
+    assert grip_touch(mut s,2,0.8,0.25) && s.use_left
+    assert grip_touch(mut s,4,0.0,0.0)
+    assert !grip_touch(mut s,3,0.8,0.25)
+    assert grip_tick(mut s,0.01,true)==2 && s.finger.amount>0.99
+    assert grip_tick(mut s,0.0,false)==2
+    assert grip_tick(mut s,0.1,true)==0
+}
+
+priv struct Pad {
+    flex: f64
+    slide: f64
+    heel: f64
+    span: f64
+    turn: f64
+    sin_turn: f64
+    cos_turn: f64
+    pronate: f64
+    flexion: f64
+    dome: f64
+    low: f64
+    heel_v: f64
+    align_x: f64
+    align_y: f64
+}
+
+priv fn contact(t: Thumb,phase: f64) -> Pad {
+    let flex = t.amount*ramp(phase,0.855,1.0)
+    let x = std.num.clamp(t.x-2.9,-2.9,41.5)
+    let slide = std.num.clamp((t.y-4.0)*0.704,-69.0,49.0)
+    let y = t.y-slide
+    let sweep = ramp(flex,1.0,0.25)*ramp(-y,-3.0,27.0)
+    x += 15.0*sweep*ramp(x,35.0,0.0)
+    y += 10.0*sweep
+    let low = ramp(-y,3.0,31.0)
+    let right = 68.0+6.0*ramp(x,25.0,36.0)
+    let heel_v = -9.0-2.0*low
+    let dx = right-x
+    let dy = y-heel_v
+    let span = std.f64.sqrt(dx*dx+dy*dy)
+    let turn = std.f64.atan2(dx,dy)
+    let crook = ramp(span,66.0,30.0)
+    let side = ramp(turn,1.05,1.95)
+    // Register the centre of the soft pad, a few millimetres proximal to
+    // the nail. Quadratic fit to the compressed footprint, in pattern mm.
+    let ax = (x+2.9)/44.0
+    let ay = y/40.0
+    let align_x = 0.647+ax*(-0.924+0.235*ax-0.118*ay)+ay*(0.166-0.828*ay)
+    let align_y = ax*(-0.251+0.221*ax-0.868*ay)+ay*(-2.019+0.266*ay)
+    Pad { flex,slide:slide*flex,heel:right,heel_v,span,turn,low,align_x,align_y,
+        sin_turn:std.f64.sin(turn),cos_turn:std.f64.cos(turn),pronate:ramp(turn,0.65,1.80),
+        flexion:0.195+0.125*side+0.11*crook*(1.0-0.79*side),dome:0.6*side+6.5*crook }
+}
+
+// The rail and the display share a material frame. Transport its axes
+// through the joint rotation without flattening the pad at mid-swipe.
+@derive(Copy)
+priv struct Station {
+    centre: Pin
+    turn: f64
+    dip: f64
+    roll: f64
+    radius: f64
+    depth: f64
+}
+priv fn rail(q: f64) -> Station {
+    let joint = ramp(q,14.0,38.0)
+    let x = 75.0-0.373*q-3.1*ramp(q,30.0,47.0)+0.18*pad(q-45.0,6.0)+0.85*ramp(q,26.0,37.0)*ramp(q,45.0,37.0)
+    let z = 10.5+0.26*q-0.20*pad(q-28.0,11.0)
+    let wide = 0.90-0.114*ramp(q,32.0,48.0)+0.36*ramp(q,18.0,-25.0)
+    let thick = 0.99-0.135*ramp(q,32.0,48.0)+0.44*ramp(q,18.0,-24.0)
+    Station { centre:pin(x,-4.0+1.025*q,z),turn:0.25+0.04*joint,dip:0.15-0.17*joint,
+        roll:0.35*ramp(q,-35.0,24.0)+ramp(q,12.0,48.0),
+        radius:wide,depth:thick }
+}
+
+priv fn rail_point(q: f64,r: f64,a: f64) -> Pin {
+    let frame = [0.0f64;9]
+    put_station(mut frame,0,rail(q),1.0)
+    section_value(frame,0,r-7.1-2.45*ramp(q,39.0,54.0),a-3.3+4.5*ramp(q,23.0,51.0))
+}
+
+priv fn unroll(start: Station,end: Station,m: f64) -> Station {
+    let a = start.centre
+    let b = end.centre
+    let centre = pin(tween(a.x,b.x,ramp(m,0.2,0.96)),tween(a.y,b.y,m),tween(a.z,b.z,ramp(m,0.0,0.88)))
+    Station { centre,turn:tween(start.turn,end.turn,m),dip:tween(start.dip,end.dip,m),
+        roll:tween(start.roll,end.roll,m),radius:tween(start.radius,end.radius,m),depth:tween(start.depth,end.depth,m) }
+}
+
+priv fn extended(aim: Pad,q: f64) -> Station {
+    let at = pad(q,5.0)/50.0
+    let stop = ramp(q,24.0,36.0)
+    let ang = aim.turn+std.f64.atan(aim.flexion*(2.58*stop-1.0))
+    let pronate = aim.pronate
+    let rot = 0.6138*ramp(q,-16.0,30.0)+(1.6208+0.066*pronate)*ramp(q,2.65,49.0)
+    let dip = 0.3668-(0.78+0.0462*pronate)*stop
+    let along = aim.span*at+0.99*(q-50.0*at)
+    // Let the interphalangeal joint break the long diagonal, especially
+    // across the lower edge. The pad itself retains its calibrated frame.
+    let crest = ramp(q,8.0,29.0)*ramp(q,44.0,31.0)
+    let ridge = crest*(0.85+1.15*ramp(aim.span,30.0,66.0))
+    let out = aim.flexion*aim.span*(at-2.58*pad(at-0.61,0.08))+ridge
+    let u0 = aim.heel-aim.sin_turn*along+aim.cos_turn*out
+    let v0 = aim.heel_v+aim.cos_turn*along+aim.sin_turn*out
+    let h0 = 21.8+0.38*ridge+0.42*q-0.762*pad(q-31.0,6.0)+aim.dome*ramp(q,-23.0,12.0)*ramp(q,49.0,25.0)
+    let distal = ramp(q,27.0,43.0)
+    Station { centre:pin(u0-aim.align_x*distal,v0-aim.align_y*distal,h0),
+        turn:ang,dip,roll:rot,radius:0.89+0.019*crest,depth:0.93 }
+}
+
+// At a given distance along the thumb the material frame is affine in
+// width and depth. Tabulate its three columns every half pattern mm.
+// The same section carries the nail, skin, pencil strokes and soft pad.
+priv fn write_axis(mut table: [f64],i: u64,v: Pin,w: f64) {
+    table[i] += w*v.x
+    table[i+1] += w*v.y
+    table[i+2] += w*v.z
+}
+
+priv fn put_station(mut table: [f64],i: u64,s: Station,w: f64) {
+    let cr = std.f64.cos(s.roll)
+    let sr = std.f64.sin(s.roll)
+    let ct = std.f64.cos(s.turn)
+    let st = std.f64.sin(s.turn)
+    let incline = std.f64.sin(s.dip)
+    let x = pin(ct,st,0.0)
+    let z = pin(st*incline,-ct*incline,std.f64.cos(s.dip))
+    write_axis(mut table,i,s.centre,w)
+    write_axis(mut table,i+3,add(mul(x,-cr),mul(z,-sr)),w*s.radius)
+    write_axis(mut table,i+6,sub(mul(x,sr),mul(z,cr)),w*s.depth)
+}
+
+priv fn thumb_frames(aim: Pad,mut table: [f64]) {
+    let m = aim.flex
+    for id in 0..225 {
+        let q = id.to_f64()*0.5-48.0
+        let out = id*18
+        let end = extended(aim,q)
+        put_station(mut table,out,end,1.0)
+        if q<20.0 { continue }
+        let start = rail(q)
+        put_station(mut table,out+9,unroll(start,end,m),1.0)
+        // The first part of the roll retains the exact rest-to-rail
+        // offset. The per-vertex term is added after interpolation.
+        if m<0.26 { put_station(mut table,out+9,start,-ramp(m,0.26,0.0)) }
+    }
+}
+priv fn section_value(t: [f64],i: u64,r: f64,a: f64) -> Pin {
+    pin(t[i]+r*t[i+3]+a*t[i+6],
+        t[i+1]+r*t[i+4]+a*t[i+7],
+        t[i+2]+r*t[i+5]+a*t[i+8])
+}
+priv fn skin_section(t: [f64],i: u64,r: f64,a: f64,frac: f64) -> Pin {
+    between(section_value(t,i,r,a),section_value(t,i+18,r,a),frac)
+}
+
+// Evaluate thumb membership once in the neutral pattern. A moving point
+// stores q (along), r (across) and a (depth); all other points store a
+// pre-rotated vector from the wrist in the final reading pose. In both
+// cases the cache is exactly four floats. A negative tag means rigid.
+priv fn fit_contact(l: Lift,mut c: [f32],i: u64) {
+    let b = read_pin(c,i)
+    let g = read_pin(c,i+6)
+    let x = -0.4*(b.x-450.0)-SPLAY*(b.y+124.0)
+    let y = -SPLAY*(b.x-450.0)+0.4*(b.y+124.0)
+    let q = 0.64*(44.0-x)+0.768*(y-400.0)
+    if y>=341.0 && y<=460.0 && x<=103.0 && q> -48.0 {
+        let r = 0.768*(x-44.0)+0.64*(y-400.0)
+        let a = 16.0-b.z+0.204*q
+        let web = ramp(q,6.0,32.0)
+        let cut = 0.748*r+0.664*a
+        if cut<41.0-5.0*web && r<41.0 && a<36.0 {
+            write_pin(mut c,i+12,pin(q,r,a))
+            c[i+15] = 1.0
+            return
+        }
+    }
+    // Non-thumb regions grazed by the sliding palm or the raised lens
+    // still get a case-space correction during a reach.
+    let palm = q<46.0 && g.x>17.0 && g.x<108.0 && g.y> -95.0 && g.z<39.0
+    let lens = g.x> -20.0 && g.x<51.7 && g.y> -22.0 && g.z<16.5
+    if palm || lens {
+        write_pin(mut c,i+12,pin(q,0.0,0.0))
+        c[i+15] = 0.0
+        return
+    }
+    let idle = transport(l,g,c[i+9].to_f64(),c[i+10].to_f64())
+    write_pin(mut c,i+12,sub(idle,l.pivot))
+    c[i+15] = -1.0
+}
+
+priv fn touch_shape(aim: Pad,local: Pin,g: Pin,frames: [f64]) -> Pin {
+    let q = local.x
+    if !(q>= -48.0 && q<=64.0) { return g }
+    let r = local.y
+    let a = local.z
+    let web = ramp(q,6.0,32.0)
+    let cut = 0.748*r+0.664*a
+    let weight = ramp(q,-48.0,10.0)*ramp(cut,34.0-6.0*web,1.0+21.0*web)
+        *ramp(r,33.0,23.0)*ramp(a,33.0,19.0)
+    let trail = ramp(q,-47.0,13.0)*ramp(cut,41.0-5.0*web,4.0+17.0*web)
+        *ramp(r,41.0,24.0)*ramp(a,36.0,19.0)
+    if weight<=0.0 && trail<=0.0 { return g }
+    let m = aim.flex
+    let f = weight*m*(1.0-0.78*ramp(q,8.0,21.0)*ramp(q,31.0,20.0)*ramp(cut,4.0,24.0))
+    let offset = (q+48.0)*2.0
+    let ring = std.num.min(223u64,offset.to_u64())
+    let frac = offset-ring.to_f64()
+    let radius = r-7.1-2.45*ramp(q,39.0,54.0)
+    let depth = a-3.3+4.5*ramp(q,23.0,51.0)
+    let moving = ramp(q,20.0,39.0)*ramp(cut,26.0,20.0)
+    let lift = 4.0*m*(1.0-m)*weight
+    let p = g
+    if moving<1.0 {
+        let finish = skin_section(frames,ring*18,radius,depth,frac)
+        let u = finish.x
+        let v = finish.y
+        let h = finish.z
+        // Roll the thumb out from the web around the side of the phone.
+        // The pad comes up first, crosses the chamfer, then settles down.
+        p = between(g,finish,f)
+        p.y = tween(g.y,v,tween(f,trail*m,0.10))
+        let wrap = ramp(q,-4.0,22.0)*ramp(cut,31.0,18.0)
+        if wrap>0.0 {
+            let start = std.f64.atan2(g.z-13.48,g.x-43.0)
+            let raised = h+ramp(u,45.0,38.0)*pad(14.5-h,2.0)
+            let final_angle = std.f64.atan2(raised-13.48,u-43.0)
+            let angle = tween(start,std.num.clamp(final_angle,-1.6,3.04),f)
+            let r0 = std.f64.sqrt((g.x-43.0)*(g.x-43.0)+(g.z-13.48)*(g.z-13.48))
+            let r1 = std.f64.sqrt((u-43.0)*(u-43.0)+(h-13.48)*(h-13.48))
+            let radius = tween(r0,r1,f)
+            p.x = tween(p.x,43.0+radius*std.f64.cos(angle),wrap)
+            p.z = tween(p.z,13.48+radius*std.f64.sin(angle),wrap)
+        }
+    }
+    if moving>0.0 {
+        let joint = skin_section(frames,ring*18+9,radius,depth,frac)
+        if m<0.26 { joint = add(joint,mul(g,ramp(m,0.26,0.0))) }
+        p = between(p,joint,moving)
+    }
+    p.z += 12.0*lift
+    p.y += 6.0*lift
+    p.x += 3.1*lift+1.6*ramp(m,0.0,0.07)*ramp(m,0.30,0.075)*ramp(q,26.0,36.0)*ramp(cut,26.0,22.0)
+    p.z += ramp(m,0.2,0.85)*pad(20.33-p.z,0.19)*ramp(q,28.0,38.0)*ramp(cut,27.0,23.0)
+    p
+}
+
+// Upper and lower surfaces of the web take markedly different paths.
+// Ease its back down the edge without flattening the distal contact.
+priv fn palm_slide(aim: Pad,q: f64,p: Pin) -> Pin {
+    if q>=46.0 || p.x<=17.0 || p.x>=108.0 || p.y<= -95.0 || p.z>=39.0 { return p }
+    let gain = ramp(q,46.0,29.0)*ramp(aim.flex,0.13,1.0)*ramp(p.x,17.0,52.0)*ramp(p.x,108.0,72.0)
+    let deep = ramp(p.y,-95.0,8.0)*ramp(p.z,39.0,6.0)
+    pin(p.x,p.y-gain*deep*(7.0+9.0*aim.low),p.z)
+}
+
+priv fn reach(aim: Pad,local: Pin,value: Pin,thumb: bool,frames: [f64]) -> Pin {
+    let p = palm_slide(aim,local.x,if thumb { touch_shape(aim,local,value,frames) } else { value })
+    // A high reach glides toward the camera island on the far face of
+    // the case. Roll the heel down before it reaches that raised edge.
+    let top = ramp(p.y+aim.slide,27.0,42.0)*ramp(aim.slide,0.0,28.0)
+    if top>0.0 {
+        let lip = ramp(p.x,-20.0,-5.7)*ramp(p.x,51.7,43.8)*ramp(p.z,16.5,5.7)
+        p.z -= top*lip*pad(p.z+1.5,0.94)
+    }
+    p
+}

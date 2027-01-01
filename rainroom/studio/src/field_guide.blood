@@ -1,0 +1,222 @@
+namespace studio
+
+// An ordinary document first. Every chapter and sample decision is a fragment
+// link. The first paint needs no guest runtime, fonts API or script execution.
+priv fn lights(name: str, description: str) -> str {
+    let loading = if name == "desk" { "fetchpriority=\"high\"" } else { "loading=\"lazy\"" }
+    """
+    <span class="lamps">
+      <img class="lit" src="/guide/field/$name-on.webp" alt="$description" width="1188" height="792" $loading>
+      <img class="unlit" src="/guide/field/$name-off.webp" alt="" width="1188" height="792" loading="lazy">
+    </span>
+    """
+}
+
+priv fn letterpress() -> str {
+    let text = "<span class=\"sr\">The Rain Room.</span><span class=\"press\" aria-hidden=\"true\">"
+    let i: u64 = 0
+    for letter in ["T","h","e","&nbsp;","R","a","i","n","&nbsp;","R","o","o","m"] {
+        text.push("<span style=\"--lag:${i * 24}ms\"><i>$letter</i></span>")
+        i += 1
+    }
+    text.push("<b></b></span>")
+    text
+}
+
+priv fn desk_map() -> str {
+    let name = "Rowan at a Linux laptop with a phone on the desk. The paper lamp follows the light switch."
+    """
+    <figure class="atlas">
+      <div class="plate">
+        <input id="lift" type="checkbox" class="sr" aria-label="Hold the phone">
+        <div class="at-desk">
+          ${lights("desk", name)}
+          <a href="#chapter-1" class="device keyboard" aria-label="Read the laptop chapter"></a>
+          <label for="lift" class="device at-rest"><span class="sr">Pick up the phone</span></label>
+          <a href="#train" class="sign" aria-label="Answer the neon phone in the window">
+            <img src="/guide/field/neon.svg" alt="" width="330" height="252">
+          </a>
+        </div>
+        <div class="in-hand">
+          ${lights("phone", "A phone held above the Linux laptop. On its yellow lock screen, a chimpanzee holds an orange receiver.")}
+          <label for="lift" class="put-down"><span class="sr">Put the phone down</span></label>
+          <a class="device behind" href="#chapter-1" aria-label="Inspect Linux"></a>
+          <a class="device held" href="#chapter-2" aria-label="Open Activity"></a>
+        </div>
+      </div>
+    </figure>
+    """
+}
+
+priv fn guide_index() -> str {
+    let rows = ""
+    for i in 1..=3 {
+        let title = match i { 1 => "The laptop", 2 => "The phone", _ => "The receipt" }
+        let caption = match i {
+            1 => "Inspect a command.",
+            2 => "Decide whether to approve.",
+            _ => "Check the signed audit trail.",
+        }
+        rows.push("""
+        <li><a href="#chapter-$i" class="map-link">
+          <span class="num">0$i</span><span class="part">$title</span>
+          <span class="arrow" aria-hidden="true">→</span><span class="caption">$caption</span>
+        </a></li>
+        """)
+    }
+    """
+    <div class="front" id="guide" tabindex="-1">
+      <div class="nameplate">
+        <h1>${letterpress()}</h1>
+        <p>Follow a sudo request from a Linux computer to your phone and back.</p>
+      </div>
+      <div class="spread">
+        ${desk_map()}
+        <nav class="chapters" aria-label="Field guide">
+          <div class="running-head"><span>Chapters</span><a href="#sample">No motion</a></div>
+          <ol>$rows</ol>
+          <a href="#devices" class="glass path">Set up your own devices <span aria-hidden="true">→</span></a>
+        </nav>
+      </div>
+    </div>
+    """
+}
+
+priv fn field_plate(i: u64) -> str {
+    if i == 1 {
+        return """
+        <figure class="field-screen laptop-plate">
+          ${lights("terminal", "Alpine Linux in the Rain Room. The terminal shows the current loco status.")}
+          <figcaption><small>Arch Linux &nbsp;/&nbsp; Example</small>
+            <code>sudo pacman -Syu --noconfirm</code>
+          </figcaption>
+        </figure>
+        """
+    }
+    let id = if i == 2 { "activity" } else { "audit" }
+    let title = if i == 2 { "Activity" } else { "Audit" }
+    let detail = if i == 2 {
+        "Check the last argument. Ask for a change with Reply."
+    } else {
+        "Match the host and command. Look for Chain Verified."
+    }
+    """
+    <figure class="field-screen rune-plate $id-print">
+      <button class="rune-zoom" type="button" popovertarget="zoom-guide-$id" aria-label="Enlarge $title screen">
+        <img src="/guide/$id.webp" alt="SudoLoco $title showing sample data" width="780" height="1688" loading="lazy">
+      </button>
+      <figcaption><small>Detail &nbsp;/&nbsp; $title</small>
+        <button class="rune-detail" type="button" popovertarget="zoom-guide-$id" aria-label="Enlarge $title detail"></button>
+        <p>$detail</p>
+        <button class="glass" type="button" popovertarget="zoom-guide-$id">Enlarge ↗</button>
+      </figcaption>
+      ${enlarged_screen(id, title).replace("zoom-$id", "zoom-guide-$id")}
+    </figure>
+    """
+}
+
+
+priv fn field_chapter(i: u64) -> str {
+    let pager = ""
+    for n in 1..=3 {
+        let here = if n == i { " aria-current=\"step\"" } else { "" }
+        pager.push("<a href=\"#chapter-$n\"$here>0$n</a>")
+    }
+    let title = match i { 1 => "The laptop", 2 => "The phone", _ => "The receipt" }
+    let heading = match i {
+        1 => "An agent wants a system upgrade.",
+        2 => "An approval uses your passkey.",
+        _ => "The computer records the decision.",
+    }
+    let body = match i {
+        1 => "The Rain Room runs Alpine Linux in Unkernel. This example comes from an Arch Linux host: alice wants to upgrade packages as root.",
+        2 => "Open Activity. Check the computer, the account and every argument. Approve only if you expected the upgrade and trust the command.",
+        _ => "Open Audit. Match the computer, time and command to the request you reviewed. Check the verification status on the signed decision.",
+    }
+    let tip = match i {
+        1 => "The flag <code>--noconfirm</code> skips the usual prompts. Ask to see the changes first if you’re unsure.",
+        2 => "Reply asks for a change. Decline refuses remote approval. Neither grants access.",
+        _ => "Approval permits an attempt. Check the terminal or the host logs to see whether the command succeeded.",
+    }
+    let next = match i { 1 => "Next: the phone", 2 => "Next: the receipt", _ => "Set up devices" }
+    let href = if i == 3 { "#devices" } else { "#chapter-${i + 1}" }
+    let detail = match i {
+        1 => "<a href=\"/docs/#review\">Read the review guide ↗</a>",
+        2 => "<a href=\"/security/#approval\">What the passkey proves ↗</a>",
+        _ => "<a href=\"/docs/#audit\">How to read Audit ↗</a>",
+    }
+    """
+    <article class="field-chapter" id="chapter-$i" tabindex="-1" aria-labelledby="part-$i">
+      <nav aria-label="Chapter $i"><a href="#guide">← Back to the desk</a>$pager</nav>
+      <div class="chapter-spread">
+        <div>
+          <small>Field guide &nbsp; / &nbsp; 0$i of 03</small>
+          <h2 id="part-$i">$title</h2>
+          <h3>$heading</h3><p>$body</p><p class="note">$tip</p>
+          <div class="next"><a class="glass" href="$href">$next →</a>$detail</div>
+        </div>
+        ${field_plate(i)}
+      </div>
+    </article>
+    """
+}
+
+// Keep setup within reach from the index and from every chapter. Each route
+// lands on the relevant manual, including the independent host check.
+priv fn field_devices() -> str {
+    r##"
+    <article class="field-chapter device-index" id="devices" tabindex="-1" aria-labelledby="own">
+      <nav aria-label="Chapters">
+        <a href="#guide">← Back to the desk</a>
+        <a href="#chapter-1" aria-label="01. The laptop">01</a>
+        <a href="#chapter-2" aria-label="02. The phone">02</a>
+        <a href="#chapter-3" aria-label="03. The receipt">03</a>
+      </nav>
+      <div class="device-lead">
+        <h2 id="own">Your devices</h2>
+        <p>Build this preview from source. Use a computer you control and a phone that supports passkeys.</p>
+      </div>
+      <div class="hosts">
+        <a href="/docs/linux/">
+          <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M5 23V6h22v17M5 23h22l3 4H2ZM11 12l3 3-3 3m6 0h4"/></svg>
+          <h3>Linux test host</h3><span aria-hidden="true">↗</span>
+          <p>Use a disposable VM. Keep a recovery session open before changing PAM.</p>
+        </a>
+        <a href="/docs/macos/">
+          <svg aria-hidden="true" viewBox="0 0 32 32"><rect x="6" y="2" width="20" height="28" rx="4"/><path d="M13 6h6m-5 20h4"/></svg>
+          <h3>macOS preview</h3><span aria-hidden="true">↗</span>
+          <p>Pair in the menu bar. User mode cannot approve system sudo requests.</p>
+        </a>
+      </div>
+      <div class="fingerprints">
+        <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 7 16 3l12 4c0 11-4 17-12 22C8 24 4 18 4 7Zm7 8 4 4 7-8"/></svg>
+        <p>Compare the full fingerprint on both devices. If either is missing, shortened or different, stop. Confirm separately on the computer only after a full match.</p>
+        <a class="glass" href="/docs/troubleshooting/#pairing">Pairing help ↗</a>
+      </div>
+      <div class="next"><a class="glass" href="/docs/#pair">Pair your phone ↗</a>
+        <a href="/developers/">Developer guide ↗</a><a href="/docs/">Getting started ↗</a>
+      </div>
+    </article>
+    "##
+}
+
+
+priv fn field_guide() -> str {
+    """
+    <div class="field wrap">
+      ${guide_index()}
+      ${field_chapter(1)}
+      ${field_chapter(2)}
+      ${field_chapter(3)}
+      ${field_devices()}
+      <nav class="shelf" aria-label="Quick links">
+        <a class="edition" href="/security/#limits">Developer preview</a>
+        <a href="/docs/macos/">macOS setup <span>↗</span></a>
+        <a href="/docs/linux/">Linux setup <span>↗</span></a>
+        <a href="/developers/cli/">CLI reference <span>↗</span></a>
+        <a href="/docs/troubleshooting/">Troubleshooting <span>↗</span></a>
+      </nav>
+    </div>
+    ${the_operator()}
+    """
+}

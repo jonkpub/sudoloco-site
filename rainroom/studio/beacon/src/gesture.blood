@@ -1,0 +1,89 @@
+namespace beacon
+
+@derive(Copy)
+priv struct Acting {
+    t:f64
+    breath:f64
+    shift:f64
+    reach:f64
+    rest:f64
+    fold:f64
+    rise:f64
+    recoil:f64
+}
+
+priv fn digits(mut out:[f32],at:u64,far:bool,w:V,axis:V,across:V,pose:Acting) {
+    let bend=mul(unit(cross(axis,across)),if far { -1.0 } else { 1.0 })
+    let time=pose.t
+    let spread=beat(time,10.54,12.15,16.01,17.64)
+    let aim=unit(v(-0.42+0.29*beat(time,2.4,3.57,3.8,4.7),-0.06,1.0))
+    let fan=[0.32f64,0.09,-0.12,-0.42,1.56]
+    let length=[0.99f64,1.06,0.97,0.78,0.76]
+    let segment=[0.39f64,0.29,0.23]
+    let base=[0.82f64,2.18,3.32]
+    let hold=[0.17f64,0.28,0.17]
+    let flex=[0.43f64,0.52,0.44]
+    let thumb=if far { [0.36f64,0.61,0.78] } else { [0.58f64,1.30,2.05] }
+    let sweep=if far { [0.61f64,0.14,-0.28] } else { [0.53f64,-0.44,-1.02] }
+    for k in 0..5 {
+        let index=k.to_f64()
+        let t=if k==4 { 0.23 } else { 0.665 }
+        let x=if k==4 { 0.34 } else { 0.35-0.235*index }
+        let p=[offset(offset(w,axis,t),across,x);4]
+        let curl=if far { 0.095+(0.17+index*0.025)*pose.rest } else if k==0 { pose.fold } else { 1.0 }
+        for j in 0..3 {
+            let angle=base[j]*curl
+            if k==4 { angle=thumb[j] }
+            else if !far {
+                angle+=hold[j]*pose.fold
+                if k!=0 { angle+=(1.0-pose.fold)*flex[j] }
+            }
+            let dir=offset(mul(axis,cos(angle)),bend,sin(angle))
+            if k==4 { dir=offset(dir,across,sweep[j]) }
+            if !far && k==0 { dir=mix(dir,aim,pose.reach) }
+            if spread>0.0 {
+                let amount=(if k==4 { 0.31 } else { 0.03 })+0.075*j.to_f64()+0.05*sin(7.0*time+index)
+                let open=unit(offset(offset(axis,across,fan[k]),bend,amount))
+                dir=mix(dir,open,spread)
+            }
+            p[j+1]=offset(p[j],unit(dir),segment[j]*length[k])
+        }
+        finger(mut out,at+DIGIT*k,p,across,k)
+    }
+}
+
+priv fn gesture(mut out:[f32],far:bool,chest:V,head:V,a:Acting) {
+    let side:f64=if far { -1.0 } else { 1.0 }
+    let shoulder=v(a.shift+side*2.23,2.99+a.breath-0.21*a.rest,chest.z-side*0.72*(1.0-a.rest-a.reach))
+    let e=mix(v(-3.44,-0.15,1.0),v(-3.1,-0.21,2.02),a.rest)
+    let w=mix(v(-3.1,-2.62,1.64),v(0.04,0.28,2.44),a.rest)
+    let axis=unit(mix(v(0.22,-1.0,0.2),v(0.97,-0.4,0.2),a.rest))
+    let across=mix(v(1.0,0.17,0.24),v(0.38,0.58,-0.93),a.rest)
+    if !far {
+        e=mix(mix(v(2.65,0.05,0.6),v(1.9,1.16,2.94),a.reach),v(3.25,-1.45,1.68),a.rest)
+        w=mix(mix(v(3.94,2.58,1.28),v(1.48,1.83,5.34),a.reach),plus(head,v(1.3,-1.76,0.89)),a.rest)
+        axis=unit(mix(mix(v(0.68,0.69,0.28),v(-0.27,0.15,1.0),a.reach),v(-0.08,0.98,0.15),a.fold))
+        across=mix(mix(v(-0.58,0.72,-0.39),v(-0.7,0.84,-0.17),a.reach),v(-0.24,0.16,-0.96),a.fold)
+    }
+    let raise=if far { beat(a.t,10.34,12.73,15.87,17.88) } else { a.rise }
+    if raise>0.0 {
+        let sway=0.1*sin(5.0*a.t+side)+0.07*a.recoil
+        let arc=sin(raise*PI)
+        shoulder=mix(shoulder,plus(chest,v(side*2.08,2.46+0.13*a.recoil,-0.42)),raise)
+        e=mix(e,plus(shoulder,v(side*(2.35+sway),1.98-0.12*side,0.48)),raise)
+        e.x+=side*arc
+        e.z+=0.55*arc
+        w=mix(w,plus(shoulder,v(side*(3.49+sway),4.61-0.12*side+0.09*a.recoil,0.86)),raise)
+        w.x+=side*arc*(if far { 2.55 } else { 1.54 })
+        w.z+=1.16*arc
+        axis=mix(axis,v(side*(0.3+sway),0.96,0.14),raise)
+        axis.x+=side*arc*(if far { 1.35 } else { 0.3 })
+        axis=unit(axis)
+        across=mix(across,v(-side,0.28,0.0),raise)
+        across.z-=0.86*arc
+    }
+    across=unit(offset(across,axis,-dot(across,axis)))
+    let at=if far { NECK+LIMB } else { NECK }
+    arm(mut out,at,shoulder,e,w,axis,across)
+    digits(mut out,at+ARM,far,w,axis,across,a)
+}

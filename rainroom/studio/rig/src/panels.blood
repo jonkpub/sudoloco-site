@@ -1,0 +1,245 @@
+namespace rig
+
+// A quadrant runs from centre front/back to the side seam. Above the
+// underarm the last column describes half an armscye. The two half-rings
+// are also the first sleeve ring, including the actual vertex indices.
+priv const UNDERARM: f64 = 1220.0
+priv const BODY: u8 = 1
+priv const TEE: u8 = 2
+priv const HOODIE: u8 = 3
+priv const JACKET: u8 = 4
+
+priv fn hem(k: u8) -> f64 {
+    match k { BODY=>836.0, TEE=>875.0, HOODIE=>858.0, _=>886.0 }
+}
+priv fn textile(k: u8) -> u32 {
+    match k { BODY=>SKIN, TEE=>JERSEY, HOODIE=>CHALK, _=>TWILL }
+}
+priv fn ease_out(k: u8) -> f64 {
+    match k { BODY=>-32.0, TEE=>-13.5, HOODIE=>-3.6, _=>7.7 }
+}
+
+// Low rows form the waist and bloused lower back, high rows sweep around
+// the chest to the neckline. All four panels use a common shoulder datum.
+priv fn panel(id: u8,side: f64,front: bool,u: f64,h: f64) -> Knot {
+    // Cut the V with the panels. Its rim follows the lining from the
+    // sternum to the shoulder instead of covering the shirt underneath.
+    let neck = if id==HOODIE && front { (1.0-smoothstep(u,0.0,0.59))*(1.0-0.35*u) } else { 0.0 }
+    let start = smoothstep(h,1230.0,1456.0)*neck
+    let q = h-101.0*start
+    let k = panel_shape(id,side,front,u,q)
+    k
+}
+priv fn panel_shape(id: u8,side: f64,front: bool,u: f64,h: f64) -> Knot {
+    let cloth = id!=BODY
+    let shell = id==JACKET
+    let upper = smoothstep(h,1040.0,1310.0)
+    let low = 1.0-smoothstep(h,935.0,1107.0)
+    let at = std.num.clamp((h-UNDERARM)/236.0,0.0,1.0)
+    let angle = at*PI
+    let hole = std.f64.asin(0.67*std.f64.sqrt(4.0*at*(1.0-at)))
+    let gap: f64 = if front && shell { 0.339+0.087*upper+0.24*smoothstep(h,1350.0,1456.0) } else { 0.0 }
+    let t = lerp(gap,PI*0.5-hole,u)
+    let w = sin(t)
+    let c = cos(t)
+    let f: f64 = if front { -1.0 } else { 1.0 }
+    let crown = smoothstep(at,0.65,1.0)
+    let off = ease_out(id)
+    let belt: f64 = if cloth { low*(29.0-5.0*smoothstep(h,875.0,951.0)) } else { -5.0 }
+    let x: f64 = 180.0+off+5.0*upper-6.0*crown+belt
+    let y: f64 = 138.0+off+10.0*upper-57.0*crown+16.0*low
+    let cy: f64 = 4.0-15.5*upper-3.0*crown
+    let z = h-(22.0*w*w-off*0.50)*at*at
+    let ease = 7.7-off
+    z += ease*1.36*smoothstep(h,1110.0,1220.0)*(1.0-smoothstep(h,1220.0,1410.0))*smoothstep(u,0.38,1.0)
+    let radial: f64 = 0.0
+    let shade: f64 = 1.0
+    if id==BODY {
+        let rib = bell((h-1280.0)/108.0)
+        radial = 6.5*rib-6.5*bell((h-1075.0)/82.0)
+        if !front {
+            // The lower spine narrows underneath the back rise of the jeans.
+            radial -= (17.0*bell(w/0.57)+16.3*bell((w-0.59)/0.43))*(1.0-smoothstep(h,868.0,996.0))
+        }
+        if front {
+            radial += 6.5*bell((w-0.50)/0.35)*bell((h-1296.0)/57.0)
+            radial -= 4.0*bell(w/0.11)*bell((h-1240.0)/91.0)
+        }
+    } else {
+        let waist = h-hem(id)
+        let band: f64 = if shell { 35.0 } else if id==HOODIE { 30.0 } else { 16.0 }
+        let loose = smoothstep(waist,band-3.0,band+20.0)
+        let flare = bell((waist-band-24.0)/29.0)
+        let bias: f64 = 5.6*w+1.64*side*w+1.82*f
+        let crease = 0.055*waist+bias+0.47*sin(0.039*waist+4.0*w)
+        let drag = sin(crease)+0.38*sin(2.0*crease+1.43)
+        let ripple = 2.2*sin(10.0*t-1.3*side*w+0.013*h)*bell((h-1143.0)/156.0)
+        let fold = loose*(5.1*flare+4.7*drag*bell((waist-95.0)/86.0)+ripple)
+        radial = fold*if shell { 1.0 } else if id==HOODIE { 0.61 } else { 0.28 }
+        z += low*(1.45*sin(3.0*t+side*w)+2.6*w*w+1.2*f*c)
+        if front { z -= 9.0*c*c*low+20.0*c*c*crown }
+        let pit = bell((h-1220.0)/91.0)*smoothstep(w,0.68,1.0)
+        shade = 0.99-0.25*pit-0.055*(1.0-loose)-0.10*bell((waist-band)/4.0)
+        shade += 0.041*drag*loose*bell((waist-95.0)/92.0)
+        if shell {
+            // Breaks in the canvas run from the pocket mouths to the
+            // blousing over the waistband. The back lifts on the bias.
+            let a = if front { h-934.0-65.0*u-13.0*side*w } else { h-962.0-53.0*w+6.0*w*side }
+            let b = if front { h-1217.0+108.0*u+18.0*side*w } else { h-1010.0-121.0*w+44.0*w*side }
+            let mask = smoothstep(u,0.035,0.32)*(1.0-smoothstep(u,0.64,0.96))
+            let notch = (bell(a/10.0)+0.92*bell(b/15.0))*mask
+            let crest = (bell((a-14.0)/22.0)+0.92*bell((b+20.0)/26.0))*mask
+            radial += 3.2*loose+5.2*crest-5.9*notch+3.7*bell((waist-49.0)/10.5)
+            shade -= 0.28*notch-0.062*crest
+            shade -= 0.19*bell((waist-39.0)/6.6)
+            shade -= 0.15*bell((h-1388.0)/61.0)*bell((u-0.22)/0.29)
+        }
+        if id==HOODIE && !front {
+            radial += 5.0*bell((h-1232.0)/71.0)*smoothstep(w,0.47,0.83)
+        }
+        if shell && front {
+            shade -= 0.17*bell(u/0.098)
+            // Two plies of twill and a shallow fold under the tape keep
+            // the zip clear of the sweatshirt's front pocket when seated.
+            let facing = bell((h-991.0)/82.0)*(1.0-smoothstep(u,0.09,0.33))
+            radial += 9.4*facing+2.4*bell(u/0.065)+5.0*bell((u-0.41)/0.19)*bell((h-1040.0)/64.0)
+        } else if id==HOODIE && front {
+            shade -= 0.18*smoothstep(w,0.25,0.445)+0.108*smoothstep(h,1285.0,1385.0)
+            radial += 2.2*bell((h-993.0)/54.0)
+        }
+    }
+    // Both sides meet at exactly one underarm and one crown. Their
+    // shoulder slope is tangent to the first panel of the sleeve head.
+    let p = point(side*w*(x+radial),cy+f*c*(y+radial),z)
+    let arm = smoothstep(u,0.67,1.0)*smoothstep(h,1110.0,1250.0)*(0.19+0.09*sin(angle))
+    let knit = shell && h<=hem(id)+34.0 && (!front || u>=0.149)
+    let color = if knit { BINDING } else { textile(id) }
+    knot(p,chest(p,arm),color,shade,id)
+}
+
+priv fn row_height(id: u8,row: u64,n: u64) -> f64 {
+    let h = hem(id)
+    let band: f64 = if id==JACKET { 35.0 } else if id==HOODIE { 30.0 } else { 16.0 }
+    if row==0 { return h }
+    if row==1 { return h+4.0 }
+    if row==2 { return h+band-2.5 }
+    if row==3 { return h+band+2.5 }
+    if row<=n { return lerp(h+band+2.5,UNDERARM,fraction(row-3,n-3)) }
+    UNDERARM+118.0*(1.0-cos(PI*fraction(row-n,n)))
+}
+// Continue the last torso row inwards across the trapezius. The two
+// panels share their shoulder ridge all the way to the neck opening.
+priv fn shoulder(id: u8,side: f64,front: bool,u: f64,v: f64) -> Knot {
+    let k = panel(id,side,front,u,1456.0)
+    let gap: f64 = if front && id==JACKET { 0.666 } else { 0.0 }
+    let t = lerp(gap,PI*0.5,u)
+    let w = sin(t)
+    let c = cos(t)*if front { -1.0 } else { 1.0 }
+    let off = ease_out(id)
+    let radius = 84.0+off*0.56
+    let rim = point(side*radius*w,-14.5+radius*c,1460.0+off*0.45+13.0*c)
+    if id==JACKET && front {
+        let spread = 1.0-smoothstep(u,0.0,0.86)
+        rim.x += side*53.0*spread
+        rim.y += 11.0*spread
+        rim.z -= 6.0*spread
+    }
+    if id==HOODIE && front {
+        let cut = 1.0-smoothstep(u,0.0,0.59)
+        rim.y -= 70.0*cut
+        rim.z -= 84.0*cut
+        rim.x += side*16.0*cut*w
+    }
+    let p = mix(k.p,rim,v)
+    let roll = sin(PI*v)
+    p.z += 8.2*roll
+    p.x += side*w*13.0*roll
+    p.y += c*5.6*roll
+    let arm = k.bind.weights[3].to_f64()/255.0*(1.0-smoothstep(v,0.0,0.95))
+    knot(p,chest(p,arm),textile(id),lerp(k.shade,0.61,v),id)
+}
+
+priv fn sew_panel(mut g: Cut,id: u8,s: f64,n: u64,mut centre: Vec<u32>) {
+    let centre_pos = 0u64
+    let ridge = Vec.new<u32>()
+    let edge = Vec.new<u32>()
+    let seam = Vec.new<u32>()
+    for front in [false,true] {
+        let prev = Vec.new<u32>()
+        for i in 0..=2*n {
+            let h = row_height(id,i,n)
+            let row = Vec.with_capacity<u32>(n+1)
+            for j in 0..=n {
+                let sample = panel(id,s,front,fraction(j,n),h)
+                let use_edge = front && j==n && (i<=n || i==2*n)
+                let index = if use_edge { edge[i] }
+                    else if j==0 && s>0.0 && (!front || id!=JACKET) { centre[centre_pos] }
+                    else { vertex_on(mut g,sample) }
+                if j==0 && (!front || id!=JACKET) {
+                    if s<0.0 { centre.push(index) }
+                    centre_pos += 1
+                }
+                row.push(index)
+                if j==n {
+                    if !front { edge.push(index) }
+                    if i>=n && !front { seam.push(index) }
+                }
+            }
+            join_rows(mut g,prev,row,false,(s>0.0)!=front)
+            if front && i>n && i<2*n { edge.push(row[n]) }
+            prev = move row
+        }
+        for i in 1..=6 {
+            let row = Vec.new<u32>()
+            for j in 0..=n {
+                let k = shoulder(id,s,front,fraction(j,n),fraction(i,6))
+                let index = if front && j==n { ridge[i-1] }
+                    else if j==0 && s>0.0 && (!front || id!=JACKET) { centre[centre_pos] }
+                    else { vertex_on(mut g,k) }
+                row.push(index)
+                if j==0 && (!front || id!=JACKET) {
+                    if s<0.0 { centre.push(index) }
+                    centre_pos += 1
+                }
+                if !front && j==n { ridge.push(index) }
+            }
+            join_rows(mut g,prev,row,false,(s>0.0)!=front)
+            prev = move row
+        }
+    }
+    for i in 1..n { seam.push(edge[edge.len()-i]) }
+    cut_sleeve(mut g,id,s,seam)
+}
+
+// Pelvis and legs under the denim. The thigh loses circumference at the
+// patella and the calf sweeps back from the shin, ending inside each boot.
+priv fn legs(mut g: Cut,side: f64) {
+    let thigh = if side>0.0 { 43u8 } else { 47u8 }
+    let rows: [[f64; 5]; 16] = [
+        [123.0,132.0,0.0,31.0,38.0],[185.0,132.0,4.0,36.0,42.0],
+        [245.0,132.0,0.0,40.0,47.0],[338.0,129.0,0.0,47.0,56.0],
+        [408.0,126.0,-14.0,44.0,51.0],[459.0,125.0,-25.0,43.0,48.0],
+        [486.0,124.0,-21.0,46.0,54.0],[545.0,122.0,-11.0,50.0,55.0],
+        [591.0,120.0,-7.0,53.0,58.0],[628.0,116.0,-4.0,58.0,61.0],
+        [679.0,113.0,-1.0,62.0,66.0],[716.0,109.0,0.0,66.0,68.0],
+        [757.0,105.0,0.0,69.0,70.0],[799.0,94.0,0.0,72.0,79.0],
+        [849.0,82.0,0.0,71.0,87.0],[905.0,77.0,0.0,68.0,90.0]
+    ]
+    let prev = Vec.new<u32>()
+    for shape in rows {
+        let h = shape[0]
+        let row = Vec.new<u32>()
+        for j in 0..18 {
+            let a = PI*fraction(j,9)
+            let p = point(side*shape[1]+shape[3]*sin(a),shape[2]-shape[4]*cos(a),h)
+            let centre = (1.0-smoothstep(p.x.abs(),0.0,75.0))*smoothstep(h,660.0,755.0)
+            let hip = smoothstep(h,701.0-centre*72.0,908.0-centre*52.0)
+            let knee = smoothstep(h,402.0,526.0)
+            let other = if side>0.0 { 47u8 } else { 43u8 }
+            let bind = binding(thigh,thigh+1,0,other,knee*(1.0-hip)*(1.0-centre*0.5),1.0-knee,hip)
+            row.push(vertex_on(mut g,knot(p,bind,SKIN,0.96,BODY)))
+        }
+        join_rows(mut g,prev,row,true,false)
+        prev = move row
+    }
+}

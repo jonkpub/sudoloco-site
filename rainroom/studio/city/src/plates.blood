@@ -1,0 +1,96 @@
+namespace rainroom.city
+
+// The browser supplies masks cut from the portrait and the painted skyline.
+// Use the reflection scratch arena in strips: no second full-size skyline.
+@repr(C) @derive(Copy)
+pub struct Rgba {
+    r: u8
+    g: u8
+    b: u8
+    a: u8
+}
+
+priv fn saturate(v: f64) -> f64 { std.num.clamp(v,0.0,1.0) }
+
+priv fn noise(c: u8,delta: i32,tie: bool) -> u8 {
+    let n=c.to_i32()+delta
+    let y=if tie && (n & 1)!=0 { n-1 } else { n }
+    std.num.clamp(y,0,255).to_u8()
+}
+
+// The browser's scene seed feeds both the clouds and the buildings. Keep
+// the same 32-bit recurrence and exact ties-to-even channel assignments.
+@overflow(wrap)
+@export("sky_grain")
+pub fn sky_grain(mut image: [Rgba],seed: u32) -> u32 {
+    let state=seed
+    for px in mut image {
+        state=1664525*state+1013904223
+        let scaled=state.to_u64()*10+2147483648
+        let delta=(scaled>>32).to_i32()-5
+        let tie=(scaled & 4294967295)==0
+        px.r=noise(px.r,delta,tie)
+        px.g=noise(px.g,delta,tie)
+        px.b=noise(px.b,delta,tie)
+    }
+    state
+}
+
+// Three independently composited layers from one plate: chest, portrait,
+// cobalt brow. The scan frequency is common to each row. Moving this out
+// of the pixel loop preserves the original phase even across strip edges.
+@export("beacon_plate")
+pub fn beacon_plate(mut image: [Rgba],mask: [Rgba],width: u32,x: u32,y: u32,layer: u32) -> bool {
+    let w=width.to_u64()
+    if layer>2 || w==0 || w>4096 || mask.len()!=image.len() || image.len()%w!=0 { return false }
+    let face=layer!=0
+    for row in 0..image.len()/w {
+        let v=y.to_f64()+row.to_f64()
+        let beam=0.5+0.5*std.f64.cos(v*0.98)
+        let scan=beam*beam*beam*beam*beam
+        let edge=if face { std.f64.min(138.0,143.0-0.72*std.f64.max(0.0,v-425.0)-0.58*std.f64.max(0.0,v-516.0)) }
+            else { std.f64.max(187.0,207.0-(v-670.0)*0.65) }
+        let fall=if face { saturate((539.0-v)/22.0) } else { saturate((1080.0-v)/217.0)*saturate((v-563.0)/36.0) }
+        let brow=saturate((v-326.0)/6.0)*saturate((350.0-v)/6.0)
+        let ink=(if face { 0.21 } else { 0.34 })+0.15*scan
+        for col in 0..w {
+            let i=row*w+col
+            let a=(x.to_f64()+col.to_f64()-523.0).abs()
+            let erase=if face {
+                v>433.0 || (v>402.0 && a>61.0 && a<98.0) || ((a-45.0).abs()<25.0 && v>349.0 && v<380.0)
+            } else { v<590.0 || (a>159.0 && v<645.0) }
+            let light=if erase { 0.0 } else { saturate((image[i].r.to_f64()-10.0)/245.0) }
+            let core=if erase { 0.0 } else { saturate((image[i].g.to_f64()-15.0)/192.0) }
+            let cut=fall*saturate((edge-a)/(if face { 7.0 } else { 22.0 }))
+            if layer==2 {
+                let glow=brow*saturate((83.0-a)/6.0)*saturate((a-11.0)/5.0)
+                image[i]=Rgba { r:pixel(6.0+135.0*core),g:pixel(54.0+light*163.0+scan*30.0),
+                    b:pixel(162.0+light*118.0+scan*53.0),a:pixel(255.0*(saturate(glow*light*1.5)*cut)) }
+            } else {
+                let base=mask[i].a.to_f64()/255.0
+                image[i]=Rgba { r:255,g:pixel(57.0+core*177.0+light*18.0),
+                    b:pixel(106.0+core*118.0+light*15.0),a:pixel(255.0*(saturate(light*1.3+base*ink)*cut)) }
+            }
+        }
+    }
+    true
+}
+
+test "noise preserves alpha and advances the scene seed once per pixel" {
+    let p=Rgba {r:0,g:255,b:121,a:67}
+    let strip=[p;1]
+    assert sky_grain(mut strip,0)==1013904223
+    assert strip[0].r==0 && strip[0].g==252 && strip[0].b==118 && strip[0].a==67
+    assert noise(20,1,true)==20 && noise(21,1,true)==22
+}
+
+test "cutouts reject partial scanlines and preserve the mask" {
+    let p=Rgba {r:255,g:255,b:255,a:255}
+    let strip=[p;3]
+    let mask=[p;3]
+    assert !beacon_plate(mut strip,mask,0,0,0,1)
+    assert !beacon_plate(mut strip,mask,2,0,0,1)
+    assert !beacon_plate(mut strip,mask,1,0,0,3)
+    assert beacon_plate(mut strip,mask,3,562,335,2)
+    assert strip[0].a==255 && strip[0].r==141 && mask[0].r==255
+}

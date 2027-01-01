@@ -1,0 +1,128 @@
+namespace studio
+
+priv fn light_track() -> str {
+    r#"
+    <span class="track" aria-hidden="true">
+          <i></i>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v1m0 18v1M2 12h1m18 0h1M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 14.6A9.25 9.25 0 0 1 9.4 3a9.4 9.4 0 1 0 11.6 11.6Z"/></svg>
+        </span>
+    "#
+}
+
+// Real links come first in the document, even if the renderer never starts.
+priv fn reading_nav(current: str) -> str {
+    let links = ""
+    for name in ["Docs","Developers","Security","About"] {
+        let path = match name { "Docs" => "/docs/", "Developers" => "/developers/", "Security" => "/security/", _ => "/about/" }
+        let title = if name == "Docs" { "Guides" } else { name.clone() }
+        let selected = if current == name { " aria-current=\"page\"" } else { "" }
+        links.push("<a href=\"$path\"$selected>$title</a>")
+    }
+    """
+    <nav class="read-nav" aria-label="Main">
+      <label class="switch" for="night" title="Switch room lighting">
+        <input type="checkbox" role="switch" id="night" autocomplete="off" aria-label="Dark mode">
+        ${light_track()}
+      </label>
+      <a class="launch" href="/demo/">Demo<span aria-hidden="true">↗</span></a>
+      <button class="contents" popovertarget="directory" aria-label="Site navigation">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 8H21M3 16H21"/></svg>
+      </button>
+      <div class="read-links" id="directory" popover>$links</div>
+    </nav>
+    """
+}
+
+// The standalone apartment scene uses <nav> to mount a lighting panel.
+priv fn navigation(current: str) -> str {
+    if current != "Demo" { return reading_nav(current) }
+    """
+    <div class="site-nav" role="navigation" aria-label="Rain Room">
+      <a href="/" aria-label="Back to SudoLoco" title="Back to SudoLoco">
+        <svg width="16" height="16" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10H3m6-6-6 6 6 6"/></svg>
+        <img src="/icon.png" alt="" width="25" height="25"><span>SudoLoco</span>
+      </a>
+      ${dial_html()}
+    </div>
+    """
+}
+
+
+// WebKit can abort a page turn on a quick reversal. Chromium can skip the
+// outgoing snapshot when the document is hidden in the back/forward cache.
+// An invalid transition on a visible page still needs to surface.
+priv fn turn_host() -> str {
+    r#"<script>
+    addEventListener('pageswap',event=>{
+      event.viewTransition?.ready.catch(error=>{
+        if(error.name==='AbortError')return
+        if(error.name==='InvalidStateError'&&document.hidden)return
+        throw error
+      })
+    })
+    </script>"#
+}
+
+// Native page transitions interpolate the actual source and destination pill
+// rectangles. Both pages use the 125 BPM clock and curves exported by the film.
+priv fn turn_style() -> str {
+    r#"
+@media(prefers-reduced-motion:no-preference){
+  @view-transition{navigation:auto}
+  body:not(:has(.take:target)) .masthead .wrap,.take:target .take-bar,.site-nav{view-transition-name:room-nav}
+  ::view-transition-group(room-nav){animation-duration:var(--turn-time);animation-timing-function:var(--turn-curve);z-index:10}
+  ::view-transition-old(room-nav),::view-transition-new(room-nav){height:100%;border-radius:80px;overflow:hidden;object-fit:cover}
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:.26s}
+}
+@media(prefers-reduced-motion:reduce){
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
+}
+"#
+}
+
+
+priv fn room_navigation_style() -> str {
+    r#"
+.site-nav{
+  --pill:clamp(18px,2.4vh,26px);
+  position:fixed;z-index:6;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;width:max-content;max-width:min(42vw,calc(100% - 12px));height:var(--pill);padding:0 2px;
+  color:var(--dimmer-ink);background:color-mix(in srgb,var(--dimmer-bg) 77%,transparent);
+  border-radius:99px;border:1px solid #fff6;
+  box-shadow:inset 0 1px 1px #fffb,0 1px 2px #120c0914,0 3px 10px #1e150d22;
+  -webkit-backdrop-filter:blur(16px) saturate(1.15);backdrop-filter:blur(16px) saturate(1.15)
+}
+@media (pointer:coarse){.site-nav{--pill:clamp(28px,3.4vh,32px)}}
+.site-nav:has([data-tone=dark]){border-color:#fff2;box-shadow:inset 0 1px 1px #fff3,0 3px 10px #110e0c33}
+.site-nav a{display:inline-flex;align-items:center;gap:calc(var(--pill) * .14);height:100%;
+  padding:0 calc(var(--pill) * .2) 0 calc(var(--pill) * .14);min-height:0;
+  text-decoration:none;letter-spacing:-.06em;border-radius:40px;color:inherit}
+.site-nav a>*{pointer-events:none}
+.site-nav a span{display:none}
+.site-nav img{width:calc(var(--pill) * .56);height:auto;border-radius:22%}
+.site-nav a svg{width:calc(var(--pill) * .34);height:auto}
+.site-nav a:is(:focus,:hover) svg{translate:-2px}
+.site-nav :focus{outline:2px solid var(--dimmer-accent);outline-offset:-3px}
+body[data-immersive] .site-nav:not(:focus-within){opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  .site-nav{transition:opacity .19s ease-out,background-color .4s}
+  .site-nav a svg{transition:translate .24s var(--press-curve)}
+  .site-nav:focus-within{transition:none}
+}
+@media(max-height:540px),(max-width:520px){.site-nav{top:calc(7px + env(safe-area-inset-top))}}
+/* Keep the pill outside the projected displays. In landscape the phone
+   reaches the top of the frame; the lamp and the exit move to the side. */
+@media(min-aspect-ratio:11/10){
+  body:has(#viewport[data-mode=phone]) .site-nav{
+    left:max(12px,env(safe-area-inset-left));transform:none
+  }
+}
+@media(max-height:385px) and (min-aspect-ratio:3/2){
+  .site-nav{left:max(4px,env(safe-area-inset-left));transform:none}
+}
+@media(max-aspect-ratio:11/10){
+  body:has(#viewport[data-mode=phone]) .site-nav{top:max(env(safe-area-inset-top),4px)}
+}
+"#
+}

@@ -1,0 +1,147 @@
+namespace rig
+
+// Foreground hand and wrist corrections. Input vertices are in metres;
+// the knuckle pattern and the inside of the bracelet are in millimetres.
+// Round at the same boundaries as the source's Float32 vertex attributes.
+priv fn quant(p: Point) -> Point {
+    point(p.x.to_f32().to_f64(),p.y.to_f32().to_f64(),p.z.to_f32().to_f64())
+}
+
+@derive(Copy)
+priv struct Palm {
+    p: Point
+    tint: Point
+}
+
+priv fn shape_hand(pos: Point) -> Palm {
+    let side: f64 = if pos.x<0.0 { -1.0 } else { 1.0 }
+    let x = pos.x.abs()*1000.0
+    let y = -pos.y*1000.0
+    let z = pos.z*1000.0
+    let p = pos
+    let tint = point(1.0,1.0,1.0)
+    if y>397.0 && x>29.0 {
+        // Fade before the pads; all recorded key contacts must stay put.
+        let digits: [[f64;3];4] = [[57.0,41.0,514.0],[79.0,63.0,526.0],
+            [101.0,86.0,524.0],[121.0,112.0,508.0]]
+        let flush = 0.0
+        for finger in digits {
+            let end = finger[2]
+            let u = std.num.clamp((y-445.0)/(end-445.0),0.0,1.0)
+            let radial = x-lerp(finger[0],finger[1],u)
+            let ridge = bell(radial/8.0)*bell((y-446.0)/15.0)*bell((z-834.0)/9.0)
+            let taper = bell(radial/10.0)*bell((y-end+17.0)/14.0)*smoothstep(end-y,6.0,12.0)
+            p.x -= side*0.000132*radial*taper
+            p.z += 0.00125*ridge
+            p = quant(p)
+            flush += ridge+0.54*bell(radial/10.0)*bell((y-478.0)/7.0)
+        }
+        tint = quant(point(1.0,1.0-0.14*flush,1.0-0.18*flush))
+    }
+    if x<=96.0 && y>=334.0 && y<=483.0 {
+        let saddle = bell((x-45.0)/12.0)*bell((y-421.0)/14.0)
+        p.y += 0.002*saddle*std.f64.tanh((810.0-z)/6.0)
+        p.x -= side*0.0014*saddle*bell((z-819.0)/9.0)
+        p = quant(p)
+        let palm = bell((x-54.0)/21.0)*bell((y-403.0)/24.0)
+        let web = bell((x-43.0)/13.0)*bell((y-431.0)/15.0)*bell((z-810.0)/19.0)
+        let root = bell((x-57.0)/17.0)*bell((y-382.0)/13.0)*bell((z-811.0)/22.0)
+        let knuckle = bell((x-35.0)/11.0)*bell((y-400.0)/11.0)*bell((z-803.0)/15.0)
+        p.x += side*(-4.7*root+2.3*knuckle-1.8*web)*0.001
+        p.y += (2.9*root+1.4*knuckle-6.5*web)*0.001
+        p.z += (palm*(1.4+3.3*std.f64.tanh((z-807.0)/7.0))+1.8*web)*0.001
+    }
+    Palm { p:quant(p),tint }
+}
+
+// Two distinct runs around the asymmetric wrist. The watch mesh also
+// consumes these same profiles from the generated foreground manifest.
+priv const INNER: [[f64;2];11] = [[22.6,24.0],[24.0,18.4],[26.5,12.4],[30.8,6.0],
+    [33.2,-3.0],[33.4,-10.0],[32.0,-17.0],[29.1,-23.3],[24.0,-28.8],[14.0,-33.8],[0.0,-34.0]]
+priv const OUTER: [[f64;2];12] = [[22.6,24.0],[23.9,19.2],[26.0,14.2],[30.0,8.4],
+    [32.6,1.0],[33.2,-6.0],[32.6,-12.0],[30.0,-18.4],[24.0,-23.6],[17.0,-27.6],[9.0,-31.5],[0.0,-34.0]]
+
+@derive(Copy)
+priv struct Mount {
+    x: Point
+    y: Point
+    z: Point
+    o: Point
+}
+
+priv fn basis(m: Vec<Vec<f64>>,i: u64) -> Point {
+    point(m[0][i],m[1][i],m[2][i])
+}
+priv fn mounted(m: Vec<Vec<f64>>) -> Mount fails { std.Malformed } {
+    if m.len()!=4 { fail std.Malformed { at:m.len() } }
+    for row in m { if row.len()!=4 { fail std.Malformed { at:row.len() } } }
+    let a = basis(m,0)
+    let b = basis(m,2)
+    let c = times(basis(m,1),-1.0)
+    let o = plus(basis(m,3),times(plus(plus(times(a,0.008),times(b,0.006)),times(c,-0.001)),1.0/1.17))
+    let x = minus(times(a,cos(0.22)),times(b,sin(0.22)))
+    let y = plus(times(a,sin(0.22)),times(b,cos(0.22)))
+    let scale = 1.065/1.17
+    if dot(x,cross(y,c))<0.5 { fail std.Malformed { at:0 } }
+    Mount { x:times(x,scale),y:times(y,scale),z:times(c,scale),o }
+}
+priv fn to_local(frame: Mount,v: Point) -> Point {
+    let q = minus(v,frame.o)
+    let a = cross(frame.y,frame.z)
+    let b = cross(frame.z,frame.x)
+    let c = cross(frame.x,frame.y)
+    times(point(dot(a,q),dot(b,q),dot(c,q)),1000.0/dot(a,frame.x))
+}
+priv fn to_hand(frame: Mount,h: Point) -> Point {
+    let p = plus(plus(times(frame.x,h.x),times(frame.y,h.y)),times(frame.z,h.z))
+    plus(frame.o,times(p,0.001))
+}
+priv fn norm2(x: f64,y: f64) -> f64 { std.f64.sqrt(x*x+y*y) }
+priv fn clearance_at(path: [[f64;2]],angle: f64) -> f64 {
+    let prev = 0.0
+    let radius = 0.0
+    for i in 0..path.len() {
+        let p = path[i]
+        let a = std.f64.atan2(p[0],p[1]+6.0)
+        let r = norm2(p[0],p[1]+6.0)
+        if a>=angle {
+            if i==0 { return 1000.0 }
+            return lerp(radius,r,(angle-prev)/(a-prev))-1.95
+        }
+        prev = a
+        radius = r
+    }
+    1000.0
+}
+priv fn seat_links(hand: Palm,frame: Mount) -> Palm {
+    let p = to_local(frame,hand.p)
+    let width = p.x.abs()
+    if width>29.0 { return hand }
+    let angle = std.f64.atan2(p.z.abs(),p.y+6.0)
+    let edge = 17.3-8.0*smoothstep(angle,0.58,1.19)
+    let shade = 0.36*(1.0-smoothstep(width,edge-2.0,edge+6.0))
+    let contact = quant(point(1.0-0.84*shade,1.0-shade,1.0-shade))
+    let h = hand
+    h.tint = quant(point(hand.tint.x*contact.x,hand.tint.y*contact.y,hand.tint.z*contact.z))
+    let limit = if p.z<0.0 { clearance_at(INNER,angle) } else { clearance_at(OUTER,angle) }
+    let r = norm2(p.z,p.y+6.0)
+    let squeeze = std.f64.max(0.0,r-limit)*(1.0-smoothstep(width,edge,edge+8.0))
+    if squeeze>0.0 && r>0.0 {
+        p.z *= 1.0-squeeze/r
+        p.y = (p.y+6.0)*(1.0-squeeze/r)-6.0
+        h.p = quant(to_hand(frame,p))
+    }
+    h
+}
+
+test "the watch's local millimetres round-trip through an oblique mount" {
+    let frame = Mount { x:point(-0.43,0.98,0.17),y:point(0.07,0.16,1.06),
+        z:point(1.0,0.46,0.0),o:point(0.1,-0.37,0.82) }
+    let q = point(4.3,-32.5,14.1)
+    let delta = minus(to_local(frame,to_hand(frame,q)),q)
+    assert dot(delta,delta)<0.000000000001
+    let sample = shape_hand(point(0.054,-0.403,0.821))
+    assert sample.p.z>0.821
+    let button = seat_links(sample,frame)
+    assert button.tint.x>0.5
+}

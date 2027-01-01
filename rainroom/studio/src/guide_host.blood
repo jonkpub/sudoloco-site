@@ -1,0 +1,132 @@
+namespace studio
+
+// The only value shared across guide and room is the binary, per-tab light
+// preference. The switch, inline links and chapters also work without scripts.
+priv fn theme_bridge() -> str {
+    r##"<script>
+    (()=>{
+      const dial=document.getElementById('night')
+      const color=document.querySelector('meta[name="theme-color"]')
+      const paint=()=>{
+        // WebKit can reset the form control after a cached pageshow.
+        dial.defaultChecked=dial.checked
+        color.content=dial.checked?'#1b1b19':'#fbf7ed'
+      }
+      function restore(){
+        try { dial.checked=sessionStorage.getItem('guide-ink')==='dark' } catch {}
+        paint()
+      }
+      restore()
+      addEventListener('pageshow',e=>{if(e.persisted)restore()})
+      dial.addEventListener('change',()=>{
+        paint()
+        try { sessionStorage.setItem('guide-ink',dial.checked?'dark':'light') } catch {}
+      })
+      dial.addEventListener('keydown',e=>{
+        if(e.altKey||e.metaKey||e.ctrlKey||e.repeat)return
+        const k=e.key
+        if(k==='Enter'||k==='ArrowRight'||k==='ArrowLeft'){
+          e.preventDefault()
+          if(k==='Enter'||dial.checked!==(k==='ArrowRight'))dial.click()
+        }
+      })
+    })()
+    </script>"##
+}
+
+// DOM input and focus adapter. In the train scene the same native switch
+// travels with the shrinking header. No simulated decision can reach the VM.
+priv fn reading_controls() -> str {
+    r##"
+    <script>
+    (()=>{
+      const doc=document, root=doc.documentElement, main=doc.querySelector('main')
+      const desk=doc.querySelector('.field'), sign=desk.querySelector('.sign'), dial=doc.getElementById('night')
+      const home=doc.querySelector('.switch'), train=doc.getElementById('train')
+      const night=train.querySelector('.take-bar .swap'), headline=desk.querySelector('.press')
+      const quiet=matchMedia('(prefers-reduced-motion: reduce)')
+      // Prepare glass only on an invitation to the film. The printed
+      // vector sequence is complete by itself, even if the import fails.
+      const glass=()=>{
+        if(quiet.matches)return
+        // Start decoding the cutout behind the ink. If left lazy it may
+        // not be requested until the keyhole has already started to open.
+        train.querySelector('.rider img').loading='eager'
+        import('/guide/field/pour.js').catch(()=>{})
+      }
+      for(const type of ['pointerenter','focus','pointerdown'])sign.addEventListener(type,glass)
+      const target=()=>doc.querySelector('.take:target')
+      const centre=(el,key)=>{
+        const r=el.getBoundingClientRect()
+        if(!r.width)return
+        root.style.setProperty('--'+key+'x',(r.x+r.width/2)+'px')
+        root.style.setProperty('--'+key+'y',(r.y+r.height/2)+'px')
+      }
+      function bounds(el,key){
+        const r=el.getBoundingClientRect()
+        for(const [name,value] of Object.entries({x:r.x,y:r.y,w:r.width,h:r.height})){
+          root.style.setProperty('--'+key+name,value+'px')
+        }
+      }
+      function geometry(){
+        if(target()===train){
+          bounds(doc.querySelector('.masthead .wrap'),'h')
+          bounds(train.querySelector('.take-bar'),'b')
+        }
+      }
+      function sync(){
+        const active=target(), slot=active===train?night:home
+        if(active===train||active?.id==='incoming')glass()
+        if(dial.parentNode!==slot)slot.prepend(dial)
+        for(const n of doc.querySelectorAll('body>.masthead,body>footer,body>.skip,main>:not(.operator)'))n.inert=!!active
+        // Only the train left behind the incoming call is visible but inert.
+        // Native fragment focus must be free to reach a newly opened train.
+        train.inert=active?.id==='incoming'
+        if(active){
+          geometry()
+          if(!active.contains(doc.activeElement))active.focus({preventScroll:true})
+        }else if(location.hash==='#guide'&&doc.activeElement===doc.body){
+          doc.getElementById('guide').focus({preventScroll:true})
+        }
+      }
+      addEventListener('resize',geometry)
+      addEventListener('hashchange',sync)
+      addEventListener('pageshow',sync)
+      sync()
+      dial.addEventListener('change',()=>{
+        if(target()||quiet.matches||desk.querySelector('.field-chapter:target'))return
+        headline.classList.remove('restrike')
+        void headline.offsetWidth
+        headline.classList.add('restrike')
+      })
+      headline.querySelector('span:last-of-type i').addEventListener('animationend',()=>headline.classList.remove('restrike'))
+      doc.addEventListener('click',e=>{
+        if(e.target.closest('a[href="#train"]'))centre(sign,'c')
+        if(e.target.closest('a[href="#incoming"]'))centre(train.querySelector('.ring'),'r')
+      })
+      doc.addEventListener('keydown',e=>{
+        if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.defaultPrevented||doc.querySelector(':popover-open'))return
+        if(e.target.matches('textarea,select,[contenteditable],input:not([type=checkbox])'))return
+        const active=target(), key=e.key.toLowerCase(), chapter=desk.querySelector('.field-chapter:target')
+        if(key==='escape'&&(active||chapter)){e.preventDefault();location.hash='guide';return}
+        if(key==='t'){e.preventDefault();dial.click();return}
+        if(!active&&!chapter&&desk.getBoundingClientRect().bottom>0){
+          if(key==='n'){location.hash='sample';return}
+          if(key==='enter'&&(e.target===doc.body||e.target===main||e.target.id==='guide')){
+            centre(sign,'c');location.hash='train';return
+          }
+        }
+        if(!active)return
+        if((active===train||active.id==='incoming')&&(key==='arrowright'||key==='n')){
+          e.preventDefault();location.hash='sample';return
+        }
+        if((active.id==='incoming'||active.id==='sample')&&key==='l')location.hash='host'
+        if(key==='enter'&&e.target===active){
+          if(active===train){centre(train.querySelector('.ring'),'r');location.hash='incoming'}
+          if(active.id==='host')location.hash='sample'
+        }
+      })
+    })()
+    </script>
+    "##
+}

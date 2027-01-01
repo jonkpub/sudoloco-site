@@ -1,0 +1,259 @@
+namespace rig
+
+priv fn placket(mut g: Cut,id: u8,s: f64) {
+    let n = if id==JACKET { 26u64 } else { 16u64 }
+    let h = hem(id)
+    let width: f64 = if id==JACKET { 35.0 } else if id==HOODIE { 30.0 } else { 16.0 }
+    let seam = Vec.new<Knot>()
+    let turn = Vec.new<Knot>()
+    let run = Vec.new<Knot>()
+    let prev = Vec.new<u32>()
+    for i in 0..=2*n {
+        let front = i>n
+        let a = if front { fraction(2*n-i,n) } else { fraction(i,n) }
+        let k = panel(id,s,front,a,h)
+        let inner = moved(k,-k.p.x*0.026,-k.p.y*0.032,0.8)
+        let lip = moved(inner,0.0,0.0,12.0)
+        let row = Vec.new<u32>()
+        row.push(vertex_on(mut g,k))
+        row.push(vertex_on(mut g,knot(inner.p,k.bind,SEAM,0.83,id)))
+        row.push(vertex_on(mut g,knot(lip.p,k.bind,SEAM,0.53,id)))
+        join_rows(mut g,prev,row,false,s<0.0)
+        prev = move row
+        seam.push(k)
+        turn.push(panel(id,s,front,a,h+width))
+        run.push(panel(id,s,front,a,h+width-3.7))
+    }
+    thread(mut g,seam,1.72,if id==JACKET { INK } else { 0x786754 },false)
+    thread(mut g,turn,1.09,if id==JACKET { SEAM } else { 0xa38669 },false)
+    if id==JACKET { thread(mut g,run,0.67,0x866447,false) }
+}
+
+priv fn fastener(mut g: Cut,side: f64) {
+    let face = Vec.new<Knot>()
+    let zip = Vec.new<Knot>()
+    let lock = Vec.new<Knot>()
+    let top = Vec.new<Knot>()
+    let prev = Vec.new<u32>()
+    for i in 0..=81 {
+        let h = 886.0+6.4*i.to_f64()
+        let p = panel(JACKET,side,true,0.0,h)
+        let q = panel(JACKET,side,true,0.059,h)
+        let a = moved(p,-4.0*side,3.0,0.0)
+        let b = moved(a,1.6*side,3.7,0.0)
+        let c = moved(q,0.0,5.0,0.0)
+        let row = Vec.new<u32>()
+        for k in [p,a,b,c] {
+            row.push(vertex_on(mut g,knot(k.p,k.bind,SEAM,0.8,JACKET)))
+        }
+        join_rows(mut g,prev,row,false,side>0.0)
+        prev = move row
+        face.push(moved(p,0.0,-0.5,0.0))
+        zip.push(moved(p,0.0,-2.6,0.0))
+        let tooth = moved(p,-1.95*side,-4.6,0.0)
+        lock.push(tooth)
+        top.push(moved(q,0.0,-0.7,0.0))
+        // Each tooth sits on the same cut curve and follows the same
+        // transforms as the zip tape. No free-standing horizontal strip.
+        let t0 = moved(tooth,-1.9*side,-0.3,0.0)
+        let t1 = moved(tooth,3.2*side,-1.3,0.0)
+        thread(mut g,[t0,t1],1.18,0xffd29a,false)
+    }
+    thread(mut g,face,4.83,0x42342a,false)
+    thread(mut g,zip,3.21,0x67523d,false)
+    thread(mut g,lock,1.74,0x392e29,false)
+    thread(mut g,top,0.74,0x785538,false)
+    // The end tape is wrapped under the knit collar. Add the top stop on
+    // both sides just before the hood falls over the mouth of the zipper.
+    let stop = lock[lock.len()-1]
+    thread(mut g,[moved(stop,0.0,-1.0,-1.5),moved(stop,0.0,-1.4,4.8)],3.02,0xbd8955,false)
+    if side>0.0 {
+        let k = moved(face[2],-side*1.0,-6.1,0.0)
+        let p = moved(k,-2.2,-5.2,-16.6)
+        thread(mut g,[moved(k,0.0,0.0,-6.5),moved(k,0.0,0.0,5.2)],4.27,0x776045,false)
+        let ring = Vec.new<Knot>()
+        for i in 0..20 {
+            let t = fraction(i,10)*PI
+            ring.push(moved(p,3.04*cos(t)+0.7*sin(t),1.82*sin(t),9.6*sin(t)))
+        }
+        thread(mut g,ring,2.27,0xefbd70,true)
+        thread(mut g,[moved(p,0.0,-1.0,-5.1),moved(p,0.0,0.5,4.9)],2.11,0x99713f,false)
+    }
+}
+
+// The welt is cut on the bias. Its return is a dark lining which stays
+// visible inside the slit as the pocket lifts with the hips.
+priv fn pocket(mut g: Cut,s: f64) {
+    let inside = Vec.new<Knot>()
+    let outside = Vec.new<Knot>()
+    let stitch = Vec.new<Knot>()
+    let prev = Vec.new<u32>()
+    for i in 0..=25 {
+        let t = fraction(i,25)
+        let u = 0.53-0.219*t+0.013*sin(PI*t)
+        let h = 966.0+152.0*t
+        let pull = 1.54+3.84*sin(PI*t)
+        let row = Vec.new<u32>()
+        for j in 0..=4 {
+            let v = fraction(j,4)
+            let k = panel(JACKET,s,true,u+v*0.069,h+v*8.1)
+            let depth = pull+1.7*sin(PI*v)
+            let p = moved(k,depth*s*0.68,-depth*0.72,0.0)
+            let tint = if j==0 { INK } else if j==1 { SEAM } else { TWILL }
+            row.push(vertex_on(mut g,knot(p.p,p.bind,tint,0.91,JACKET)))
+            if j==0 { inside.push(p) }
+            if j==4 { outside.push(p) }
+            if j==3 { stitch.push(moved(p,s*0.7,-0.6,0.0)) }
+        }
+        join_rows(mut g,prev,row,false,s<0.0)
+        prev = move row
+    }
+    thread(mut g,inside,1.32,0x624632,false)
+    thread(mut g,outside,1.28,0x80593d,false)
+    thread(mut g,stitch,0.65,0xc49962,false)
+}
+
+// Rib knit with short canvas tabs on either side of the zipper box. Carry
+// the pitch around the sides to the back. The two turnover seams are drawn
+// from the same waist pattern, including the slight dip in the centre.
+priv fn waistband(mut g: Cut,id: u8,s: f64) {
+    let h = hem(id)
+    let shell = id==JACKET
+    let depth = if shell { 35.0 } else { 30.0 }
+    let rib = if shell { 0x684731 } else { 0xd7c2a5 }
+    for front in [false,true] {
+        let tab = if shell && front { 0.149 } else { 0.0 }
+        let n = if shell && front { 26u64 } else { 35u64 }
+        for j in 0..n {
+            let u = lerp(tab,1.0,(j.to_f64()+0.5)/n.to_f64())
+            let path = Vec.new<Knot>()
+            for t in [0.029f64,0.25,0.87,0.978] {
+                let k = panel(id,s,front,u+0.0013*sin(PI*t+4.0*u),h+depth*t)
+                path.push(moved(k,k.p.x*0.0067,k.p.y*0.0091,0.0))
+            }
+            thread(mut g,path,if shell { 0.94 } else { 0.78 },rib,false)
+        }
+        if tab>0.0 {
+            let end = Vec.new<Knot>()
+            for t in [0.0f64,0.25,0.75,1.0] {
+                let k = panel(id,s,front,tab,h+depth*t)
+                end.push(moved(k,k.p.x*0.005,k.p.y*0.008,0.0))
+            }
+            thread(mut g,end,1.24,0x503021,false)
+        }
+    }
+}
+
+priv fn yoke(mut g: Cut,s: f64,front: bool) {
+    let band = Vec.new<Knot>()
+    let stitch = Vec.new<Knot>()
+    let prev = Vec.new<u32>()
+    for j in 0..=30 {
+        let u = fraction(j,30)
+        let h = if front { 1233.0+36.0*u*u } else { 1308.0+17.0*u*u }
+        let row = Vec.new<u32>()
+        for i in 0..=4 {
+            let dz = i.to_f64()*3.0
+            let k = panel(JACKET,s,front,u,h+dz)
+            let bias = if front { -1.0 } else { 1.0 }
+            let p = moved(k,0.92*u*s,bias*(1.8-0.32*i.to_f64()),0.0)
+            row.push(vertex_on(mut g,knot(p.p,p.bind,TWILL,0.89+0.021*i.to_f64(),JACKET)))
+            if i==0 { band.push(p) }
+            if i==2 { stitch.push(p) }
+        }
+        join_rows(mut g,prev,row,false,(s<0.0)!=front)
+        prev = move row
+    }
+    thread(mut g,band,1.28,SEAM,false)
+    thread(mut g,stitch,0.66,0x856447,false)
+}
+
+priv fn pouch(mut g: Cut,s: f64) {
+    let hemline = Vec.new<Knot>()
+    let prev = Vec.new<u32>()
+    for i in 0..=12 {
+        let v = fraction(i,12)
+        let row = Vec.new<u32>()
+        for j in 0..=13 {
+            let u = fraction(j,13)
+            let k = panel(HOODIE,s,true,u*(0.46-0.20*smoothstep(v,0.18,0.88)),895.0+v*(124.0+5.6*u*u))
+            let a = 0.9+2.7*sin(PI*v)+0.69*v
+            let p = moved(k,s*u*a*0.4,-a,0.0)
+            row.push(vertex_on(mut g,knot(p.p,k.bind,CHALK,k.shade*0.964,HOODIE)))
+            if i==12 { hemline.push(p) }
+        }
+        join_rows(mut g,prev,row,false,s<0.0)
+        prev = move row
+    }
+    thread(mut g,hemline,1.02,0xb39371,false)
+}
+
+// The jacket has a ribbed baseball collar. Its tips tuck below the two
+// rolled edges of the hood, leaving the shirt visible between the cords.
+priv fn bomber_neck(mut g: Cut,s: f64) {
+    let last = Vec.new<u32>()
+    let edge = Vec.new<Knot>()
+    let inside = Vec.new<Knot>()
+    // The rib collar continues over the ridge of the shoulder. The first
+    // section shares its outside edge with the open zip; the last follows
+    // the inside edge of the shell. This also closes the gap under the hood
+    // seen from the side while turning to the desk.
+    for i in 0..=40 {
+        let t = fraction(i,20)
+        let u = std.f64.max(0.0,t-1.0)
+        let h = 1387.0+69.0*std.f64.min(1.0,t)
+        let q = if t<=1.0 { panel(JACKET,s,true,0.0,h) }
+            else if i<=28 { shoulder(JACKET,s,true,0.0,(t-1.0)*2.5) }
+            else { shoulder(JACKET,s,true,(t-1.4)/0.6,1.0) }
+        let top = smoothstep(t,0.0,0.73)
+        let tuck = smoothstep(u,0.2,0.92)
+        let lip = point(q.p.x-s*(top*28.0+1.7-20.0*tuck),
+            q.p.y-4.3-9.0*top+11.0*tuck,
+            q.p.z+3.0+15.0*top-8.9*tuck)
+        let row = Vec.new<u32>()
+        let rib = Vec.new<Knot>()
+        for j in 0..=6 {
+            let v = fraction(j,6)
+            let p = mix(plus(q.p,point(s*2.1,-2.1,0.0)),lip,v)
+            p.y -= (3.8-2.0*tuck)*sin(PI*v)
+            let k = knot(p,chest(p,0.0),BINDING,0.85-0.18*v,JACKET)
+            row.push(vertex_on(mut g,k))
+            rib.push(moved(k,s*0.77,-0.77,0.0))
+            if j==0 { edge.push(k) }
+            if j==6 { inside.push(k) }
+        }
+        join_rows(mut g,last,row,false,s>0.0)
+        last = move row
+        if i%2==0 { thread(mut g,rib,0.91,0x63412d,false) }
+    }
+    thread(mut g,edge,1.49,SEAM,false)
+    thread(mut g,inside,1.27,INK,false)
+    for j in 0..2 {
+        let seam = Vec.new<Knot>()
+        for i in 0..=24 {
+            let k = shoulder(JACKET,s,false,0.91-0.042*j.to_f64(),fraction(i,24)*0.94)
+            seam.push(moved(k,s*0.97,0.32,1.3))
+        }
+        thread(mut g,seam,if j==0 { 1.09 } else { 0.73 },if j==0 { 0x5e3825 } else { 0x9b643e },false)
+    }
+}
+
+priv fn trim(mut g: Cut,s: f64) {
+    for i in [TEE,HOODIE,JACKET] { placket(mut g,i,s) }
+    for id in [HOODIE,JACKET] { waistband(mut g,id,s) }
+    pouch(mut g,s)
+    fastener(mut g,s)
+    tailoring_lines(mut g,s)
+    pocket(mut g,s)
+    bomber_neck(mut g,s)
+    yoke(mut g,s,false)
+}
+
+test "a returned zipper, slash welts and hems have finite vertex data" {
+    let g = pattern()
+    trim(mut g,1.0)
+    assert g.knots.len()>2000
+    let data = encode_cut(g)
+    assert data.len()==8+28*g.knots.len()+4*g.faces.len()
+    assert read_u32_le(data,0).to_u64()==g.knots.len()
+}

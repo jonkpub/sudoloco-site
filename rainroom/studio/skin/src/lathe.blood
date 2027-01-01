@@ -1,0 +1,109 @@
+namespace skin
+
+// Indexed convex extrusions. Preserve the turned pins and polished edge
+// strips; split rounded corners into four spans per quarter circle.
+priv fn metal(p: u32,table: [f32]) -> XYZ {
+    XYZ { x:table[(p>>16).to_u64()],y:table[((p>>8)&255).to_u64()],z:table[(p&255).to_u64()] }
+}
+priv fn stamp_vertex(p: Pin) -> XYZ {
+    XYZ { x:p.x.to_f32(),y:p.y.to_f32(),z:p.z.to_f32() }
+}
+priv fn stamp_triangle(mut indices: [u16],i: u64,a: u64,b: u64,c: u64) {
+    indices[i]=a.to_u16()
+    indices[i+1]=b.to_u16()
+    indices[i+2]=c.to_u16()
+}
+priv fn machine(shapes: [Solid],mut xyz: [XYZ],mut colors: [XYZ],mut index: [u16],mut info: [f32]) -> bool {
+    let table=[0.0f32;256]
+    for i in 0..256 {
+        let u=i.to_f64()/255.0
+        let l=if u<0.04045 { u*0.0773993808 } else { std.f64.pow(u*0.9478672986+0.0521327014,2.4) }
+        table[i]=l.to_f32()
+    }
+    let cos=[0.0f64;32]
+    let sin=[0.0f64;32]
+    for i in 0..32 {
+        let theta=if i<20 { ((i/5).to_f64()+(i%5).to_f64()*0.25)*std.f64.PI*0.5 }
+                  else { (i-20).to_f64()*std.f64.PI/6.0 }
+        cos[i]=std.f64.cos(theta)
+        sin[i]=std.f64.sin(theta)
+    }
+    let count=0u64
+    let tri=0u64
+    for shape in shapes {
+        let n=shape.sides
+        let upper=count+n
+        let hub=upper+n
+        let end=if n==12 { hub+2 } else { hub }
+        let faces=if n==12 { 12*n } else { 12*(n-1) }
+        if end>xyz.len() || end>colors.len() || end>65536 || tri+faces>index.len() { return false }
+        let r=shape.r
+        let width=shape.w*0.5-r
+        let depth=shape.d*0.5-r
+        let mid=shape.h*0.5
+        let ink=metal(shape.tint,table)
+        if n==12 {
+            xyz[hub]=stamp_vertex(die_point(shape.axes,0.0,-mid,0.0))
+            xyz[hub+1]=stamp_vertex(die_point(shape.axes,0.0,mid,0.0))
+            colors[hub]=ink
+            colors[hub+1]=ink
+        }
+        for i in 0..n {
+            let k=if n==12 { 20+i } else { i }
+            let x=(if i<5 || i>=15 { width } else { -width })+cos[k]*r
+            let z=(if i<10 { -depth } else { depth })-sin[k]*r
+            xyz[count+i]=stamp_vertex(die_point(shape.axes,x,-mid,z))
+            xyz[upper+i]=stamp_vertex(die_point(shape.axes,x,mid,z))
+            colors[count+i]=ink
+            colors[upper+i]=ink
+            let j=(i+1)%n
+            stamp_triangle(mut index,tri,count+i,count+j,upper+j)
+            stamp_triangle(mut index,tri+3,count+i,upper+j,upper+i)
+            tri+=6
+            if n==12 {
+                stamp_triangle(mut index,tri,hub+1,upper+i,upper+j)
+                stamp_triangle(mut index,tri+3,hub,count+j,count+i)
+                tri+=6
+            } else if i>0 && j!=0 {
+                stamp_triangle(mut index,tri,upper,upper+i,upper+j)
+                stamp_triangle(mut index,tri+3,count,count+j,count+i)
+                tri+=6
+            }
+        }
+        count=end
+    }
+    info[0]=count.to_f32()
+    info[1]=tri.to_f32()
+    info[2]=shapes.len().to_f32()
+    info[3]=22.0
+    true
+}
+
+@export("watch_mesh")
+pub fn watch_mesh(inner: [Section],outer: [Section],links: u32,clasp: f64,
+        mut xyz: [XYZ],mut colors: [XYZ],mut index: [u16],mut info: [f32]) -> bool {
+    if info.len()!=136 || links<16 || links>26 || !(clasp < -15.0 && clasp > -50.0) { return false }
+    let list=Vec.with_capacity<Solid>(920)
+    make_case(mut list)
+    if !half_band(mut list,inner,links.to_u64(),-1.0) || !half_band(mut list,outer,links.to_u64(),1.0) { return false }
+    buckle(mut list,clasp)
+    if !machine(list,mut xyz,mut colors,mut index,mut info) { return false }
+    marks(mut info,clasp)
+    true
+}
+
+test "one case shoulder has closed winding and fits its exact buffers" {
+    let list=Vec.new<Solid>()
+    slab(mut list,level(0.0,0.0),0.0,32.8,1.5,45.0,3.8,ONYX)
+    let zero=XYZ { x:0.0,y:0.0,z:0.0 }
+    let xyz=[zero;40]
+    let tint=[zero;40]
+    let index=[0u16;228]
+    let info=[0.0f32;136]
+    assert machine(list,mut xyz,mut tint,mut index,mut info)
+    assert info[0]==40.0 && info[1]==228.0
+    assert xyz[0].x==16.4f32 && xyz[0].y == -0.75 && xyz[20].y==0.75
+    for i in index { assert i<40 }
+    assert !machine(list,mut xyz,mut tint,mut index[0..227],mut info)
+    assert !machine(list,mut xyz[0..39],mut tint,mut index,mut info)
+}

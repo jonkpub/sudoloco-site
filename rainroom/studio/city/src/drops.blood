@@ -1,0 +1,61 @@
+namespace rainroom.city
+
+// tokyo.js glass drops. Drop i has phase = i * 0.713 and
+// x = ((i*31) % 43) / 43 * 5.5 - 2.75. Per frame:
+//   u = (phase + t * (0.091 + 0.022 * (i % 5))) % 1
+//   y = 2.91 - 3.95*u + 0.032*sin(t*3.6 + phase)
+//   x = x + 0.012*sin(t*2 + phase)
+
+@export("city_drops")
+pub fn city_drops(mut s: CityState, t: f64) {
+    for i in 0..DROPS_COUNT {
+        let phase = i.to_f64() * 0.713
+        let x = ((i * 31u64) % 43u64).to_f64() / 43.0 * 5.5 - 2.75
+        let u = (phase + t * (0.091 + 0.022 * (i % 5u64).to_f64())) % 1.0
+        let y = 2.91 - 3.95 * u + 0.032 * std.f64.sin(t * 3.6 + phase)
+        let px = x + 0.012 * std.f64.sin(t * 2.0 + phase)
+        s.drops[i * 2u64] = y
+        s.drops[i * 2u64 + 1u64] = px
+    }
+}
+
+test "every drop lands in the glass pane's travel band" {
+    let s = CityState { fleet: [0.0; 144], lights: [0.0; 8], drops: [0.0; 84] }
+    city_drops(mut s, 7.0)
+    for i in 0..42u64 {
+        let y = s.drops[i * 2u64]
+        assert y >= -1.2 && y <= 3.2
+    }
+}
+
+// Column-major instance matrices in the exact format consumed by WebGL.
+// All the drops share one texture and lie on one plane with disjoint X bands.
+@export("city_pane")
+pub fn city_pane(s: CityState,mut dst: [f32]) -> bool {
+    if dst.len()<16*DROPS_COUNT { return false }
+    for i in 0..DROPS_COUNT {
+        let a = i*16
+        for k in 0..16 { dst[a+k] = 0.0 }
+        dst[a] = (0.022+0.004*(i%4).to_f64()).to_f32()
+        dst[a+5] = (0.12+0.065*(i%5).to_f64()).to_f32()
+        dst[a+10] = 1.0
+        dst[a+12] = s.drops[2*i+1].to_f32()
+        dst[a+13] = s.drops[2*i].to_f32()
+        dst[a+14] = -2.405
+        dst[a+15] = 1.0
+    }
+    true
+}
+
+test "each glass streak is the correct height and stays separate from its neighbors" {
+    let s = CityState { fleet: [0.0; 144], lights: [0.0; 8], drops: [0.0; 84] }
+    let slots = [0.0f32; 672]
+    for i in 0..12 {
+        city_drops(mut s,i.to_f64())
+        assert city_pane(s,mut slots)
+        for j in 0..42 {
+            assert slots[j*16+5]>=0.119 && slots[j*16+5]<=0.381
+            for k in 0..j { assert (slots[j*16+12]-slots[k*16+12]).abs()>0.034 }
+        }
+    }
+}

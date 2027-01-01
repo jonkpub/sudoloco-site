@@ -1,0 +1,37 @@
+namespace rainroom.portal
+
+test "nonuniform scaling and rotation preserve unit normals and winding" {
+    let m: [f64;16] = [0.0,2.0,0.0,0.0,-4.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,3.0,1.0,0.0,1.0]
+    let zero = vertex(0.0,0.0,0.0)
+    let points = [zero,vertex(1.0,0.0,0.0),vertex(0.0,1.0,0.0)]
+    let normals = [zero,vertex(1.0,1.0,0.0),vertex(0.0,0.0,1.0)]
+    let colors = [zero;3]
+    let indices: [u32;3] = [1,2,0]
+    assert bake_part(mut points,mut normals,mut colors,mut indices,m,99,true,0.25,0.5,1.0)
+    assert points[0].x==3.0 && points[1].y==3.0 && points[2].x== -1.0
+    assert indices[0]==100 && indices[1]==101 && indices[2]==99
+    assert colors[0].x==0.25 && colors[1].y==0.5 && colors[2].z==1.0
+    assert normals[0].x==0.0 && normals[0].y==0.0 && normals[2].z==1.0
+    assert (normals[1].x.to_f64()+0.4472135955).abs()<0.000001
+    assert (normals[1].y.to_f64()-0.894427191).abs()<0.000001
+    let sphere = [0.0f64;4]
+    assert batch_sphere(points,mut sphere)
+    assert sphere[0]==1.0 && sphere[1]==2.0 && sphere[2]==0.0
+    assert (sphere[3]-std.f64.sqrt(5.0)).abs()<0.000001
+}
+
+test "face subsets keep their full vertex bank and reject out-of-range indices" {
+    let m: [f64;16] = [1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,9.0,0.0,1.0]
+    let points = [vertex(2.0,3.0,4.0);4]
+    let normals: [Vertex;0] = []
+    let colors: [Vertex;0] = []
+    let bad: [u32;3] = [0,2,4]
+    assert !bake_part(mut points,mut normals,mut colors,mut bad,m,75,true,0.0,0.0,0.0)
+    assert bad[0]==0 && points[0].y==3.0
+    let index: [u32;3] = [2,0,3]
+    assert bake_part(mut points,mut normals,mut colors,mut index,m,75,true,0.0,0.0,0.0)
+    assert index[2]==78 && points[3].y==12.0
+    let plain: [u32;4] = [0;4]
+    assert bake_part(mut points,mut normals,mut colors,mut plain,m,65535,false,0.0,0.0,0.0)
+    assert plain[0]==65535 && plain[3]==65538
+}

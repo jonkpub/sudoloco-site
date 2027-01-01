@@ -1,0 +1,221 @@
+/// Rain Room • Studio motion: BloodGrip camera moves sampled for the website.
+///
+/// Three 1.5 s moves, each starting at the Rowan viewer camera and arriving at a
+/// laptop closeup, a phone closeup or the Room camera. Every pose is performed by
+/// BloodGrip (support, body give, breath, steps, tremor) and read back through its
+/// Bloodshot Camera3D bridge. Build inside the pinned Bloodshot checkout; see
+/// build.sh beside this file.
+///
+/// Coordinates come from the rainroom sources:
+///   Rowan  [1.87, .83, 3.58, -.21, .91, -1.69, 47]         rowan/build.js
+///   Room   [2.98, 1.35, 4.84, -.256, .798, -1.69, 47]      rowan/build.js
+///   laptop [.008, .275, 2.12, -.13, 0, -1.69, 44]          rowan/live.js device placement
+///   phone  [.163, .550, 2.332, -.456, -.19, -1.69, 41.5]   skin/carry.blood, reading grip
+/// [x, y, z, pitch, yaw, lid, fov] is the Three.js pose used by rainroom/main.js:
+/// camera.position.set(x, y, z), camera.rotation.set(pitch, yaw, 0, 'YXZ'), lid.rotation.x
+/// and camera.fov (vertical degrees at the room's 4/3 aspect).
+namespace bloodshot.rainroom_motion
+
+priv const ASPECT: f64 = 1.3333333333333333
+priv const DURATION_S: f64 = 1.5
+priv const FPS: f64 = 30.0
+priv const SAMPLES: u64 = 46u64
+priv const LID_RAD: f64 = -1.69
+priv const RAD: f64 = 0.017453292519943295
+priv const DEG: f64 = 57.29577951308232
+priv const GATE_MM: f64 = 36.0
+priv const LOOK_REACH: f64 = 4.0
+priv const EASE: f64 = 0.5
+priv const PRECISION: u64 = 5u64
+
+/// Rowan viewer preset: position, Euler pitch, Euler yaw, vertical FOV.
+priv fn rowan_eye() -> bloodgrip.Vec3 { bloodgrip.v3(1.87, 0.83, 3.58) }
+priv fn rowan_pitch() -> f64 { -0.21 }
+priv fn rowan_yaw() -> f64 { 0.91 }
+priv fn rowan_fov() -> f64 { 47.0 }
+
+/// Room viewer preset.
+priv fn room_eye() -> bloodgrip.Vec3 { bloodgrip.v3(2.98, 1.35, 4.84) }
+priv fn room_pitch() -> f64 { -0.256 }
+priv fn room_yaw() -> f64 { 0.798 }
+priv fn room_fov() -> f64 { 47.0 }
+
+/// Laptop closeup over the repositioned Notebook in rowan/live.js.
+priv fn laptop_eye() -> bloodgrip.Vec3 { bloodgrip.v3(0.008, 0.275, 2.12) }
+priv fn laptop_pitch() -> f64 { -0.13 }
+priv fn laptop_yaw() -> f64 { 0.0 }
+priv fn laptop_fov() -> f64 { 44.0 }
+
+/// Phone closeup over the repositioned Phone in rowan/live.js.
+priv fn phone_eye() -> bloodgrip.Vec3 { bloodgrip.v3(0.162982, 0.549704, 2.332068) }
+priv fn phone_pitch() -> f64 { -0.455796 }
+priv fn phone_yaw() -> f64 { -0.19 }
+priv fn phone_fov() -> f64 { 41.5 }
+
+/// Three.js Euler yaw is positive to the left; BloodGrip pan is positive to the right.
+priv fn pan_of(yaw_rad: f64) -> f64 { -yaw_rad * DEG }
+priv fn tilt_of(pitch_rad: f64) -> f64 { pitch_rad * DEG }
+
+/// Focal length on the 36 mm gate that gives this vertical FOV at 4/3.
+priv fn mm_for(fov_deg: f64) -> f64 {
+    (0.5 * GATE_MM / ASPECT) / std.f64.tan(fov_deg * 0.5 * RAD)
+}
+
+priv fn look_from(eye: bloodgrip.Vec3, pan_deg: f64, tilt_deg: f64) -> bloodgrip.Vec3 {
+    eye.add(bloodgrip.heading(pan_deg, tilt_deg).scale(LOOK_REACH))
+}
+
+/// A 1.5 s handheld arrival: Rowan at 0 s, the target framing at 1.5 s. The lens
+/// zooms from Rowan's 47 degrees to the target FOV while the camera travels.
+priv fn arrive(eye: bloodgrip.Vec3, pitch: f64, yaw: f64, fov: f64) -> bloodgrip.Take fails { bloodgrip.Error } {
+    let start_eye = rowan_eye()
+    let start_pan = pan_of(rowan_yaw())
+    let start_tilt = tilt_of(rowan_pitch())
+    let end_pan = pan_of(yaw)
+    let end_tilt = tilt_of(pitch)
+    let shot = bloodgrip.Shot.on(.Shoulder)
+    shot.mm = mm_for(rowan_fov())
+    shot.ease = EASE
+    shot.head_late_s = .Some(0.0)
+    shot.mark(0.0, start_eye, look_from(start_eye, start_pan, start_tilt))
+    shot.mark(DURATION_S, eye, look_from(eye, end_pan, end_tilt))
+    if (fov - rowan_fov()).abs() > 1.0e-9 {
+        shot.zoom(0.0, DURATION_S, mm_for(fov))
+    }
+    shot.take(0.0, DURATION_S)?
+}
+
+priv fn laptop_take() -> bloodgrip.Take fails { bloodgrip.Error } {
+    arrive(laptop_eye(), laptop_pitch(), laptop_yaw(), laptop_fov())?
+}
+
+priv fn phone_take() -> bloodgrip.Take fails { bloodgrip.Error } {
+    arrive(phone_eye(), phone_pitch(), phone_yaw(), phone_fov())?
+}
+
+priv fn room_take() -> bloodgrip.Take fails { bloodgrip.Error } {
+    arrive(room_eye(), room_pitch(), room_yaw(), room_fov())?
+}
+
+priv fn fixed(x: f64, places: u64) -> str {
+    if !std.f64.is_finite(x) { return "0.0" }
+    let k: f64 = 1.0
+    for _ in 0..places { k *= 10.0 }
+    let rounded = std.f64.round(x * k)
+    let negative = rounded < 0.0
+    let whole = rounded.abs().to_u64()
+    let unit = k.to_u64()
+    let out: str = if negative { "-" } else { "" }
+    out.push("${whole / unit}")
+    if places > 0 {
+        let rest = "${whole % unit}"
+        out.push(".")
+        for _ in rest.len()..places { out.push("0") }
+        out.push(rest)
+    }
+    out
+}
+
+/// One [x, y, z, pitch, yaw, lid, fov] sample from the performed take, with fov
+/// read from the Bloodshot Camera3D the bridge makes for the website's aspect.
+priv fn sample(take: bloodgrip.Take, i: u64) -> [f64; 7] {
+    let t = i.to_f64() / FPS
+    let pose = take.at(t)
+    let camera = take.camera(t.to_f32(), ASPECT.to_f32())
+    [pose.eye.x, pose.eye.y, pose.eye.z, pose.tilt_deg * RAD, -pose.pan_deg * RAD, LID_RAD, camera.fov_y_deg.to_f64()]
+}
+
+priv fn numeric(x: [f64; 7]) -> str {
+    let out = "["
+    for i in 0..7 {
+        if i > 0 { out.push(",") }
+        out.push(fixed(x[i], PRECISION))
+    }
+    out.push("]")
+    out
+}
+
+/// Check the Bloodshot bridge and the performed arrival, and describe the move.
+priv fn audit(name: str, take: bloodgrip.Take, eye: bloodgrip.Vec3, pitch: f64, yaw: f64, fov: f64) -> str needs { std.sys.Stdio } fails { bloodgrip.Error } {
+    let report = take.check(FPS)
+    std.sys.Stdio.eprintln(report.text().trim())
+    if !report.is_clean() {
+        fail bloodgrip.Error { detail: "bloodgrip reported a fault for the $name move" }
+    }
+    let roll: f64 = 0.0
+    let rejected: f64 = 0.0
+    for i in 0..SAMPLES {
+        let t = i.to_f64() / FPS
+        let pose = take.at(t)
+        let camera = take.camera(t.to_f32(), ASPECT.to_f32())
+        let back = bloodgrip.pose_of(camera, 1.0)
+        let pan_delta = pose.pan_deg - back.pan_deg
+        pan_delta = pan_delta - 360.0 * std.f64.round(pan_delta / 360.0)
+        let lens_fov = 2.0 * std.f64.atan((0.5 * GATE_MM / ASPECT) / pose.mm) * DEG
+        if pose.eye.sub(back.eye).length() > 1.0e-3
+            || (pose.tilt_deg - back.tilt_deg).abs() > 1.0e-2
+            || pan_delta.abs() > 1.0e-2
+            || (pose.roll_deg - back.roll_deg).abs() > 1.0e-2
+            || (lens_fov - camera.fov_y_deg.to_f64()).abs() > 1.0e-2 {
+            rejected += 1.0
+        }
+        roll = std.f64.max(roll, pose.roll_deg.abs())
+    }
+    if rejected > 0.0 {
+        fail bloodgrip.Error { detail: "Bloodshot bridge disagreed with the $name take at $rejected samples" }
+    }
+    let first = take.at(0.0)
+    let last = take.at(DURATION_S)
+    let start_eye = rowan_eye()
+    let start_pan = pan_of(rowan_yaw())
+    let start_tilt = tilt_of(rowan_pitch())
+    let end_pan = pan_of(yaw)
+    let end_tilt = tilt_of(pitch)
+    let start_mm = first.eye.sub(start_eye).length() * 1000.0
+    let start_deg = std.f64.hypot(first.pan_deg - start_pan, first.tilt_deg - start_tilt)
+    let end_mm = last.eye.sub(eye).length() * 1000.0
+    let end_deg = std.f64.hypot(last.pan_deg - end_pan, last.tilt_deg - end_tilt)
+    let first_fov = take.camera(0.0, ASPECT.to_f32()).fov_y_deg.to_f64()
+    let last_fov = take.camera(DURATION_S.to_f32(), ASPECT.to_f32()).fov_y_deg.to_f64()
+    let line = "$name: shoulder ease=${fixed(EASE, 2)} samples=$SAMPLES @ ${fixed(FPS, 0)} fps, ${fixed(DURATION_S, 1)} s | fov ${fixed(first_fov, 3)} -> ${fixed(last_fov, 3)} (target ${fixed(fov, 3)}) | start error ${fixed(start_mm, 1)} mm ${fixed(start_deg, 2)} deg | end error ${fixed(end_mm, 1)} mm ${fixed(end_deg, 2)} deg | max |roll| ${fixed(roll, 2)} deg"
+    std.sys.Stdio.eprintln(line)
+    line
+}
+
+priv fn track(name: str, take: bloodgrip.Take) -> str {
+    let out = "\"$name\":["
+    for i in 0..SAMPLES {
+        if i > 0 { out.push(",") }
+        out.push(numeric(sample(take, i)))
+    }
+    out.push("]")
+    out
+}
+
+priv fn build() -> str needs { std.sys.Stdio } fails { bloodgrip.Error } {
+    let laptop = laptop_take()?
+    let phone = phone_take()?
+    let room = room_take()?
+    let _ = audit("laptop", laptop, laptop_eye(), laptop_pitch(), laptop_yaw(), laptop_fov())?
+    let _ = audit("phone", phone, phone_eye(), phone_pitch(), phone_yaw(), phone_fov())?
+    let _ = audit("room", room, room_eye(), room_pitch(), room_yaw(), room_fov())?
+    let out = "{"
+    out.push(track("laptop", laptop))
+    out.push(",")
+    out.push(track("phone", phone))
+    out.push(",")
+    out.push(track("room", room))
+    out.push("}\n")
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let json = try { build()? } catch {
+            bloodgrip.Error { detail } => { std.sys.Stdio.eprintln("motion: $detail"); return 1u8 }
+        }
+        try { std.sys.Stdio.write_out(json)?; 0u8 } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("motion: cannot write camera moves to stdout"); 1u8 }
+        }
+    }
+}

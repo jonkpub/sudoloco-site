@@ -1,0 +1,141 @@
+namespace studio
+
+// Public room label -> in-guest handshake -> two displayed fingerprints
+// -> deliberate host decision -> authenticated PairAck and a peer receipt.
+// Neither seeing a code nor comparing it can confirm a pairing.
+priv const CARD: u32 = 1
+priv const CONNECTING: u32 = 2
+priv const MATCH: u32 = 3
+priv const CONSENT: u32 = 4
+priv const PAIRED: u32 = 5
+priv const REFUSED: u32 = 6
+priv const STALE: u32 = 7
+
+@export("pair_seconds")
+pub fn pair_seconds(stage: u32,age: f64) -> u32 {
+    if !std.f64.is_finite(age) || age<0.0 || stage<CARD || stage>MATCH { return 0 }
+    let end = if stage==CARD { 300000.0 } else { 50000.0 }
+    if age>=end { return 0 }
+    std.f64.ceil((end-age)/1000.0).to_u32()
+}
+
+@export("pair_step")
+pub fn pair_step(stage: u32,event: u32,age: f64,proof: bool) -> u32 {
+    if stage>=CARD && stage<=MATCH && pair_seconds(stage,age)==0 { return STALE }
+    if event==REFUSED && stage>=CARD && stage<=CONSENT { return REFUSED }
+    if event==CARD && (stage==0 || stage==STALE || stage==REFUSED) { return CARD }
+    if stage==CARD && event==CONNECTING && proof { return CONNECTING }
+    if stage==CONNECTING && event==MATCH { return if proof { MATCH } else { REFUSED } }
+    if stage==MATCH && event==CONSENT && proof { return CONSENT }
+    if stage==CONSENT && event==PAIRED && proof { return PAIRED }
+    stage
+}
+
+test "an invitation needs independent scan, match, host decision and receipt" {
+    let step: u32 = 0
+    for i in 1..6 {
+        let event = i.to_u32()
+        if i>1 {
+            let unproved = pair_step(step,event,132.0,false)
+            assert unproved!=event
+        }
+        for j in i+1..6 { assert pair_step(step,j.to_u32(),100.0,true)!=j.to_u32() }
+        step = pair_step(step,event,130.0,true)
+        assert step==event
+    }
+    assert pair_step(PAIRED,CARD,0.0,true)==PAIRED
+    assert pair_step(MATCH,CONSENT,49999.0,true)==CONSENT
+    assert pair_step(MATCH,CONSENT,50000.0,true)==STALE
+    assert pair_step(CARD,CONNECTING,300000.0,true)==STALE
+    assert pair_step(CONNECTING,MATCH,2.0,false)==REFUSED
+    assert pair_step(CONSENT,PAIRED,3.0,false)==CONSENT
+    assert pair_step(STALE,CONSENT,0.0,true)==STALE
+    assert pair_step(REFUSED,CARD,0.0,true)==CARD
+    assert pair_step(MATCH,CONSENT,-0.01,true)==STALE
+}
+
+priv fn companion() -> str {
+    r##"
+    <template id="companion">
+      <button type="button" class="tb-btn" id="loco-menu" aria-expanded="false" aria-controls="loco-options" aria-keyshortcuts="Control+Shift+M" aria-label="SudoLoco">
+        <svg width="17" height="17" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="1.5" y="2" width="19" height="18" rx="5"></rect><path d="m6 7 4 4-4 4m6 0h4"></path></svg>
+        <span>SudoLoco</span>
+      </button>
+      <section id="loco-companion" aria-label="SudoLoco">
+        <div hidden id="loco-tip" role="tooltip">Pair a phone from this menu</div>
+        <div hidden id="loco-options">
+          <div class="loco-sub">Unkernel · Alpine Linux</div>
+          <button type="button" id="loco-open">Pair Phone…</button>
+          <button type="button" id="loco-status">Connection Status…</button>
+        </div>
+        <section id="loco-panel" hidden role="dialog" aria-labelledby="loco-title">
+          <header><button type="button" id="loco-close" aria-label="Close"><span>×</span></button><b>SudoLoco</b></header>
+          <div id="loco-body">
+            <div id="loco-mark" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none" width="40" height="40" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m11 15 10 9-10 9m14 0h11"></path></svg>
+            </div>
+            <h2 id="loco-title"></h2>
+            <p id="loco-note"></p>
+            <div id="loco-qr" hidden role="img" aria-label="Pairing code for the Rain Room phone">
+              <svg width="231" height="231" viewBox="0 0 33 33" shape-rendering="crispEdges" aria-hidden="true"><path fill="#101014"></path></svg>
+            </div>
+            <pre id="loco-code" hidden></pre>
+            <div id="loco-state" role="status"></div>
+            <div id="loco-choices">
+              <button type="button" id="loco-copy" hidden>Copy Pairing Link</button>
+              <button type="button" id="loco-decline" hidden>Decline</button>
+              <button type="button" id="loco-new" hidden>New Code</button>
+              <button type="button" id="loco-accept" hidden>Pair Phone</button>
+              <button type="button" id="loco-read" hidden>Pick Up Phone</button>
+            </div>
+          </div>
+        </section>
+      </section>
+    </template>
+    "##
+}
+
+priv fn companion_style() -> str {
+    r##"
+#loco-companion [hidden]{display:none!important}
+#loco-menu{display:inline-flex;align-items:center;gap:6px;padding-inline:9px;font-weight:560;flex-shrink:0;white-space:nowrap}
+#loco-menu[aria-expanded=true],#loco-menu[data-hover]{background:#ffffff32}
+#loco-menu[data-attention] svg{color:#ffe5a5}
+#loco-menu>*{pointer-events:none}
+#loco-menu:focus-visible{outline:2px solid #ffdf94;outline-offset:-2px}
+#loco-tip{position:absolute;top:43px;transform:translateX(-50%);padding:8px 13px;border-radius:10px;background:#fff9ec;color:#29231b;font-size:15px;font-weight:510;white-space:nowrap;box-shadow:0 5px 16px #17172331,0 1px 3px #0003;pointer-events:none}
+#loco-tip:before{content:"";position:absolute;left:50%;top:-4px;width:10px;height:10px;transform:translateX(-50%) rotate(45deg);background:inherit}
+#loco-menu[data-suggested]{background:#ffffff24}
+#loco-menu[data-suggested] svg{color:#ffdd96}
+#loco-companion{position:absolute;inset:0;z-index:2147483000;pointer-events:none;letter-spacing:-.02em;font:16px/1.35 -apple-system,BlinkMacSystemFont,Inter,sans-serif;color:#1d1d20}
+#loco-options,#loco-panel{position:absolute;pointer-events:auto;box-shadow:0 16px 49px #10092352,0 2px 9px #10092326,inset 0 1px 1px #fff;outline:1px solid #0003;background:#f8f8fbf7;backdrop-filter:blur(28px) saturate(145%);-webkit-backdrop-filter:blur(28px) saturate(145%)}
+#loco-options{top:35px;width:266px;border-radius:13px;padding:6px}
+#loco-companion button{font:inherit;letter-spacing:-.02em;cursor:pointer;display:block;text-align:center;text-shadow:none;box-sizing:border-box}
+#loco-companion button:focus-visible{outline:3px solid #1084ff73;outline-offset:2px}
+#loco-options button{text-align:left;border-radius:7px;padding:6px 12px;width:100%;color:inherit}
+#loco-options button:is(:hover,[data-hover],:focus-visible){background:#1677eb;color:white}
+#loco-options .loco-sub{font-size:13px;color:#62636b;margin:5px 10px 3px;padding:0 2px 9px;border-bottom:1px solid #0002}
+#loco-panel{top:56px;left:324px;width:472px;border-radius:20px;background:linear-gradient(#fff,#f0f0f6);text-align:center;overflow:hidden}
+#loco-panel header{display:flex;align-items:center;justify-content:center;position:relative;height:44px;font-size:15px;background:#e9e9edb8;box-shadow:inset 0 -1px #00000014}
+#loco-panel #loco-close{width:15px;height:15px;position:absolute;left:18px;border-radius:50%;background:#ff6058;box-shadow:inset 0 0 0 1px #a200073a;font:600 14px/14px Arial;color:#710304}
+#loco-close::before{content:'';position:absolute;inset:-9px}
+#loco-close span{opacity:0;pointer-events:none}
+#loco-close:is([data-hover],:hover,:focus-visible) span{opacity:1}
+#loco-body{padding:18px 30px 24px}
+#loco-mark{width:54px;height:54px;display:flex;align-items:center;justify-content:center;margin:0 auto 10px;border-radius:14px;background:linear-gradient(145deg,#3c3936,#111013);color:#ffe4a0;box-shadow:inset 0 1px 1px #fff4,0 2px 5px #24132122}
+#loco-title{font:700 24px/1.2 -apple-system,BlinkMacSystemFont,Inter,sans-serif;letter-spacing:-.03em;margin:0 0 7px}
+#loco-note{max-width:382px;margin:0 auto;text-wrap:balance;color:#404048;line-height:1.42}
+#loco-panel #loco-qr{display:block;margin:15px auto 0;width:231px;height:231px;background:white;border-radius:14px;outline:1px solid #0001;image-rendering:pixelated}
+#loco-code{padding:16px 0;margin:20px auto 0;border-radius:12px;background:#e7e6ed;border:1px solid #0001;font:600 21px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.01em;color:#27272e}
+#loco-state{margin:15px auto;font-size:14px;color:#585a61;min-height:19px;font-variant-numeric:tabular-nums}
+#loco-choices{display:flex;gap:11px}
+#loco-choices:has(>button:not([hidden])){margin-top:14px}
+#loco-choices button{flex:1;border-radius:9px;padding:9px 4px;color:#191920;background:white;box-shadow:inset 0 0 0 1px #0001,0 1px 4px #0002;font-size:16px;font-weight:530}
+#loco-choices button:is(:hover,[data-hover]){background:#e6e8ed}
+#loco-choices #loco-decline{color:#c62828}
+#loco-choices :is(#loco-accept,#loco-read){background:linear-gradient(#2a92ff,#0872e3);color:white}
+#loco-choices :is(#loco-accept,#loco-read):is(:hover,[data-hover]){filter:brightness(.94)}
+"##
+}

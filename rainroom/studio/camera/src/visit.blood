@@ -1,0 +1,46 @@
+namespace rainroom.camera
+
+// Each object has a reachable standing point, a yaw, a viewing angle and
+// radius, lens height and the point on the object to look at.
+priv struct Visit {
+    x: f64
+    z: f64
+    face: f64
+    azimuth: f64
+    radius: f64
+    height: f64
+    ax: f64
+    ay: f64
+    az: f64
+}
+priv fn visit(id: u32) -> Visit {
+    match id {
+        6 => Visit { x:1.12,z:7.33,face:-2.92,azimuth:1.92,radius:1.32,height:1.07,ax:1.37,ay:0.28,az:8.37 }
+        7 => Visit { x:-3.62,z:6.7,face:0.85,azimuth:1.17,radius:2.55,height:1.43,ax:-4.55,ay:2.10,az:5.88 }
+        8 => Visit { x:4.10,z:1.25,face:-2.30,azimuth:-0.733,radius:2.88,height:1.37,ax:6.42,ay:1.04,az:3.62 }
+        9 => Visit { x:-2.42,z:6.18,face:0.73,azimuth:-1.00,radius:1.14,height:0.95,ax:-3.42,ay:-0.30,az:5.17 }
+        _ => Visit { x:1.92,z:4.34,face:3.14,azimuth:2.52,radius:2.09,height:1.33,ax:2.57,ay:1.95,az:6.98 }
+    }
+}
+
+priv fn align(angle:f64,target:f64,step:f64) -> f64 {
+    let diff = target-angle
+    let value = angle+limit(std.f64.atan2(std.f64.sin(diff),std.f64.cos(diff)),-step,step)
+    std.f64.atan2(std.f64.sin(value),std.f64.cos(value))
+}
+
+test "every object can be approached from the couch, window and desk" {
+    for id in 6..11 {
+        let j = initial()
+        begin(mut j,true)
+        for from in [5u32,3u32,1u32] {
+            destination(mut j,from,0.0,0.0)
+            settle(mut j)
+            assert room_mode(j)==from
+            destination(mut j,id.to_u32(),0.0,0.0)
+            settle(mut j)
+            assert !blocked(j.x,j.z)
+            assert room_mode(j)==id.to_u32()
+        }
+    }
+}

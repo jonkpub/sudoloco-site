@@ -1,0 +1,98 @@
+namespace studio
+
+// A low, asymmetric cutting for the black vase on the breakfast counter.
+// Coordinates relative to the foot of the vase, in mm. The crown must sit
+// below the line from either shoulder to the cap on a full orbit.
+@derive(std.Json)
+priv struct Cutting {
+    bark: Vec<i64>
+    sage: Vec<i64>
+    jade: Vec<i64>
+    buds: Vec<i64>
+}
+
+priv fn vein(x: f64,y: f64,z: f64) -> [f64;3] { [x,y,z] }
+
+priv fn offset(a: [f64;3],b: [f64;3],s: f64) -> [f64;3] {
+    [a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s]
+}
+
+priv fn ortho(a: [f64;3],b: [f64;3]) -> [f64;3] {
+    let x = a[1]*b[2]-a[2]*b[1]
+    let y = a[2]*b[0]-a[0]*b[2]
+    let z = a[0]*b[1]-a[1]*b[0]
+    let d = std.f64.sqrt(x*x+y*y+z*z)
+    [x/d,y/d,z/d]
+}
+
+priv fn facet(mut dst: Vec<i64>,a: [f64;3],b: [f64;3],c: [f64;3]) {
+    for p in [a,b,c] {
+        for v in p { dst.push(std.f64.round(v*10.0).to_i64()) }
+    }
+}
+
+// A little ridge catches the light down the centre of every folded leaf.
+// A bud uses the same spindle with a shorter, rounder section.
+priv fn petal(mut dst: Vec<i64>,a: [f64;3],d: [f64;3],tilt: f64,w: f64,h: f64) {
+    let u = ortho(d,vein(0.0,tilt,-1.0))
+    let v = ortho(d,u)
+    let centre = offset(a,d,0.44)
+    let tip = offset(a,d,1.0)
+    let ring = [offset(centre,u,w),offset(centre,v,h),offset(centre,u,-w),offset(centre,v,-h)]
+    for i in 0..4 {
+        let p=ring[i]
+        let q=ring[(i+1)%4]
+        facet(mut dst,a,q,p)
+        facet(mut dst,tip,p,q)
+    }
+}
+
+priv fn twig(mut dst: Vec<i64>,a: [f64;3],b: [f64;3],radius: f64) {
+    let d = offset(b,a,-1.0)
+    let u = ortho(d,vein(0.0,0.0,1.0))
+    let v = ortho(d,u)
+    let p = offset(a,u,radius)
+    let q = offset(b,u,radius*0.8)
+    for i in 1..=6 {
+        let angle = i.to_f64()*std.f64.PI/3.0
+        let edge = offset(vein(0.0,0.0,0.0),u,radius*std.f64.cos(angle))
+        let ray = offset(edge,v,radius*std.f64.sin(angle))
+        let t = offset(a,ray,1.0)
+        let s = offset(b,ray,0.8)
+        facet(mut dst,p,t,s)
+        facet(mut dst,p,s,q)
+        facet(mut dst,a,t,p)
+        facet(mut dst,b,q,s)
+        p=t
+        q=s
+    }
+}
+
+priv fn cutting() -> Cutting {
+    let cut=Cutting { bark:[],sage:[],jade:[],buds:[] }
+    let stem=[vein(0.0,389.0,0.0),vein(14.0,579.0,3.0),vein(93.0,684.0,8.0),
+        vein(228.0,754.0,21.0),vein(395.0,771.0,41.0),vein(522.0,817.0,56.0),
+        vein(638.0,882.0,108.0)]
+    for i in 1..stem.len() {
+        twig(mut cut.bark,stem[i-1],stem[i],11.8-i.to_f64()*1.25)
+    }
+    let fork=vein(-116.0,726.0,-31.0)
+    let crown=vein(211.0,882.0,-58.0)
+    twig(mut cut.bark,stem[1],fork,6.5)
+    twig(mut cut.bark,stem[3],crown,5.5)
+    let picks=[fork,crown,stem[2],stem[4],stem[5],stem[6]]
+    for i in 0..picks.len() {
+        let a=picks[i]
+        let side = if i==0 || i==2 { -1.0 } else { 1.0 }
+        let t = i.to_f64()
+        petal(mut cut.sage,a,vein(side*(115.0-5.0*t),86.0+2.0*t,-37.0),-0.62,30.0,10.0)
+        petal(mut cut.jade,a,vein(side*(157.0-7.0*t),-12.0-6.0*t,39.0),0.84,34.0,9.0)
+        if i!=2 && i!=5 {
+            petal(mut cut.jade,a,vein(-35.0*side,74.0,107.0),-0.2,32.0,9.0)
+            let bud=offset(a,vein(-19.0*side,71.0,-28.0),1.0)
+            twig(mut cut.bark,a,bud,3.4)
+            petal(mut cut.buds,bud,vein(-6.0*side,29.0,-5.0),0.2,13.5,13.0)
+        }
+    }
+    cut
+}

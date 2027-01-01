@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="276" viewBox="0 0 144 276">
+  <!-- Recut from the SudoLoco sip-strip label and Rune's unstoppered pairing bottle.
+       The lip is centred at (72,12). No text or system fonts enter the plate. -->
+  <defs>
+    <linearGradient id="glass" x2="1" y2=".06">
+      <stop stop-color="#35261d"/><stop offset=".08" stop-color="#17141a"/>
+      <stop offset=".25" stop-color="#251c18"/><stop offset=".52" stop-color="#0e1012"/>
+      <stop offset=".94" stop-color="#151216"/><stop offset="1" stop-color="#644020"/>
+    </linearGradient>
+    <linearGradient id="anejo" x1="0" y1="0" x2=".15" y2="1">
+      <stop stop-color="#ffcf62"/><stop offset=".42" stop-color="#db781b"/><stop offset="1" stop-color="#8c3817"/>
+    </linearGradient>
+    <path id="body" d="M51 18H93V63C93 80 133 76 133 118L134 244Q133 263 116 264H28Q10 262 10 245L11 117C11 76 51 79 51 63Z"/>
+    <path id="plaque" d="M17 136H37Q46 136 54 126Q72 108 91 126Q99 136 107 136H127L127 226Q71 236 17 226Z"/>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <use href="#body" fill="#110f11" stroke="#110f11" stroke-width="15"/>
+    <use href="#body" fill="url(#glass)" stroke="#fff0d5" stroke-width="5.5"/>
+    <path d="M56 24H88V65C88 83 124 79 126 116V240Q126 255 110 255H32Q17 254 17 240V115C19 89 56 82 56 67Z" fill="url(#anejo)"/>
+    <path d="M57 66C58 80 20 84 17 112Q35 92 49 98T99 100Q114 98 125 113C123 83 87 80 87 66Z" fill="#211718"/>
+    <path d="M21 111C40 92 66 111 91 103Q113 97 124 113" fill="none" stroke="#ffda77" stroke-width="4"/>
+    <path d="M79 63V23M119 121V239Q119 248 98 249H38" fill="none" stroke="#873014" stroke-width="8" opacity=".78"/>
+    <path d="M42 87Q23 96 22 113V146M59 31V62M22 232V240Q23 247 37 248" fill="none" stroke="#fff4ce" stroke-width="5"/>
+    <path d="M51 81L47 83M26 119V134M119 98L124 111M48 249H78" fill="none" stroke="#fff2cd" stroke-width="2.5"/>
+    <path d="M51 45H93V61H51Z" fill="#161419" stroke="#ffcb59" stroke-width="3"/>
+    <path d="M56 53H71M79 53H87" stroke="#efa941" stroke-width="3"/>
+    <path d="M46 9Q72 2 98 9V24Q72 29 46 24Z" fill="#17141a" stroke="#120e10" stroke-width="12"/>
+    <path d="M46 9Q72 2 98 9V24Q72 29 46 24Z" fill="#17141a" stroke="#fff0d5" stroke-width="4.5"/>
+    <ellipse cx="72" cy="11" rx="25" ry="4.8" fill="#8f471d" stroke="#fff0d5" stroke-width="3.4"/>
+    <path d="M59 11Q68 9 81 11" stroke="#ffb638" stroke-width="4"/>
+    <path d="M15 128Q69 121 129 128L129 236Q69 248 15 236Z" fill="#18151a" stroke="#241510" stroke-width="2"/>
+    <use href="#plaque" fill="#151316" stroke="#f1af3f" stroke-width="3"/>
+    <path d="M34 137H44Q52 137 59 129Q72 115 85 129Q92 137 100 137H110" fill="none" stroke="#ffe9bd" stroke-width="2"/>
+    <path d="M54 148H90Q87 155 72 155Q57 155 54 148ZM63 148L68 138Q72 133 76 138L81 148" fill="none" stroke="#ffc055" stroke-width="3"/>
+    <!-- The tall condensed letters on the illustrated bottle. -->
+    <g transform="translate(22 166) scale(1.02 1.29)" fill="none" stroke="#fff1d3" stroke-width="3.25">
+      <path d="M9 2Q8 0 5 0H3Q0 0 0 3V4C0 9 9 5 9 11V12Q9 15 6 15H3Q0 15 0 13
+        M13 0V11Q13 15 17.5 15T22 11V0
+        M26 0V15H30Q35 15 35 10V5Q35 0 30 0Z
+        M43.5 0Q39 0 39 5V10Q39 15 43.5 15T48 10V5Q48 0 43.5 0Z
+        M52 0V15H60
+        M67.5 0Q63 0 63 5V10Q63 15 67.5 15T72 10V5Q72 0 67.5 0Z
+        M85 3Q84 0 80.5 0Q76 0 76 5V10Q76 15 80.5 15Q84 15 85 12
+        M93.5 0Q89 0 89 5V10Q89 15 93.5 15T98 10V5Q98 0 93.5 0Z"/>
+    </g>
+    <path transform="translate(34 195) scale(.93 1.06)" fill="none" stroke="#ffc75b" stroke-width="2.6" d="M0 0H9M4.5 0V12M21 0H13V12H21M13 6H19M29.5 0Q25 0 25 4V8Q25 12 29.5 12T34 8V4Q34 0 29.5 0ZM31 9L35 14M39 0V8Q39 12 43.5 12T48 8V0M53 0V12M59 0V12H66M69 12L73 0H75L79 12M71 8H77"/>
+    <path d="M41 217Q72 221 103 217M24 235Q47 239 61 238M92 237L111 235" stroke="#fbc35e" fill="none" stroke-width="2.6"/>
+    <path d="M103 84L106 97L118 100L106 103L103 117L100 103L88 100L100 97Z" fill="#fff5cb"/>
+  </g>
+</svg>

@@ -1,0 +1,256 @@
+namespace skin
+
+// Model the shallow troughs between metacarpals while the three unused
+// fingers tuck in. The distal index and the watch saddle are independent.
+priv fn knuckles(p: Pin,t: f64) -> Pin {
+    if p.y<=405.0 || p.y>=476.0 || p.z<=810.0 || p.x> -40.0 { return p }
+    let x = -p.x+0.24*(p.y-445.0)
+    let k = t*ramp(p.y,405.0,439.0)*ramp(p.y,476.0,456.0)*ramp(p.z,810.0,829.0)
+    let d = std.f64.min((x-68.0).abs(),std.f64.min((x-89.5).abs(),(x-110.0).abs()))
+    let valley = std.f64.exp(-d*d/21.5)
+    let row = ramp(p.y,426.0,453.0)
+    let ridge = 1.28-3.25*valley
+    pin(p.x,p.y-k*row*(1.8*valley+2.1*ramp(x,111.0,123.0)),p.z+k*ridge)
+}
+
+// Fold the free thumb towards the palm when pointing. Use the thumb
+// saddle's local axes to taper the turn before the index and watch.
+priv fn tuck(p: Pin,t: f64) -> Pin {
+    if p.x< -58.0 || p.y<392.0 || p.y>468.0 { return p }
+    let x = p.x+44.0
+    let y = p.y-400.0
+    let q = 0.64*x+0.768*y
+    let r = -0.768*x+0.64*y
+    let a = p.z-802.0+0.204*q
+    let cut = 0.748*r+0.664*a
+    let angle = 0.28*t*ramp(q,4.0,39.0)*ramp(cut,35.0,17.0)*ramp(r,33.0,20.0)
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    pin(-44.0+c*x-s*y,400.0+s*x+c*y,p.z)
+}
+
+// A far-side control calls for the other hand. In this rig the index and
+// middle finger are separated just beyond y=468. Follow that gap as the
+// fingers splay; a vertical selection cuts through the first phalanx.
+priv fn index_curl(base: Pin,t: f64) -> Pin {
+    let p = tuck(knuckles(base,t),t)
+    if p.y<442.0 || p.z>850.0 { return p }
+    let x = p.x
+    let y = p.y
+    let edge = 1.0-ramp(y,458.0,476.0)
+    let other = ramp(x-0.207*(y-475.0),-60.0+4.0*edge,-60.5-5.0*edge)
+    let first = ramp(y,442.0,484.0)*(1.0-other)
+    let hooked = ramp(y,451.0,474.0)*other
+    let flexed = crook(p,-0.43*t*ramp(y,480.0,508.0)*other,494.0,810.0)
+    let q = crook(flexed,t*(0.34*first-1.12*hooked),461.0,815.0)
+    let angle = -0.09*t*first
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    pin(-49.0+c*(x+49.0)-s*(q.y-461.0),461.0+s*(x+49.0)+c*(q.y-461.0),q.z)
+}
+
+priv fn crook(p: Pin,angle: f64,y: f64,z: f64) -> Pin {
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    pin(p.x,y+c*(p.y-y)-s*(p.z-z),z+s*(p.y-y)+c*(p.z-z))
+}
+
+priv fn left_wrist() -> Pin { pin(-109.0,353.0,813.0) }
+priv fn left_elbow() -> Pin { pin(-221.0,95.0,775.0) }
+priv fn left_shoulder() -> Pin { pin(-180.0,76.0,1060.0) }
+priv const INDEX_SIZE: u64 = 11
+
+@export("index_floats")
+pub fn index_floats(s: Skin) -> u32 {
+    let size: u64 = 0
+    for i in 0..s.count.to_u64() {
+        if s.parts[i].side==SIDE_L { size += s.parts[i].n.to_u64()*INDEX_SIZE }
+    }
+    size.to_u32()
+}
+
+// Fit three samples of the finger curl once. The moving palm is rigid,
+// independent of these local arcs. Two more weights govern the cuff and
+// shoulder. The neutral sample is the same released pose used for typing.
+@export("index_fit")
+pub fn index_fit(s: Skin,mut cache: [f32]) -> bool {
+    if cache.len()!=index_floats(s).to_u64() || cache.len()==0 || s.rest==0 || s.delta==0 { return false }
+    let base: u64 = 0
+    let axis = unit(sub(left_elbow(),left_wrist()))
+    provide { std.Unsafe } {
+        let rest = std.ffi.Ptr.from_raw<f32>(s.rest)
+        let delta = std.ffi.Ptr.from_raw<i16>(s.delta)
+        for i in 0..s.count.to_u64() {
+            let part = s.parts[i]
+            if part.side!=SIDE_L { continue }
+            for j in 0..part.n.to_u64() {
+                let k = part.k.to_u64()+3*j
+                let d = part.base.to_u64()+3*j
+                let p = pin(-1000.0*rest.read_at(k).to_f64()-0.01*delta.read_at(d).to_f64(),
+                    -1000.0*rest.read_at(k+1).to_f64()-0.01*delta.read_at(d+1).to_f64(),
+                    1000.0*rest.read_at(k+2).to_f64()+0.01*delta.read_at(d+2).to_f64())
+                let r = sub(p,left_wrist())
+                let end = index_curl(p,1.0)
+                write_pin(mut cache,base,r)
+                write_pin(mut cache,base+3,sub(end,p))
+                write_pin(mut cache,base+6,sub(index_curl(p,0.5),between(p,end,0.5)))
+                cache[base+9] = ramp(project(r,axis),20.0,128.0).to_f32()
+                cache[base+10] = ramp(p.z-775.0-0.88*(p.y-95.0),-68.0,93.0).to_f32()
+                base += INDEX_SIZE
+            }
+        }
+    }
+    true
+}
+
+priv fn hinge(a: Pin,b: Pin) -> Pin {
+    mul(ortho(a,b),1.0/(1.0+project(a,b)))
+}
+priv fn swung(p: Pin,axis: Pin,k: f64) -> Pin {
+    if k<=0.0 { return p }
+    let q = mul(axis,k)
+    let v = ortho(q,p)
+    add(p,mul(add(v,ortho(q,v)),2.0/(1.0+project(q,q))))
+}
+
+// Rotate along the short arc from the typing frame to the reading frame.
+priv fn point_frame(a: Axes,t: f64) -> Axes {
+    let axis = pin(a.top.z-a.normal.y,a.normal.x-a.right.z,a.right.y-a.top.x)
+    let half = 0.5*std.f64.atan2(std.f64.sqrt(project(axis,axis)),a.right.x+a.top.y+a.normal.z-1.0)
+    let q = mul(unit(axis),std.f64.tan(t*half))
+    Axes { right:swung(pin(1.0,0.0,0.0),q,1.0),
+        top:swung(pin(0.0,1.0,0.0),q,1.0),normal:swung(pin(0.0,0.0,1.0),q,1.0) }
+}
+
+priv struct Pointing {
+    pivot: Pin
+    frame: Axes
+    curl: f64
+    hinge: Pin
+    elbow: Pin
+    bend: Pin
+}
+
+priv fn index_tip() -> Pin { pin(-33.63729,520.96937,798.04044) }
+
+priv fn pointing(x: f64,y: f64,t: f64) -> Pointing {
+    let phone = display(1.115,-0.19,0.0,0.018)
+    // Let the arm do more of a vertical swipe. Less wrist rotation keeps
+    // the folded thumb off the left bezel as the index moves up the glass.
+    let angle = 0.85+0.00073*y
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    let distal = place(phone,pin(c*std.f64.cos(0.56),s*std.f64.cos(0.56),-std.f64.sin(0.56)))
+    let across = place(phone,pin(s,-c,0.0))
+    let goal = cover(Axes { right:across,top:distal,normal:ortho(across,distal) },-0.4)
+    let frame = point_frame(goal,ramp(t,0.0,0.80))
+    // Centroid of the first half millimetre of compressed flesh, in the
+    // curled pattern. Approach from above and to the left of the rail.
+    let tip = index_tip()
+    let dot = add(world(0.243,0.342,1.916),place(phone,pin(x,y,20.36)))
+    let end = sub(dot,place(goal,sub(tip,left_wrist())))
+    let high = std.f64.sin(std.f64.PI*t)
+    let pivot = add(between(left_wrist(),end,t),place(phone,pin(-42.0*high,-10.0*high,110.0*high)))
+    let arm = sub(left_elbow(),left_wrist())
+    let axis = unit(arm)
+    let toward = unit(between(axis,pin(-0.56,-0.72,-0.43),t))
+    let turn = hinge(place(frame,axis),toward)
+    let elbow = swung(place(frame,arm),turn,1.0)
+    let shoulder = swung(place(frame,sub(left_shoulder(),left_wrist())),turn,1.0)
+    let to = unit(sub(sub(left_shoulder(),pivot),elbow))
+    let bend = hinge(unit(sub(shoulder,elbow)),to)
+    Pointing { pivot,frame,curl:ramp(t,0.13,0.90),hinge:turn,elbow,
+        bend:mul(bend,ramp(t,0.0,0.35)) }
+}
+
+priv fn follower(a: Pointing,c: [f32],i: u64) -> Pin {
+    let r = read_pin(c,i)
+    let low = c[i+9].to_f64()
+    let high = c[i+10].to_f64()
+    if low==0.0 {
+        r = add(r,mul(read_pin(c,i+3),a.curl))
+        r = add(r,mul(read_pin(c,i+6),4.0*a.curl*(1.0-a.curl)))
+    }
+    let p = swung(place(a.frame,r),a.hinge,low)
+    if high>0.0 { p = add(a.elbow,swung(sub(p,a.elbow),a.bend,high)) }
+    add(a.pivot,p)
+}
+
+// The watch uses the exact same rigid change of basis as the wrist. The
+// model is in metres with its first two axes reversed from pattern space.
+priv fn index_watch(a: Pointing,mut out: [f64]) {
+    for j in 0..4 {
+        let i = j*4
+        let p = pin(-out[i],-out[i+1],out[i+2])
+        if j==3 { p = sub(p,mul(left_wrist(),0.001)) }
+        p = place(a.frame,p)
+        if j==3 { p = add(p,mul(a.pivot,0.001)) }
+        out[i] = -p.x
+        out[i+1] = -p.y
+        out[i+2] = p.z
+    }
+}
+
+@export("index_pose")
+pub fn index_pose(mut s: Skin,pattern: [f32],phase: f64,mut watch: [f64]) -> u32 {
+    if watch.len()<16 || !(phase>=0.0 && phase<=1.0) || pattern.len()!=index_floats(s).to_u64() || s.pos==0 { return 0 }
+    let t = s.finger.amount*ramp(phase,0.855,1.0)
+    if t==0.0 {
+        if s.pointing { s.bound=false }
+        s.pointing=false
+        return 1
+    }
+    let a = pointing(s.finger.x,s.finger.y,t)
+    s.pointing = true
+    index_watch(a,mut watch)
+    let k: u64 = 0
+    provide { std.Unsafe } {
+        let dst = std.ffi.MutPtr.from_raw<f32>(s.pos)
+        for i in 0..s.count.to_u64() {
+            let part = s.parts[i]
+            if part.side!=SIDE_L { continue }
+            for j in 0..part.n.to_u64() {
+                let p = follower(a,pattern,k)
+                let v = part.k.to_u64()+3*j
+                dst.write_at(v,(-0.001*p.x).to_f32())
+                dst.write_at(v+1,(-0.001*p.y).to_f32())
+                dst.write_at(v+2,(0.001*p.z).to_f32())
+                k += INDEX_SIZE
+            }
+        }
+    }
+    2
+}
+
+test "the pointing hand folds its thumb without moving the index or watch" {
+    let saddle = pin(-44.0,400.0,802.0)
+    let tip = pin(-15.0,449.0,793.0)
+    let from = sub(tip,saddle)
+    let to = sub(tuck(tip,1.0),saddle)
+    assert to.x<from.x-12.0 && to.y>from.y && to.z==from.z
+    assert (project(from,from)-project(to,to)).abs()<1e-8
+    for p in [tip,saddle,left_wrist(),pin(-33.63729,520.96937,798.04044)] {
+        let start = sub(tuck(p,0.0),p)
+        assert project(start,start)<1e-10
+        if p.y!=tip.y {
+            let end = sub(tuck(p,1.0),p)
+            assert project(end,end)<1e-10
+        }
+    }
+}
+
+test "index rotation preserves the palm and registers the pad at opposite corners" {
+    for y in [-94.0f64,0.0,94.0] {
+        let touch = pointing(-43.0,y,1.0)
+        let p = pin(-33.63729,520.96937,798.04044)
+        let a = add(touch.pivot,place(touch.frame,sub(p,left_wrist())))
+        let b = add(world(0.243,0.342,1.916),place(display(1.115,-0.19,0.0,0.018),pin(-43.0,y,20.36)))
+        assert project(sub(a,b),sub(a,b))<0.000001
+        for i in 0..33 {
+            let f = pointing(0.0,y,i.to_f64()/32.0)
+            assert (project(f.frame.right,f.frame.right)-1.0).abs()<0.00000001
+            assert project(f.hinge,f.hinge)<2.0
+            assert project(f.bend,f.bend)<4.0
+        }
+    }
+}

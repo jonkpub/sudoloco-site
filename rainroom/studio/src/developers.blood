@@ -1,0 +1,177 @@
+namespace studio
+
+priv fn developers() -> str {
+    manual(Manual {
+        path: "/developers/",
+        title: "Build from source",
+        summary: "Render the phone UI with sample data, run the web app locally or trace a request through the Rust workspace.",
+        intro: r##"
+        <p>Start with a local test. You can explore the interface and protocol without installing services, changing PAM or deploying a Worker.</p>
+        <div class="shortcuts"><a href="#preview">Render the UI ↓</a><a href="#web">Run the PWA ↓</a><a href="/developers/cli/">CLI reference →</a></div>
+        "##,
+        sections: [
+            Section {
+                id: "checkout", heading: "Get the source",
+                body: r##"
+                <p>These examples follow the <a href="https://github.com/jonkpub/sudoloco/tree/dev">public dev branch ↗</a>. Start with Git, stable Rust with edition 2024 support, a native compiler and Python 3.11+ for <code>tomllib</code>. Use Node 24+ for the browser and Worker tests.</p>
+                <pre><code>git clone --branch dev https://github.com/jonkpub/sudoloco.git
+cd sudoloco
+python3 scripts/check-anomaly-pins.py
+cargo test --locked -p sudoloco-protocol</code></pre>
+                <p>The pin check verifies the Rune and PsychoScript revisions and the wasm-bindgen version against the lockfile. The protocol tests exercise the shared message types. If either fails, check your revision before changing any dependency.</p>
+                "##,
+            },
+            Section {
+                id: "preview", heading: "Render the phone UI",
+                body: """
+                <p>Use the native Rune preview to inspect a layout without a paired device. Run from the repository root on a system with a compatible graphics backend.</p>
+                <pre><code>cargo run --locked -p sudoloco-app --bin headless_preview -- feed setup audit shell</code></pre>
+                <div class="illustrated">
+                  <div>
+                    <p>Open <code>target/preview/feed.png</code> and <code>feed.tree.txt</code> to compare the pixels with the element tree. Each named scene produces a matching pair of files.</p>
+                    <p>After the <code>--</code> separator, add <code>--iphone</code> to test safe areas or <code>--iphone --landscape</code> for a rotated phone. Set <code>SUDOLOCO_THEME=dark</code> for dark mode.</p>
+                    <p>The preview uses fixtures. Physical passkeys, camera permissions, reconnection and background alerts need <a href="https://github.com/jonkpub/sudoloco/blob/dev/docs/DEVICE-CHECK.md">their own device checks ↗</a>.</p>
+                  </div>
+                  ${guide_screen("shell", "Quick Shell")}
+                </div>
+                """,
+            },
+            Section {
+                id: "web", heading: "Run the web app",
+                body: r##"
+                <p>The phone app is an installable progressive web app (PWA). Use the WebAssembly target and the exact wasm-bindgen CLI version pinned by the checkout. These commands install development tools in your Rust environment. macOS builds also need LLVM with <code>llvm-ar</code>.</p>
+                <pre><code>rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+./scripts/build-web.sh --dev --serve</code></pre>
+                <p>Open <code>http://localhost:8000</code> on the same computer. Check that setup loads. The server binds to loopback. Stop it with <kbd>Ctrl</kbd> + <kbd>C</kbd>.</p>
+                <h3>For a phone on another device</h3>
+                <p>Run <code>./scripts/build-web.sh</code> for the release bundle. Serve only the contents of <code>dist/web/</code> from a dedicated HTTPS origin you control. The browser must trust its certificate. Keep configuration, build logs and the rest of the checkout private.</p>
+                <p>Use that same hostname for the host’s passkey relying party ID. Test direct pairing with the app open before adding optional push delivery. See <a href="/docs/#setup">host setup</a> and the <a href="https://github.com/jonkpub/sudoloco/blob/dev/worker/README.md">hub API and setup guide ↗</a>.</p>
+                "##,
+            },
+            Section {
+                id: "architecture", heading: "Trace a request",
+                body: r##"
+                <p>Follow a Linux request through four parts of the workspace. Each link opens the implementation on <code>dev</code>.</p>
+                <ol class="pipeline">
+                  <li><a href="https://github.com/jonkpub/sudoloco/tree/dev/crates/pam-helper">PAM helper ↗</a><p>The system calls <code>sudoloco-pam</code>. It sends the request to the host daemon over a local socket.</p></li>
+                  <li><a href="https://github.com/jonkpub/sudoloco/tree/dev/crates/daemon">Host daemon ↗</a><p><code>loco</code> checks the host state and eligible peers. Live traffic runs through iroh. The optional hub can send a wake notification.</p></li>
+                  <li><a href="https://github.com/jonkpub/sudoloco/tree/dev/crates/app">Phone interface ↗</a><p>Rune renders the request. The phone sends a decision, with a WebAuthn assertion for approval. <a href="https://github.com/jonkpub/sudoloco/tree/dev/crates/protocol">Protocol types ↗</a> define the messages.</p></li>
+                  <li><a href="https://github.com/jonkpub/sudoloco/blob/dev/crates/daemon/src/webauthn.rs">Host verification ↗</a><p>The host verifies the response and records the outcome. PAM handles local fallback when remote authorization fails.</p></li>
+                </ol>
+                <p>For desktop context see <a href="https://github.com/jonkpub/sudoloco/tree/dev/crates/agent">the agent ↗</a>. For rules see <a href="https://github.com/jonkpub/sudoloco/tree/dev/crates/policy">the PsychoScript policy crate ↗</a>. The <a href="/security/#network">security model</a> covers which data crosses each connection.</p>
+                "##,
+            },
+            Section {
+                id: "tests", heading: "Test a change",
+                body: r##"
+                <p>Start in the repository root. Choose the smallest check covering your change, then run the wider checks in <a href="https://github.com/jonkpub/sudoloco/blob/dev/HACKING.md">HACKING.md ↗</a>.</p>
+                <h3>Host and policy</h3>
+                <pre><code>cargo test --locked -p sudoloco-daemon -p sudoloco-policy
+cargo build --locked -p sudoloco-daemon --bin loco
+./target/debug/loco --help</code></pre>
+                <p>The package is <code>sudoloco-daemon</code>. Its executable is <code>loco</code>. You can read <a href="/developers/cli/">command help</a> without starting a daemon.</p>
+                <h3>Phone and browser bridge</h3>
+                <pre><code>cargo test --locked -p sudoloco-app
+node --test scripts/browser-bridge.test.mjs scripts/notification-runtime.test.mjs scripts/push-frame.test.mjs scripts/sandbox-results.test.mjs</code></pre>
+                <h3>Optional hub</h3>
+                <pre><code>(cd worker &amp;&amp; npm ci &amp;&amp; npm run typecheck &amp;&amp; npm test)</code></pre>
+                <p>Use disposable test profiles. Keep real grants and device keys out of fixtures and screenshots.</p>
+                "##,
+            },
+            Section {
+                id: "contribute", heading: "Contribute",
+                body: r##"
+                <p>Start with a small reproducible case. In your change, explain the expected result, what happens on timeout or denial, which trust boundaries change and the checks you ran. Use synthetic data for any visual evidence.</p>
+                <p>Read <a href="https://github.com/jonkpub/sudoloco/blob/dev/CONTRIBUTING.md">the contribution guide ↗</a> and <a href="https://github.com/jonkpub/sudoloco/blob/dev/ARCHITECTURE.md">architecture notes ↗</a>. Send security issues through the <a href="/security/#report">private reporting process</a>.</p>
+                "##,
+            },
+        ],
+        next: r#"<a href="/developers/cli/">CLI reference →</a><a href="/security/">Security model →</a>"#,
+    })
+}
+
+priv fn cli_reference() -> str {
+    manual(Manual {
+        path: "/developers/cli/",
+        title: "CLI reference",
+        summary: "Use loco to inspect a host, create a pairing invitation and manage access from a trusted terminal.",
+        intro: r##"
+        <div class="notice"><strong>Scope:</strong> Commands below target an installed Linux test host unless stated otherwise. Run <code>loco --help</code> or <code>loco &lt;command&gt; --help</code> to check your build. The Mac menu-bar app has a separate profile.</div>
+        "##,
+        sections: [
+            Section {
+                id: "status", heading: "Read host status",
+                body: r##"
+                <pre><code>sudo loco status
+sudo loco status --json</code></pre>
+                <p>Reads the saved state without starting another daemon. Use the JSON form for scripts. Check service health separately with <code>systemctl is-active sudoloco.service</code>.</p>
+                <dl class="facts">
+                  <dt><code>initialized</code></dt><dd>Whether the host has a saved identity.</dd>
+                  <dt><code>disarmed</code></dt><dd>When true, remote sudo approvals are disabled.</dd>
+                  <dt><code>active_pairing</code></dt><dd>An invitation exists. This alone does not indicate a paired phone.</dd>
+                  <dt><code>paired_peers</code></dt><dd>Saved devices with full peer node IDs, <code>webauthn_enrolled</code> and capabilities. Keep the output private.</dd>
+                  <dt><code>audit_seq</code></dt><dd>Latest saved audit sequence. Check the corresponding signed entries in the phone’s Audit view.</dd>
+                </dl>
+                "##,
+            },
+            Section {
+                id: "pair", heading: "Pair or rotate a code",
+                body: r##"
+                <h3><code>sudo loco pair</code></h3>
+                <p>Issues a new single-use invitation. If a daemon is already serving, it prints the invitation for that daemon. Otherwise it starts a foreground host and keeps serving after pairing.</p>
+                <h3><code>sudo loco qr</code></h3>
+                <p>Rotates the invitation without starting a long-running daemon. The previous code stops working. The host must be running to finish pairing.</p>
+                <div class="notice warning"><strong>Private output.</strong> The QR image, URL and JSON can contain a live pairing token. Keep them out of recordings and logs. Verify the full matching fingerprint independently on the host.</div>
+                "##,
+            },
+            Section {
+                id: "toggle", heading: "Pause sharing",
+                body: r##"
+                <p>Each command changes one setting. Use the lines you need, then inspect the status. The toggle command prints the updated state.</p>
+                <pre><code>sudo loco toggle --armed false
+sudo loco toggle --forward false
+sudo loco toggle --screenshots off</code></pre>
+                <p><code>--armed</code> controls remote sudo, <code>--forward</code> controls desktop notifications and <code>--screenshots</code> controls request context. Disarming sudo does not close an existing terminal or revoke a device.</p>
+                "##,
+            },
+            Section {
+                id: "revoke", heading: "Revoke a phone",
+                body: r##"
+                <p>Use a trusted local terminal and keep the daemon running. Match the device name and full 64-character <code>peer_node_id</code> in status. Replace <code>NODE_ID</code> below with that device ID. Do not use the host’s own node ID.</p>
+                <pre><code>sudo loco revoke NODE_ID
+sudo loco status</code></pre>
+                <p>Confirm the peer is absent. Revocation removes the direct pairing. An operator using the optional hub must separately retire old push subscriptions and rotate the shared phone credential.</p>
+                <h3>macOS user mode</h3>
+                <p>The menu bar lists devices. For a running app using the default user profile, use its bundled <code>loco</code> as the same Mac user, without sudo. Check the profile and peer before revoking. Stop if the saved identity differs or a custom profile is active.</p>
+                <pre><code>bin=/Applications/SudoLoco.app/Contents/MacOS
+"$bin/SudoLoco" status
+SUDOLOCO_DATA_DIR="$HOME/.local/share/sudoloco" "$bin/loco" status</code></pre>
+                <p>Only when both status checks identify the same host and phone:</p>
+                <pre><code>SUDOLOCO_DATA_DIR="$HOME/.local/share/sudoloco" "$bin/loco" revoke NODE_ID
+"$bin/SudoLoco" status</code></pre>
+                "##,
+            },
+            Section {
+                id: "leases", heading: "Inspect secret leases",
+                body: r##"
+                <p>On a Linux test host with the optional <a href="/security/#vault">Deadbolt bridge</a>, a lease tracks time-limited access to a secret. Use a trusted terminal to list active leases. Treat the references, requester names and reasons as private.</p>
+                <pre><code>sudo loco secret-leases</code></pre>
+                <p>To end one lease, match the reference and requester first. Replace <code>LEASE_ID</code> with the ID from the first column. Revocation can stop a supervised process. Check the list again.</p>
+                <pre><code>sudo loco secret-revoke LEASE_ID
+sudo loco secret-leases</code></pre>
+                <p>Ending a lease leaves the phone paired. If the phone is lost, also <a href="#revoke">revoke the device</a>.</p>
+                "##,
+            },
+            Section {
+                id: "more", heading: "Other commands",
+                body: r##"
+                <p><code>loco serve</code> runs the daemon. <code>loco vm-gate</code> pauses a PsychoScript program for review. Keep credentials out of arguments, shell history and logs.</p>
+                <p><code>reset</code> destroys the saved identity and all pairings. To remove a single phone, use <code>revoke</code>.</p>
+                <p><a href="https://github.com/jonkpub/sudoloco/blob/dev/crates/daemon/src/main.rs">Full command definitions on GitHub ↗</a></p>
+                "##,
+            },
+        ],
+        next: r#"<a href="/developers/">Build from source →</a><a href="/docs/troubleshooting/">Troubleshooting →</a>"#,
+    })
+}

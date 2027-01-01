@@ -1,0 +1,538 @@
+namespace prints
+
+// Shared drawing kit for the two Rain Room prints: deterministic noise,
+// hand-drawn Catmull-Rom contours, pure-vector SVG emission, halftone screens
+// and paper grain. Everything is vector so the plates rasterize identically in
+// any engine (librsvg, resvg, browsers) with no filters or fonts.
+
+priv const W: f64 = 880.0
+priv const H: f64 = 1200.0
+priv const TAU: f64 = 6.283185307179586
+
+priv const INK: str = "#1F1B1C"
+priv const CREAM: str = "#F5E9CE"
+priv const PAPER: str = "#F1E2C4"
+priv const VERM: str = "#E6502A"
+priv const VERM_DEEP: str = "#B93A1E"
+priv const ORANGE: str = "#F07B33"
+priv const YELLOW: str = "#F4BE3A"
+priv const YELLOW_DEEP: str = "#D98E26"
+priv const CYAN: str = "#86B9BE"
+priv const CYAN_DEEP: str = "#5D98A1"
+priv const SAGE: str = "#A2B18F"
+priv const SAGE_DEEP: str = "#7D9371"
+priv const NIGHT: str = "#22394A"
+priv const DUSK: str = "#3A6276"
+
+@derive(Copy)
+priv struct Pt {
+    x: f64
+    y: f64
+}
+
+@derive(Copy)
+priv struct Rng {
+    s: u64
+}
+
+priv fn pt(x: f64, y: f64) -> Pt {
+    Pt { x: x, y: y }
+}
+
+// ---- numbers ---------------------------------------------------------------
+
+priv fn absf(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+priv fn clampf(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+priv fn fx(x: f64, digits: u64) -> str {
+    let lim = if digits == 1 { 0.05 } else if digits == 2 { 0.005 } else { 0.0005 }
+    let v = if absf(x) < lim { 0.0 } else { x }
+    std.text.fmt_f64_fixed(v, digits)
+}
+
+priv fn n1(x: f64) -> str {
+    fx(x, 1)
+}
+
+priv fn n2(x: f64) -> str {
+    fx(x, 2)
+}
+
+priv fn n3(x: f64) -> str {
+    fx(x, 3)
+}
+
+// ---- deterministic noise (xorshift64) --------------------------------------
+
+priv fn rng(seed: u64) -> Rng {
+    let s = if seed == 0u64 { 0x9E3779B97F4A7C15u64 } else { seed }
+    Rng { s: s }
+}
+
+priv fn rnd(mut r: Rng) -> f64 {
+    r.s = r.s ^ (r.s << 13u64)
+    r.s = r.s ^ (r.s >> 7u64)
+    r.s = r.s ^ (r.s << 17u64)
+    let v = (r.s >> 11u64).to_f64() * 1.1102230246251565e-16
+    v
+}
+
+priv fn rr(mut r: Rng, lo: f64, hi: f64) -> f64 {
+    lo + (hi - lo) * rnd(mut r)
+}
+
+// ---- coordinate specs ------------------------------------------------------
+// Compact art coordinates: "x,y x,y ..." so the plate files read like drawings.
+
+priv fn parse_pt(tok: str) -> Pt {
+    let parts = tok.split(",")
+    if parts.len() < 2 {
+        return pt(0.0, 0.0)
+    }
+    let x = std.num.parse_f64(parts[0].trim()) ?? 0.0
+    let y = std.num.parse_f64(parts[1].trim()) ?? 0.0
+    pt(x, y)
+}
+
+priv fn pts(spec: str) -> Vec<Pt> {
+    let v = Vec.new<Pt>()
+    for tok in spec.split(" ") {
+        let t = tok.trim()
+        if !t.is_empty() {
+            v.push(parse_pt(t))
+        }
+    }
+    v
+}
+
+priv fn fnum(s: str) -> f64 {
+    std.num.parse_f64(s.trim()) ?? 0.0
+}
+
+priv fn p1(x: f64, y: f64) -> str {
+    "${n1(x)},${n1(y)}"
+}
+// ---- path builders ---------------------------------------------------------
+
+priv fn poly_d(p: [Pt], closed: bool) -> str {
+    let s = "M ${n2(p[0].x)} ${n2(p[0].y)}"
+    for i in 1..p.len() {
+        s.push(" L ${n2(p[i].x)} ${n2(p[i].y)}")
+    }
+    if closed {
+        s.push(" Z")
+    }
+    s
+}
+
+priv fn curve_d(p: [Pt], closed: bool) -> str {
+    let n = p.len()
+    let s = "M ${n2(p[0].x)} ${n2(p[0].y)}"
+    if n < 2 {
+        return s
+    }
+    if n == 2 {
+        s.push(" L ${n2(p[1].x)} ${n2(p[1].y)}")
+        if closed {
+            s.push(" Z")
+        }
+        return s
+    }
+    let segs = if closed { n } else { n - 1 }
+    for i in 0..segs {
+        let p0 = p[i]
+        let p1 = p[(i + 1) % n]
+        let pp = if i == 0 {
+            if closed { p[n - 1] } else { p0 }
+        } else {
+            p[i - 1]
+        }
+        let pn = if i + 2 < n {
+            p[i + 2]
+        } else if closed {
+            p[(i + 2) % n]
+        } else {
+            p1
+        }
+        let c1x = p0.x + (p1.x - pp.x) / 6.0
+        let c1y = p0.y + (p1.y - pp.y) / 6.0
+        let c2x = p1.x - (pn.x - p0.x) / 6.0
+        let c2y = p1.y - (pn.y - p0.y) / 6.0
+        s.push(" C ${n2(c1x)} ${n2(c1y)} ${n2(c2x)} ${n2(c2y)} ${n2(p1.x)} ${n2(p1.y)}")
+    }
+    if closed {
+        s.push(" Z")
+    }
+    s
+}
+
+/// Closed smooth hand-drawn contour through "x,y x,y ..." points.
+priv fn smooth(spec: str) -> str {
+    curve_d(pts(spec), true)
+}
+
+/// Open smooth hand-drawn stroke through "x,y x,y ..." points.
+priv fn stream(spec: str) -> str {
+    curve_d(pts(spec), false)
+}
+
+/// Closed straight polygon through "x,y x,y ..." points.
+priv fn shape_poly(spec: str) -> str {
+    poly_d(pts(spec), true)
+}
+
+/// Open straight polyline through "x,y x,y ..." points.
+priv fn line_poly(spec: str) -> str {
+    poly_d(pts(spec), false)
+}
+
+priv fn ellipse_d(cx: f64, cy: f64, rx: f64, ry: f64) -> str {
+    "M ${n2(cx - rx)} ${n2(cy)} A ${n2(rx)} ${n2(ry)} 0 1 0 ${n2(cx + rx)} ${n2(cy)} A ${n2(rx)} ${n2(ry)} 0 1 0 ${n2(cx - rx)} ${n2(cy)} Z"
+}
+
+/// Wobbly hand-drawn oval.
+priv fn blob_d(cx: f64, cy: f64, rx: f64, ry: f64, wob: f64, n: u64, seed: u64) -> str {
+    let r = rng(seed)
+    let v = Vec.new<Pt>()
+    let rot = rr(mut r, 0.0, TAU)
+    let k = TAU / n.to_f64()
+    for i in 0..n {
+        let a = rot + k * i.to_f64() + rr(mut r, -0.28, 0.28) * k
+        let m = 1.0 + rr(mut r, -wob, wob)
+        v.push(pt(cx + std.f64.cos(a) * rx * m, cy + std.f64.sin(a) * ry * m))
+    }
+    curve_d(v, true)
+}
+
+/// Sampled arc as a smooth open stroke.
+priv fn arc_d(cx: f64, cy: f64, rx: f64, ry: f64, a0_deg: f64, a1_deg: f64, n: u64) -> str {
+    let v = Vec.new<Pt>()
+    let a0 = a0_deg * TAU / 360.0
+    let a1 = a1_deg * TAU / 360.0
+    for i in 0..=n {
+        let t = i.to_f64() / n.to_f64()
+        let a = a0 + (a1 - a0) * t
+        v.push(pt(cx + std.f64.cos(a) * rx, cy + std.f64.sin(a) * ry))
+    }
+    curve_d(v, false)
+}
+
+/// Midcentury sparkle / starburst: concave star with `spikes` points.
+priv fn sparkle_d(cx: f64, cy: f64, r: f64, pinch: f64, spikes: u64, rot_deg: f64) -> str {
+    let a0 = rot_deg * TAU / 360.0
+    let step = TAU / spikes.to_f64()
+    let s = "M ${n1(cx + r * std.f64.cos(a0))} ${n1(cy + r * std.f64.sin(a0))}"
+    for k in 0..spikes {
+        let a = a0 + step * k.to_f64()
+        let b = a + step * 0.5
+        let c = a + step
+        let ix = cx + r * pinch * std.f64.cos(b)
+        let iy = cy + r * pinch * std.f64.sin(b)
+        let ex = cx + r * std.f64.cos(c)
+        let ey = cy + r * std.f64.sin(c)
+        s.push(" Q ${n1(ix)} ${n1(iy)} ${n1(ex)} ${n1(ey)}")
+    }
+    s.push(" Z")
+    s
+}
+
+/// Straight five-point star polygons for pillows and charms.
+priv fn star_d(cx: f64, cy: f64, ro: f64, ri: f64, rot_deg: f64) -> str {
+    let v = Vec.new<Pt>()
+    let a0 = rot_deg * TAU / 360.0
+    for k in 0..10 {
+        let a = a0 + TAU * k.to_f64() / 10.0
+        let rad = if k % 2 == 0 { ro } else { ri }
+        v.push(pt(cx + rad * std.f64.cos(a), cy + rad * std.f64.sin(a)))
+    }
+    poly_d(v, true)
+}
+
+// ---- crescent moons --------------------------------------------------------
+// A hand-cut crescent: outer radius r, body fraction f (0.25..0.65), rotated
+// clockwise in degrees. Local top tip sits at (-x, -y) before rotation.
+
+@derive(Copy)
+priv struct Crescent {
+    r: f64
+    dx: f64
+    ri: f64
+    x: f64
+    y: f64
+}
+
+priv fn crescent_geom(r: f64, f: f64) -> Crescent {
+    let ri = 0.95 * r
+    let dx = (f - 0.05) * r
+    let x = (r * r - ri * ri + dx * dx) / (2.0 * dx)
+    let y = std.f64.sqrt(std.f64.max(r * r - x * x, 0.0))
+    Crescent { r: r, dx: dx, ri: ri, x: x, y: y }
+}
+
+priv fn rot_xy(x: f64, y: f64, deg: f64) -> Pt {
+    let a = deg * TAU / 360.0
+    let c = std.f64.cos(a)
+    let s = std.f64.sin(a)
+    pt(x * c - y * s, x * s + y * c)
+}
+
+/// Crescent centered at (cx, cy) with top tip at (px, py) + slack.
+priv fn crescent_center_for_tip(px: f64, py: f64, r: f64, f: f64, rot_deg: f64, slack: f64) -> Pt {
+    let g = crescent_geom(r, f)
+    let tip = rot_xy(-g.x, -g.y, rot_deg)
+    pt(px - tip.x, py + slack - tip.y)
+}
+
+priv fn crescent_at(cx: f64, cy: f64, r: f64, f: f64, rot_deg: f64, n: u64) -> str {
+    let g = crescent_geom(r, f)
+    let v = Vec.new<Pt>()
+    let tho = std.f64.atan2(g.y, g.x)
+    let thi = std.f64.atan2(g.y, g.x - g.dx)
+    for i in 0..=n {
+        let t = i.to_f64() / n.to_f64()
+        let a = tho + (TAU - 2.0 * tho) * t
+        let q = rot_xy(std.f64.cos(a) * g.r, std.f64.sin(a) * g.r, rot_deg)
+        v.push(pt(cx + q.x, cy + q.y))
+    }
+    for i in 1..n {
+        let t = i.to_f64() / n.to_f64()
+        let a = (TAU - thi) - (TAU - 2.0 * thi) * t
+        let q = rot_xy(g.dx + std.f64.cos(a) * g.ri, std.f64.sin(a) * g.ri, rot_deg)
+        v.push(pt(cx + q.x, cy + q.y))
+    }
+    curve_d(v, true)
+}
+
+/// Crescent whose local top tip lands on a peg at (px, py).
+priv fn crescent_pegged(px: f64, py: f64, r: f64, f: f64, rot_deg: f64, slack: f64, n: u64) -> str {
+    let c = crescent_center_for_tip(px, py, r, f, rot_deg, slack)
+    crescent_at(c.x, c.y, r, f, rot_deg, n)
+}
+
+// ---- SVG emitters ----------------------------------------------------------
+// The plate body lives inside one group that carries the ink stroke, so a
+// filled shape simply omits stroke; flat / screenprinted marks say stroke="none".
+
+priv fn fill_only(mut out: str, d: str, fill: str) {
+    out.push("<path d=\"${d}\" fill=\"${fill}\" stroke=\"none\"/>")
+}
+
+priv fn fill_op(mut out: str, d: str, fill: str, op: f64) {
+    out.push("<path d=\"${d}\" fill=\"${fill}\" stroke=\"none\" fill-opacity=\"${n2(op)}\"/>")
+}
+
+priv fn shape(mut out: str, d: str, fill: str) {
+    out.push("<path d=\"${d}\" fill=\"${fill}\"/>")
+}
+
+priv fn shape_op(mut out: str, d: str, fill: str, op: f64) {
+    out.push("<path d=\"${d}\" fill=\"${fill}\" fill-opacity=\"${n2(op)}\"/>")
+}
+
+priv fn shape_w(mut out: str, d: str, fill: str, w: f64) {
+    out.push("<path d=\"${d}\" fill=\"${fill}\" stroke-width=\"${n1(w)}\"/>")
+}
+
+priv fn shape_tf(mut out: str, tf: str, d: str, fill: str) {
+    out.push("<path d=\"${d}\" fill=\"${fill}\" transform=\"${tf}\"/>")
+}
+
+priv fn shape_tf_op(mut out: str, tf: str, d: str, fill: str, op: f64) {
+    out.push("<path d=\"${d}\" fill=\"${fill}\" fill-opacity=\"${n2(op)}\" transform=\"${tf}\"/>")
+}
+
+priv fn stroke_only(mut out: str, d: str) {
+    out.push("<path d=\"${d}\" fill=\"none\"/>")
+}
+
+priv fn stroke_w(mut out: str, d: str, w: f64) {
+    if absf(w - 3.4) < 0.01 {
+        out.push("<path d=\"${d}\" fill=\"none\"/>")
+    } else {
+        out.push("<path d=\"${d}\" fill=\"none\" stroke-width=\"${n1(w)}\"/>")
+    }
+}
+
+priv fn stroke_cw(mut out: str, d: str, w: f64, color: str) {
+    out.push("<path d=\"${d}\" fill=\"none\" stroke=\"${color}\" stroke-width=\"${n1(w)}\"/>")
+}
+
+priv fn stroke_cwo(mut out: str, d: str, w: f64, color: str, op: f64) {
+    out.push("<path d=\"${d}\" fill=\"none\" stroke=\"${color}\" stroke-width=\"${n1(w)}\" stroke-opacity=\"${n2(op)}\"/>")
+}
+
+priv fn open_tf(mut out: str, tf: str) {
+    out.push("<g transform=\"${tf}\">")
+}
+
+priv fn close_g(mut out: str) {
+    out.push("</g>")
+}
+
+priv fn clip_add(mut defs: str, id: str, d: str) {
+    defs.push("<clipPath id=\"${id}\"><path d=\"${d}\"/></clipPath>")
+}
+
+// ---- halftone screens ------------------------------------------------------
+// Hex-packed dots rotated by angle_deg and clipped to a clipPath. Dot radius
+// interpolates linearly along the axis (gx0,gy0) -> (gx1,gy1).
+
+priv fn halftone(mut out: str, clip_id: str, bx0: f64, by0: f64, bx1: f64, by1: f64, step: f64, angle_deg: f64, gx0: f64, gy0: f64, gx1: f64, gy1: f64, ra: f64, rb: f64, color: str, op: f64) {
+    let cx = (bx0 + bx1) * 0.5
+    let cy = (by0 + by1) * 0.5
+    let a = angle_deg * TAU / 360.0
+    let ca = std.f64.cos(a)
+    let sa = std.f64.sin(a)
+    let span = std.f64.max(bx1 - bx0, by1 - by0)
+    let m = (span / step * 0.5).to_u64() + 3
+    let dxa = gx1 - gx0
+    let dya = gy1 - gy0
+    let len2 = std.f64.max(dxa * dxa + dya * dya, 0.0001)
+    let open = false
+    for jj in 0..(2 * m + 1) {
+        let j = jj.to_f64() - m.to_f64()
+        let v = j * step
+        let odd = if jj % 2 == 1 { 0.5 } else { 0.0 }
+        for ii in 0..(2 * m + 1) {
+            let i = ii.to_f64() - m.to_f64()
+            let u = (i + odd) * step
+            let x = cx + u * ca - v * sa
+            let y = cy + u * sa + v * ca
+            if x >= bx0 && x <= bx1 && y >= by0 && y <= by1 {
+                let t = clampf(((x - gx0) * dxa + (y - gy0) * dya) / len2, 0.0, 1.0)
+                let rad = ra + (rb - ra) * t
+                if rad >= 0.38 {
+                    if !open {
+                        out.push("<g clip-path=\"url(#${clip_id})\" fill=\"${color}\" fill-opacity=\"${n2(op)}\" stroke=\"none\">")
+                        open = true
+                    }
+                    out.push("<circle cx=\"${n1(x)}\" cy=\"${n1(y)}\" r=\"${n1(rad)}\"/>")
+                }
+            }
+        }
+    }
+    if open {
+        out.push("</g>")
+    }
+}
+
+// ---- paper grain and print wear --------------------------------------------
+
+priv fn dust_group(mut out: str, mut r: Rng, count: u64, fill: str, op: f64, rmin: f64, rmax: f64) {
+    out.push("<g fill=\"${fill}\" fill-opacity=\"${n2(op)}\" stroke=\"none\">")
+    for _ in 0..count {
+        let x = rr(mut r, 1.0, W - 1.0)
+        let y = rr(mut r, 1.0, H - 1.0)
+        let rad = rr(mut r, rmin, rmax)
+        out.push("<circle cx=\"${n1(x)}\" cy=\"${n1(y)}\" r=\"${n1(rad)}\"/>")
+    }
+    out.push("</g>")
+}
+
+/// Full-plate grain: absorbed ink dust, paper showing through, roller marks
+/// and a few heavier flecks. Deterministic and seeded per plate.
+priv fn grain_overlay(mut out: str, seed: u64) {
+    let r = rng(seed)
+    dust_group(mut out, mut r, 950, INK, 0.09, 0.5, 1.4)
+    dust_group(mut out, mut r, 380, INK, 0.20, 0.5, 1.6)
+    dust_group(mut out, mut r, 780, CREAM, 0.13, 0.5, 1.5)
+    dust_group(mut out, mut r, 240, CREAM, 0.22, 0.5, 1.7)
+    dust_group(mut out, mut r, 300, YELLOW, 0.18, 0.5, 1.5)
+    dust_group(mut out, mut r, 180, SAGE, 0.16, 0.5, 1.5)
+    // tiny elastic flecks
+    dust_group(mut out, mut r, 34, INK, 0.34, 1.3, 2.5)
+    dust_group(mut out, mut r, 26, CREAM, 0.40, 1.2, 2.4)
+    // paper fibres
+    out.push("<g stroke=\"${INK}\" stroke-opacity=\"0.10\" stroke-width=\"0.8\" stroke-linecap=\"round\" fill=\"none\">")
+    for _ in 0..120 {
+        let x = rr(mut r, 4.0, W - 4.0)
+        let y = rr(mut r, 4.0, H - 4.0)
+        let l = rr(mut r, 5.0, 15.0)
+        let dy = rr(mut r, -1.6, 1.6)
+        out.push("<path d=\"M ${n1(x)} ${n1(y)} l ${n1(l)} ${n1(dy)}\"/>")
+    }
+    out.push("</g>")
+    out.push("<g stroke=\"${CREAM}\" stroke-opacity=\"0.14\" stroke-width=\"0.8\" stroke-linecap=\"round\" fill=\"none\">")
+    for _ in 0..90 {
+        let x = rr(mut r, 4.0, W - 4.0)
+        let y = rr(mut r, 4.0, H - 4.0)
+        let l = rr(mut r, 5.0, 16.0)
+        let dx = rr(mut r, -1.8, 1.8)
+        out.push("<path d=\"M ${n1(x)} ${n1(y)} l ${n1(dx)} ${n1(l)}\"/>")
+    }
+    out.push("</g>")
+    // faint roller bands
+    out.push("<g stroke=\"${CREAM}\" stroke-opacity=\"0.07\" stroke-width=\"5\" stroke-linecap=\"round\" fill=\"none\">")
+    for _ in 0..18 {
+        let y = rr(mut r, 20.0, H - 20.0)
+        let x = rr(mut r, -80.0, W - 220.0)
+        let l = rr(mut r, 180.0, 420.0)
+        out.push("<path d=\"M ${n1(x)} ${n1(y)} l ${n1(l)} ${n1(rr(mut r, -2.0, 2.0))}\"/>")
+    }
+    out.push("</g>")
+}
+
+/// Small printer's chop: an inked stamp with a cream crescent, no lettering.
+priv fn chop(mut out: str, x: f64, y: f64, rot_deg: f64) {
+    out.push("<g transform=\"translate(${n1(x)} ${n1(y)}) rotate(${n1(rot_deg)})\">")
+    out.push("<rect x=\"-15\" y=\"-17\" width=\"30\" height=\"34\" rx=\"5\" fill=\"${INK}\" stroke=\"none\"/>")
+    let moon = crescent_at(-2.0, 1.0, 8.5, 0.46, -24.0, 10)
+    out.push("<path d=\"${moon}\" fill=\"${CREAM}\" stroke=\"none\"/>")
+    out.push("<circle cx=\"8\" cy=\"-9\" r=\"1.8\" fill=\"${CREAM}\" stroke=\"none\"/>")
+    out.push("</g>")
+}
+
+// ---- hand-cut dashes and dots ----------------------------------------------
+// Explicit short strokes between two points (never stroke-dasharray), so the
+// stitches, wave crests and reflection marks rasterize identically everywhere.
+
+priv fn dashes(mut out: str, x0: f64, y0: f64, x1: f64, y1: f64, dash: f64, gap: f64, w: f64, color: str, op: f64) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let len = std.f64.sqrt(dx * dx + dy * dy)
+    if len < 0.01 {
+        return
+    }
+    let ux = dx / len
+    let uy = dy / len
+    let step = dash + gap
+    let n = (len / step).to_u64()
+    let open = false
+    for i in 0..=n {
+        let a = i.to_f64() * step
+        let e = std.f64.min(a + dash, len)
+        if e - a > 0.5 {
+            if !open {
+                out.push("<g stroke=\"${color}\" stroke-width=\"${n1(w)}\" stroke-opacity=\"${n2(op)}\" fill=\"none\">")
+                open = true
+            }
+            out.push("<path d=\"M ${n1(x0 + ux * a)} ${n1(y0 + uy * a)} L ${n1(x0 + ux * e)} ${n1(y0 + uy * e)}\"/>")
+        }
+    }
+    if open {
+        out.push("</g>")
+    }
+}
+
+/// A flat round dot (no outline) used for star dust, berries and print flecks.
+priv fn dot(mut out: str, x: f64, y: f64, r: f64, color: str) {
+    out.push("<circle cx=\"${n1(x)}\" cy=\"${n1(y)}\" r=\"${n1(r)}\" fill=\"${color}\" stroke=\"none\"/>")
+}
+
+/// A soft translucent dot, for dust, glows and blush.
+priv fn dot_op(mut out: str, x: f64, y: f64, r: f64, color: str, op: f64) {
+    out.push("<circle cx=\"${n1(x)}\" cy=\"${n1(y)}\" r=\"${n1(r)}\" fill=\"${color}\" fill-opacity=\"${n2(op)}\" stroke=\"none\"/>")
+}
+
+priv fn count_occ(hay: str, needle: str) -> u64 {
+    (hay.split(needle).len() - 1u64)
+}
+
+priv fn svg_wrap(defs: str, body: str) -> str {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"880\" height=\"1200\" viewBox=\"0 0 880 1200\">\n<defs>${defs}</defs>\n<g stroke=\"${INK}\" stroke-width=\"3.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n${body}\n</g>\n</svg>\n"
+}

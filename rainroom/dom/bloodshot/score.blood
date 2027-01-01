@@ -1,0 +1,60 @@
+/// Rain Room • Bloodshot timeline to native browser animation tracks.
+/// Build this entry in the pinned Bloodshot workspace. No GPU surface is opened.
+namespace bloodshot.rainroom
+
+priv fn key(mut css: str, at: u64, properties: str) {
+    css.push("${at}%{$properties}\n")
+}
+
+priv fn score() -> str fails { bloodshot.Error } {
+    let tl = bloodshot.Timeline.new()
+    let walk = tl.track("Rowan / entrance", 402.0)
+    let door = tl.track("Entry / door", 0.0)
+    let wind = tl.track("Rain / gust", -12.0)
+    let light = tl.track("City / neon current", 1.0)
+    let lens = tl.track("Camera / push", 1.055)
+    let grid = bloodshot.BeatGrid.new(96.0)
+    let _ = tl.beat("Pass", bloodshot.ms(3130))
+    let _ = tl.beat("Latch", bloodshot.ms(10620))
+    let _ = tl.ease(walk, 0, bloodshot.ms(2780), 345.0, .Smoothstep)
+    let _ = tl.ease(walk, bloodshot.ms(4450), bloodshot.ms(4980), 172.0, .Smoothstep)
+    let _ = tl.ease(walk, bloodshot.ms(10800), bloodshot.ms(3760), 0.0, .Smoothstep)
+    let _ = tl.ease(door, bloodshot.ms(4320), bloodshot.ms(1570), 1.0, .CubicInOut)
+    let _ = tl.ease(door, bloodshot.ms(8550), bloodshot.ms(1800), 0.0, .CubicInOut)
+    let _ = tl.ease(wind, 0, grid.beat_ns(5), -18.0, .Smoothstep)
+    let _ = tl.ease(wind, grid.beat_ns(5), grid.beat_ns(4), -9.0, .Smoothstep)
+    let _ = tl.ease(wind, grid.beat_ns(9), grid.beat_ns(7), -12.0, .Smoothstep)
+    let _ = tl.ease(lens, 0, grid.beat_ns(3), 1.0, bloodshot.Ease.glide())
+    for n in [12u64, 17u64, 72u64] {
+        let _ = tl.set(light, bloodshot.ms(100 * n), 0.78)
+        let _ = tl.ease(light, bloodshot.ms(100 * n + 20), bloodshot.ms(245), 1.0, .ExpoOut)
+    }
+    let film = tl.compile()?
+    let a = "@keyframes rr-entry{\n"
+    let b = "@keyframes rr-wind{\n"
+    let c = "@keyframes rr-current{\n"
+    let d = "@keyframes rr-focus{\n"
+    let e = "@keyframes rr-door{\n"
+    for i in 0..101 {
+        let at = bloodshot.ms(i * 190)
+        let cycle = bloodshot.ms(i * 100)
+        let x = film.at(walk, at)
+        let w = film.at(wind, cycle)
+        let opacity = film.at(light, cycle)
+        let zoom = film.at(lens, grid.beat_ns(3) * i / 100)
+        let glow = film.at(door, at) * 0.56
+        key(mut a, i, "transform:translateX(${x}px)")
+        key(mut b, i, "transform:skewX(${w}deg)")
+        key(mut c, i, "opacity:$opacity")
+        key(mut d, i, "transform:scale($zoom)")
+        key(mut e, i, "opacity:$glow")
+    }
+    "${a}}\n${b}}\n${c}}\n${d}}\n${e}}\n"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let css = try { score()? } catch { e => { std.sys.Stdio.eprintln(e.detail); return 1u8 } }
+        try { std.sys.Stdio.write_out(css)?; 0u8 } catch { _ => 1u8 }
+    }
+}

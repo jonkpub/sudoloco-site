@@ -1,0 +1,141 @@
+namespace studio
+
+test "objects live in the room, with one way home and no action directory" {
+    let page = document()
+    assert page.contains("id=\"handset\"")
+    assert page.contains("id=\"laptop\"")
+    for feature in ["bluetooth", "camera", "microphone", "clipboard-read", "clipboard-write", "usb", "serial",
+                    "publickey-credentials-get", "publickey-credentials-create"] {
+        assert page.split("$feature 'none'").len()==3
+    }
+    assert page.contains("content=\"drawable\"")
+    assert page.contains("id=\"viewport\" tabindex=\"0\"")
+    assert page.contains("aria-describedby=\"directions\"")
+    // The desktop companion inside its inert template owns its real buttons.
+    assert !page.replace(companion(), "").contains("<button")
+    assert !page.contains("data-view=")
+    assert !page.contains("id=\"guide\"")
+    assert !page.contains("id=\"receipt\"")
+    assert !page.contains("id=\"activities\"")
+    assert !page.contains("Restart Linux")
+    assert !page.contains("systemctl")
+    let pill = navigation("Demo")
+    assert pill.contains("href=\"/\"")
+    assert pill.contains("id=\"dial-knob\"")
+    assert pill.split("<a ").len()==2
+    assert page.contains(pill)
+}
+
+test "the laptop uses Unkernel's lightweight offline desktop workspace" {
+    let plan = guest()
+    assert plan.gui_timeout_ms==90000
+    assert plan.computer.contains("desktop=unkernel")
+    assert plan.computer.contains("net=0&data=0")
+    assert plan.computer.contains("cpus=1")
+    assert plan.computer.contains("&mem=384&")
+    assert plan.portable.contains("&mem=128&")
+    assert plan.portable==plan.computer.replace("&mem=384&","&mem=128&")
+    assert plan.unpack.contains("gzip -dc /mnt/studio/loco.gz")
+    assert plan.unpack.contains("gzip -dc /mnt/studio/site_phone.gz")
+    for load in [plan.setup,plan.unpack] {
+        assert load.starts_with("set -e;")
+        assert load.contains("sudo chmod 700 /usr/local/bin/host /usr/local/bin/site_phone")
+        assert load.ends_with("sudo loco toggle --forward false >/dev/null")
+    }
+    assert document().contains("id=\"computer\"")
+}
+
+test "the opening shot can load in parallel without preloading guest programs" {
+    let page = document()
+    for name in ["geometry.bin.gz","rig.bin.gz","camera.wasm","skin.wasm","motion-R.bin.gz","motion-L.bin.gz"] {
+        assert page.contains("href=\"$name\" as=\"fetch\" crossorigin")
+    }
+    assert !page.contains("guest/loco")
+    assert !page.contains("phone_bg")
+}
+
+test "the pill has direct routes and marks its current section" {
+    for name in ["Docs", "Developers", "Security", "About"] {
+        let nav = navigation(name)
+        assert nav.contains("href=\"/docs/\"")
+        assert nav.contains("href=\"/about/\"")
+        assert nav.contains("href=\"/developers/\"")
+        assert nav.contains("aria-current=\"page\"")
+        assert nav.split("aria-current").len()==2
+    }
+    assert navigation("Home").contains("href=\"/demo/\"")
+    assert !navigation("Home").contains("aria-current")
+    assert document().contains("<base href=\"/\">")
+    assert document().contains(navigation("Demo"))
+    assert documentation().contains(navigation("Docs"))
+    assert about().contains(navigation("About"))
+    assert cli_reference().contains(navigation("Developers"))
+    assert security().contains(navigation("Security"))
+}
+
+test "reading never starts a renderer or downloads the guest" {
+    for page in [overview(), documentation(), about(), linux_guide(), mac_guide(), troubleshooting(), developers(), cli_reference(), security()] {
+        assert page.contains("href=\"/\"")
+        assert page.contains("<main id=\"main\"")
+        assert page.split("<h1>").len()==2
+        assert page.contains("href=\"/demo/\"")
+        assert page.contains("/reading.css")
+        for asset in ["<script src", "<iframe", "<canvas", "preload", ".wasm", ".gz", "/guest/"] {
+            assert !page.contains(asset)
+        }
+    }
+}
+
+test "user guide anchors remain shareable without javascript" {
+    let page = documentation()
+    for id in ["setup", "pair", "review", "reference"] {
+        assert page.contains("href=\"#$id\"")
+        assert page.contains("<section id=\"$id\">")
+    }
+    for guide in [page, mac_guide(), linux_guide(), troubleshooting(), developers(), cli_reference(), security()] {
+        assert guide.contains(theme_bridge())
+        assert guide.contains(turn_host())
+        assert !guide.replace(theme_bridge(), "").replace(turn_host(), "").contains("<script")
+        assert guide.contains("aria-label=\"On this page\"")
+        assert guide.contains("aria-label=\"Continue reading\"")
+    }
+}
+
+test "the preview distinguishes demo prompts and independent host confirmation" {
+    assert overview().contains("Face ID are simulated")
+    let tour = about()
+    assert tour.contains("Compare every row of the fingerprint")
+    assert tour.contains("Shift + Escape")
+    assert !tour.contains("Go to the desk") && !tour.contains("session guide")
+    assert documentation().contains("full fingerprint")
+    assert mac_guide().contains("shortened fingerprint")
+    assert linux_guide().contains("recovery session")
+    assert security().contains("Preview limits")
+}
+
+test "the phone examples use native controls and local sample screens" {
+    let docs = documentation()
+    for name in ["pair", "activity", "audit"] {
+        assert docs.contains("popovertarget=\"zoom-$name\"")
+        assert docs.contains("id=\"zoom-$name\" popover")
+        assert docs.contains("src=\"/guide/$name.webp\"")
+    }
+    assert developers().contains("src=\"/guide/shell.webp\"")
+    let page = overview()
+    for answer in ["approve", "reply", "decline"] {
+        assert page.contains("aria-describedby=\"$answer-answer\"")
+        assert page.contains("id=\"$answer-answer\"")
+    }
+}
+
+test "the guide separates desktop vault authority and lease revocation from sudo" {
+    let page = security()
+    assert page.contains("encrypted vault on the desktop")
+    assert page.contains("separate write grant")
+    assert page.contains("fresh biometric approval")
+    assert page.contains("/developers/cli/#leases")
+    let commands = cli_reference()
+    assert commands.contains("loco secret-leases")
+    assert commands.contains("loco secret-revoke LEASE_ID")
+    assert !commands.contains("loco secret-request ")
+}

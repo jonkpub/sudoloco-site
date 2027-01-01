@@ -1,0 +1,77 @@
+namespace studio
+
+priv struct Section {
+    id: str
+    heading: str
+    body: str
+}
+
+priv struct Manual {
+    path: str
+    title: str
+    summary: str
+    intro: str
+    sections: Vec<Section>
+    next: str
+}
+
+priv fn guide_link(href: str, label: str, active: bool) -> str {
+    let current = if active { " aria-current=\"page\"" } else { "" }
+    "<a href=\"$href\"$current>$label</a>"
+}
+
+// Derive the outline and the headings from one list, including when printed.
+priv fn manual(book: Manual) -> str {
+    let security_page = book.path=="/security/"
+    let developer = book.path.starts_with("/developers/")
+    let current = if security_page { "Security" } else if developer { "Developers" } else { "Docs" }
+    let category = if security_page { "Security" } else if developer { "Developer guide" } else { "User guide" }
+    let index = ""
+    let content = ""
+    for part in book.sections {
+        index.push("<a href=\"#${part.id}\">${part.heading}</a>\n")
+        content.push("""
+        <section id="${part.id}">
+          <h2><a href="#${part.id}">${part.heading}</a></h2>
+          ${part.body}
+        </section>
+        """)
+    }
+    let path = book.path
+    let contents = """
+    <div class="wrap manual">
+      <header class="chapter">
+        <span class="kicker">$category</span>
+        <h1>${book.title}</h1>
+        <p class="intro">${book.summary}</p>
+      </header>
+      <aside>
+        <nav aria-label="On this page" class="outline">
+          <strong>On this page</strong>$index
+        </nav>
+        <nav aria-label="All guides" class="catalogue">
+          <strong>User guide</strong>
+          ${guide_link("/docs/", "Getting started", path=="/docs/")}
+          ${guide_link("/docs/macos/", "Set up macOS", path=="/docs/macos/")}
+          ${guide_link("/docs/linux/", "Set up Linux", path=="/docs/linux/")}
+          ${guide_link("/docs/troubleshooting/", "Troubleshooting", path=="/docs/troubleshooting/")}
+          <strong>Reference</strong>
+          ${guide_link("/developers/", "Build from source", path=="/developers/")}
+          ${guide_link("/developers/cli/", "CLI reference", path=="/developers/cli/")}
+          ${guide_link("/security/", "Security model", security_page)}
+        </nav>
+      </aside>
+      <article class="prose">
+        ${book.intro}
+        $content
+        <nav class="further" aria-label="Continue reading">${book.next}</nav>
+      </article>
+    </div>
+    """
+    reading_page(Reading {
+        current: current,
+        title: "${book.title} — SudoLoco",
+        summary: book.summary.clone(),
+        content: contents,
+    })
+}

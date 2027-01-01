@@ -48,7 +48,8 @@ function head(parent){
  block(face,'LCD shadow',29.34,23.15,.19,13.9,.69,0x4c3422)
  block(face,'LCD gasket',29.45,22.8,.12,13.51,.5,ink)
  const display=lcd();display.name='Casio_LCD'
- top(face,0,29.53,0,22.35,12.96,display,'Screen_Watch')
+ const screen=top(face,0,29.53,0,22.35,12.96,display,'Screen_Watch')
+ screen.onBeforeRender=()=>display.refresh()
  const deck=group(h,'Calculator',0,0,11.84)
  edge(deck,'Key surround',27.68,34.45,23.3,2.96,1.5)
  block(deck,'Key seat',28.93,31.4,.29,19.72,1.66,shade)
@@ -76,14 +77,15 @@ function head(parent){
   block(back,'Slot',.57,.25,.03,1.48,.09,ink,x,z)
  }
 }
-function bracelet(root){
+function bracelet(root,fit){
  const band=group(root,'Bracelet')
  for(const s of [-1,1]){
   const half=group(band,s>0?'Six oclock':'Twelve oclock')
   if(s<0)half.rotation.y=Math.PI
   // Centerline in the plane normal to the wrist.
-  const path=new T.CatmullRomCurve3([[22.6,24],[27,21.9],[31.6,16.3],[34.4,8],[35,0],[32.2,-10.1],[25,-17.4],[14,-21.35],[0,-22.7]].map(([z,y])=>new T.Vector3(0,y,z)))
-  const count=21
+  const profile=fit?(s<0?fit.inner:fit.outer):[[22.6,24],[27,21.9],[31.6,16.3],[34.4,8],[35,0],[32.2,-10.1],[25,-17.4],[14,-21.35],[0,-22.7]]
+  const path=new T.CatmullRomCurve3(profile.map(([z,y])=>new T.Vector3(0,y,z)))
+  const count=fit?.links??21
   for(let i=0;i<count;i++){
    const a=path.getPointAt(i/count),b=path.getPointAt((i+1)/count),m=a.clone().lerp(b,.5),d=a.distanceTo(b)
    const g=group(half,'Link_'+(s>0?'B':'A')+String(i+1).padStart(2,'0'),...m)
@@ -108,7 +110,7 @@ function bracelet(root){
   }
   pin(half,'Spring bar',0,24,22.7,1.4,27,bronze)
  }
- const c=group(band,'Folding clasp',0,-23.8,0);c.rotation.x=Math.PI
+ const c=group(band,'Folding clasp',0,fit?.clasp??-23.8,0);c.rotation.x=Math.PI
  edge(c,'Buckle',0,20.6,15.8,1.44,1.42)
  for(const x of [-1,1]){
   block(c,'Cheek',-1,1.07,3.4,14.2,.37,bronze,x*9.68)
@@ -119,9 +121,9 @@ function bracelet(root){
  block(c,'Latch',1.22,12.5,.28,1.3,.4,shade,0,-6.11)
  block(c,'Latch lip',1.41,12,.16,.78,.3,light,0,-6.18)
 }
-export function watch(){
+export function watch(fit){
  const root=new T.Group();root.name='WristMount'
  const mm=group(root,'Gold Data Bank');mm.scale.setScalar(.001)
- head(mm);bracelet(mm)
+ head(mm);bracelet(mm,fit)
  return root
 }

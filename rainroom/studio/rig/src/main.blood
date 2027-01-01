@@ -1,0 +1,254 @@
+namespace rig
+
+/// Rowan's arm skinning compiled from the exported Blender rig. The sleeve is
+/// 21 rings of 32 vertices starting at the wrist (ring 0), followed by
+/// subdivision vertices. Wrist articulation is rigid over the forearm and
+/// blends to the seated upper arm only around the elbow (rings 11..16).
+priv const RING_COUNT: u64 = 21
+priv const RING_WIDTH: u64 = 32
+priv const WEIGHT_START: f64 = 11.2
+priv const WEIGHT_END: f64 = 15.6
+priv const LAG_START: f64 = 11.0
+priv const LAG_PEAK: f64 = 13.0
+priv const LAG_FALL: f64 = 15.5
+priv const LAG_END: f64 = 18.8
+
+@derive(Copy)
+priv struct Point {
+    x: f64
+    y: f64
+    z: f64
+}
+
+priv struct PartRef {
+    name: str
+    key: str
+    n: u64
+    nt: u64
+    offset: u64
+}
+
+priv struct PartSkin {
+    name: str
+    key: str
+    weights: Vec<f32>
+    lag: Vec<f32>
+}
+
+priv fn next_elem(mut c: std.json.Cursor) -> std.json.Cursor fails { std.json.Bad, std.Malformed } {
+    let item = c.next_elem()?
+    if item is .Some(v) { v } else { fail std.Malformed { at: 0 } }
+}
+
+priv fn read_u32_le(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32()
+        | (bytes[at + 1].to_u32() << 8)
+        | (bytes[at + 2].to_u32() << 16)
+        | (bytes[at + 3].to_u32() << 24)
+}
+
+priv fn read_f32_le(bytes: [u8], at: u64) -> f32 {
+    std.f32.from_bits(read_u32_le(bytes, at))
+}
+
+priv fn vertex(rest: [u8], offset: u64, index: u64, axis: u64) -> f64 {
+    read_f32_le(rest, offset + (index * 3 + axis) * 4).to_f64()
+}
+
+/// Three.js MathUtils.smoothstep for ascending, finite edges.
+priv fn smoothstep(x: f64, edge0: f64, edge1: f64) -> f64 {
+    if x <= edge0 { return 0.0 }
+    if x >= edge1 { return 1.0 }
+    let t = (x - edge0) / (edge1 - edge0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Centre of each of the 21 original sleeve pattern rings.
+priv fn sleeve_curve(rest: [u8], offset: u64) -> Vec<Point> {
+    let curve = Vec.new<Point>()
+    for ring in 0..RING_COUNT {
+        let sx: f64 = 0.0
+        let sy: f64 = 0.0
+        let sz: f64 = 0.0
+        for j in 0..RING_WIDTH {
+            let index = ring * RING_WIDTH + j
+            sx += vertex(rest, offset, index, 0)
+            sy += vertex(rest, offset, index, 1)
+            sz += vertex(rest, offset, index, 2)
+        }
+        let count: f64 = 32.0
+        curve.push(Point { x: sx / count, y: sy / count, z: sz / count })
+    }
+    curve
+}
+
+@derive(Copy)
+priv struct Station {
+    u: f64
+    axis: Point
+}
+
+priv fn rest_point(data: [u8],part: PartRef,index: u64) -> Point {
+    point(vertex(data,part.offset,index,0),vertex(data,part.offset,index,1),vertex(data,part.offset,index,2))
+}
+
+// Nearest point along the articulated forearm. Use the same station for
+// the wrinkle field, elbow lag and joint weights, including off-axis seams.
+priv fn station(p: Point,curve: [Point]) -> Station {
+    let best: f64 = 1.0e300
+    let hit = Station { u:0.0,axis:point(0.0,0.0,0.0) }
+    for j in 0..(RING_COUNT-1) {
+        let a = curve[j]
+        let d = minus(curve[j+1],a)
+        let v = minus(p,a)
+        let t = std.num.clamp(dot(v,d)/dot(d,d),0.0,1.0)
+        let away = minus(v,times(d,t))
+        let dist = dot(away,away)
+        if dist<best {
+            best = dist
+            hit.u = j.to_f64()+t
+            hit.axis = away
+        }
+    }
+    hit.axis = unit(hit.axis)
+    hit
+}
+
+priv fn skin(rest: [u8],part: PartRef,curve: [Point]) -> PartSkin {
+    let weights = Vec.with_capacity<f32>(part.n)
+    let lag = Vec.with_capacity<f32>(part.n)
+    for i in 0..part.n {
+        let u = station(rest_point(rest,part,i),curve).u
+        weights.push(skin_at(u))
+        lag.push(lag_at(u))
+    }
+    PartSkin { name:part.name.clone(),key:part.key.clone(),weights,lag }
+}
+
+priv fn starts_with_any(name: str, prefixes: [str]) -> bool {
+    for prefix in prefixes {
+        if name.starts_with(prefix) { return true }
+    }
+    false
+}
+
+priv fn weights_json(skins: Vec<PartSkin>, rig_bytes: u64) -> str {
+    let out = "{\n  \"version\": 1,\n  \"source\": {\"rigBytes\": $rig_bytes, \"rings\": 21, \"ringWidth\": 32},\n  \"joints\": {\"weight\": [11.2, 15.6], \"lag\": [11, 13, 15.5, 18.8]},\n  \"parts\": {"
+    let first_part = true
+    for part in skins {
+        if !first_part { out.push(",") }
+        first_part = false
+        out.push("\n    \"")
+        out.push(part.name)
+        out.push("\": {\"key\": \"")
+        out.push(part.key)
+        out.push("\", \"weights\": [")
+        for i in 0..part.weights.len() {
+            if i > 0 { out.push(",") }
+            out.push("${part.weights[i]}")
+        }
+        out.push("], \"lag\": [")
+        for i in 0..part.lag.len() {
+            if i > 0 { out.push(",") }
+            out.push("${part.lag[i]}")
+        }
+        out.push("]}")
+    }
+    out.push("\n  }\n}\n")
+    out
+}
+
+priv struct Arms {
+    parts: Vec<PartRef>
+    left: Vec<Point>
+    right: Vec<Point>
+}
+
+priv fn read_arms(rig_json: [u8],rig_bin: [u8]) -> Arms fails { std.json.Bad,std.Malformed } {
+    let scan = std.json.Cursor.new(rig_json)
+    let offset: u64 = 0
+    let left = Vec.new<Point>()
+    let right = Vec.new<Point>()
+    let parts = Vec.new<PartRef>()
+    while (scan.next_elem())? is .Some(entry) {
+        let fields = entry
+        let name = next_elem(mut fields).as_str()?
+        let key = next_elem(mut fields).as_str()?
+        let n = next_elem(mut fields).as_u64()?
+        let nt = next_elem(mut fields).as_u64()?
+        let animated = next_elem(mut fields).as_bool()?
+        if offset>rig_bin.len() || n>(rig_bin.len()-offset)/12 || nt>(rig_bin.len()-offset)/12-n {
+            fail std.Malformed { at:offset }
+        }
+        if animated && starts_with_any(name,["Hand • skin","Nail","Creases","Sleeve","Cuff","Drape"]) {
+            if n==0 || nt==0 { fail std.Malformed { at:offset } }
+            if name=="Sleeve.L" || name=="Sleeve.R" {
+                if n<RING_WIDTH*RING_COUNT { fail std.Malformed { at:offset } }
+                if name=="Sleeve.L" { left = sleeve_curve(rig_bin,offset) }
+                else { right = sleeve_curve(rig_bin,offset) }
+            }
+            parts.push(PartRef { name,key,n,nt,offset })
+        }
+        offset += (n+nt)*12
+    }
+    if offset!=rig_bin.len() || left.len()==0 || right.len()==0 { fail std.Malformed { at:offset } }
+    Arms { parts,left,right }
+}
+
+priv fn build_weights(arms: Arms,rig_bin: [u8]) -> str {
+    let skins = Vec.new<PartSkin>()
+    for part in arms.parts {
+        if !starts_with_any(part.name,["Sleeve","Drape"]) { continue }
+        if read_f32_le(rig_bin,part.offset)>0.0 { skins.push(skin(rig_bin,part,arms.left)) }
+        else { skins.push(skin(rig_bin,part,arms.right)) }
+    }
+    weights_json(skins,rig_bin.len())
+}
+
+priv fn compile_files(json_path: str, bin_path: str, out_path: str, foreground: bool) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let json_bytes = std.sys.Fs.read(json_path)?
+    let bin_bytes = std.sys.Fs.read(bin_path)?
+    let arms = read_arms(json_bytes,bin_bytes)?
+    let json = build_weights(arms,bin_bytes)
+    let parent = std.path.parent(out_path) ?? "."
+    std.sys.Fs.make_dir_all(parent)?
+    std.sys.write_text(out_path, json)?
+    std.sys.Stdio.write_out("rowan rig: wrote $out_path (${json.len()} bytes)\n")?
+    if foreground { pack_arms(arms,bin_bytes,std.sys.Fs.read_text("../../rowan/runtime/wrist.json")?)? }
+    json
+}
+
+pub fn main() fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let json_path = if args.len() >= 1 { args[0].clone() } else { "../../rowan/runtime/rig.json" }
+        let bin_path = if args.len() >= 2 { args[1].clone() } else { "../../rowan/runtime/rig.bin" }
+        let out_path = if args.len() >= 3 { args[2].clone() } else { "target/weights.json" }
+        let _ = compile_files(json_path, bin_path, out_path, args.len()==0)?
+        if args.len()==0 {
+            write_cut()?
+            compile_gaze(json_path,bin_path,"../../rowan/runtime/motion.bin","../actor/src/gaze.blood")?
+        }
+    }
+}
+
+priv fn skin_at(u: f64) -> f32 {
+    (1.0 - smoothstep(u, WEIGHT_START, WEIGHT_END)).to_f32()
+}
+
+priv fn lag_at(u: f64) -> f32 {
+    (smoothstep(u, LAG_START, LAG_PEAK) * (1.0 - smoothstep(u, LAG_FALL, LAG_END))).to_f32()
+}
+
+test "arm skin keeps the forearm rigid and blends only at the elbow" {
+    assert skin_at(0.0) == 1.0
+    assert skin_at(6.0) == 1.0
+    assert skin_at(11.0) == 1.0
+    assert skin_at(13.0) < 1.0 && skin_at(13.0) > 0.0
+    assert skin_at(15.6) == 0.0
+    assert skin_at(16.0) == 0.0
+    assert lag_at(0.0) == 0.0
+    assert lag_at(11.0) == 0.0
+    assert lag_at(13.0) == 1.0
+    assert lag_at(18.8) == 0.0
+}

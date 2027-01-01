@@ -1,0 +1,88 @@
+namespace beacon
+
+// Facial strokes lie on the same domed relief as the projection plate.
+// The mouth is cut into ten strips across the muzzle so the teeth never
+// pierce it during a wide laugh.
+priv fn bell(x:f64,y:f64) -> f64 { std.f64.exp(-x*x-y*y) }
+priv fn relief(x:f64,y:f64) -> f64 {
+    let a=x.abs()
+    let dome=std.f64.sqrt(std.f64.max(0.0,1.0-square(x/1.32)-square((y-0.46)/1.57)))
+    let jaw=std.f64.sqrt(std.f64.max(0.0,1.0-square(x/1.24)-square((y+0.49)/1.75)))
+    let u=sat(0.55-y*0.95)
+    let z=(1.0-u)*1.24*dome+u*1.28*jaw
+    z+=0.125*bell((a-0.56)/0.48,(y-0.44)/0.18)
+    z-=0.10*bell((a-0.55)/0.3,(y-0.13)/0.16)
+    z+=0.16*bell((a-0.69)/0.31,(y+0.29)/0.29)
+    z+=0.22*bell(x/0.155,(y+0.12)/0.51)+0.31*bell(x/0.2,(y+0.48)/0.16)
+    z+=0.13*bell((a-0.205)/0.1,(y+0.51)/0.085)
+    z+=0.18*bell(x/0.54,(y+0.94)/0.32)
+    let chin=1.45*std.f64.sqrt(std.f64.max(0.012,1.0-square(x/1.19)-square((y+1.29)/0.91)))
+    z+(chin-z)*ease(-y,0.82,1.42)
+}
+
+priv fn stripe(mut out:[f32],band:u64,j:u64,px:f64,top:f64,bottom:f64) {
+    let k=6*VERTS+band*150+j*6
+    let x=(px-523.0)*0.012
+    let a=(375.0-top)*0.012
+    let b=(375.0-bottom)*0.012
+    write_v(mut out,k,v(x,a,relief(x,a)))
+    write_v(mut out,k+3,v(x,b,relief(x,b)))
+}
+
+priv fn eyes(mut out:[f32],t:f64,laugh:f64) {
+    let blink=beat(t,0.47,0.55,0.59,0.72)+beat(t,5.1,5.18,5.21,5.34)+beat(t,10.65,10.74,10.78,10.91)
+    let wink=beat(t,8.75,8.92,9.22,9.45)
+    let look=0.74-0.77*ease(t,0.82,1.02)-0.66*beat(t,4.53,4.7,5.65,5.82)
+        +0.24*beat(t,7.16,7.27,7.86,8.01)+0.74*ease(t,11.31,11.49)
+    let down=0.64*beat(t,4.74,4.89,6.22,6.45)+0.21*sin(t*PI)
+    for i in 0..2 {
+        let x:f64=if i==0 { 478.0 } else { 568.0 }
+        let open=1.0-sat(laugh*1.25+blink+(if i==0 { wink } else { 0.15*wink }))
+        let y=366.0+2.0*(1.0-open)-laugh*7.0
+        let aim=x+std.num.clamp(look,-1.0,1.0)*9.0
+        let eye=y+down*2.0*open
+        for j in 0..25 {
+            let q=j.to_f64()/12.0-1.0
+            let arc=std.f64.max(0.0,1.0-q*q)
+            let a=y+arc*(4.0-12.0*open-11.0*laugh)
+            let b=y+arc*(4.0+3.0*open-11.0*laugh)
+            let r=std.f64.sqrt(arc)*open
+            stripe(mut out,10+i*3,j,x+23.0*q,a-1.8,a+1.6)
+            stripe(mut out,11+i*3,j,x+23.0*q,b-1.2,b+1.45)
+            stripe(mut out,12+i*3,j,aim-1.6+1.7*q,y-2.0*open-2.0*r,y-2.0*open+2.0*r)
+            stripe(mut out,19+i,j,aim+7.3*q,eye-7.0*r,eye+7.0*r)
+            stripe(mut out,21+i,j,aim+4.7*q,eye-5.0*r,eye+5.0*r)
+        }
+    }
+}
+priv fn lips(q:f64,laugh:f64,smile:f64,jaw:f64) -> [f64;2] {
+    let weight=std.f64.pow(1.0-q*q,1.0-0.45*laugh)
+    let mid=462.0+5.0*laugh-8.0*smile*q*q-1.7*cos(q*8.0)*weight
+    [mid-jaw*(4.0+10.0*laugh)*weight,mid+jaw*(13.0+33.0*laugh)*weight]
+}
+priv fn face(mut out:[f32],t:f64,laugh:f64,pulse:f64,inhale:f64) -> f64 {
+    eyes(mut out,t,laugh)
+    let smile=sat(laugh+0.88*beat(t,3.04,3.53,4.31,5.12)+beat(t,8.32,8.96,10.1,10.74))
+    let jaw=sat(0.34*inhale+(0.6+0.4*pulse)*laugh
+        +0.61*beat(t,2.61,2.77,2.91,3.08)+0.29*beat(t,3.17,3.32,3.43,3.67)
+        +0.80*beat(t,3.68,3.84,3.94,4.22)+0.35*beat(t,7.0,7.18,7.34,7.62))
+    let w=35.0+6.0*smile-6.0*jaw+10.0*laugh
+    for j in 0..25 {
+        let q=j.to_f64()/12.0-1.0
+        let top=lips(q*0.93,laugh,smile,jaw)[0]+1.0
+        let depth=(1.0-q*q)*laugh*jaw*(12.0+1.6*cos(q*25.0))
+        stripe(mut out,23,j,523.0+w*0.93*q,top,top+depth)
+        let span=lips(q,laugh,smile,jaw)
+        let dy=(span[1]-span[0])/10.0
+        let x=523.0+w*q
+        for i in 0..10 {
+            let a=span[0]+i.to_f64()*dy
+            stripe(mut out,i,j,x,a,a+dy)
+        }
+        stripe(mut out,16,j,x,span[0]-2.0,span[0]+1.0)
+        stripe(mut out,17,j,x,span[1]-1.0,span[1]+2.0)
+        let a=470.0+(12.0+33.0*laugh)*jaw+3.0*(1.0-q*q)
+        stripe(mut out,18,j,523.0+w*0.69*q,a,a+2.0*(1.0-q*q))
+    }
+    jaw
+}

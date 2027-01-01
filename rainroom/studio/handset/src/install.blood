@@ -1,0 +1,155 @@
+namespace handset
+
+priv fn share_target(mut p: Panel,name: str,x: f64) {
+    if name=="Messages" || name=="Safari" { app_symbol(mut p,name,x,205.0) }
+    else if name=="AirDrop" {
+        shade(mut p,x-31.0,174.0,62.0,62.0,15.0,"#579ef9","#216df0")
+        for j in 0..4 {
+            let r=8.5+j.to_f64()*4.9
+            border(mut p,x-r,205.0-r,2.0*r,2.0*r,r,"#ffffffbc",1.3)
+        }
+        dot(mut p,x,205.0,6.4,INK)
+        path(mut p,"M12 1 22 14Q12 22 2 14Z",x-13.0,211.0,26.0,INK,0.0)
+    } else if name=="Mail" {
+        shade(mut p,x-31.0,174.0,62.0,62.0,15.0,"#1c78ef","#76c9ff")
+        box(mut p,x-23.0,189.0,46.0,32.0,4.5,INK)
+        path(mut p,"M1 6 11 14Q12 15 13 14L23 6M1 19 9 12M15 12 23 19",x-24.0,181.0,48.0,"#4ea5f9",0.8)
+    } else {
+        box(mut p,x-31.0,174.0,62.0,62.0,15.0,"#25252a")
+        for i in 0..9 {
+            dot(mut p,x+(i%3).to_f64()*15.0-15.0,190.0+(i/3).to_f64()*15.0,5.0,
+                if i==3 || i==4 || i==5 || i==7 { INK } else { "#656569" })
+        }
+    }
+    mid(mut p,name,x,252.0,12.1,490.0,INK)
+    tap(mut p,if name=="Messages" { 55 } else if name=="AirDrop" { 66 } else if name=="Mail" { 67 } else { 68 },name,x-39.0,166.0,78.0,104.0)
+}
+
+priv fn quick_share(mut p: Panel,id: u32,title: str,symbol: str,x: f64) {
+    dot(mut p,x,321.0,31.5,"#3a3a3f")
+    icon(mut p,symbol,x,321.0,27.0,INK)
+    mid(mut p,title,x,365.0,12.0,490.0,INK)
+    tap(mut p,id,title,x-39.0,284.0,78.0,106.0)
+}
+
+priv fn share_row(mut p: Panel,id: u32,title: str,symbol: str,y: f64) {
+    icon(mut p,symbol,49.0,y,22.0,INK)
+    line(mut p,title,72.0,y,15.8,460.0,INK)
+    tap(mut p,id,title,17.0,y-23.5,356.0,47.0)
+}
+
+priv fn share_sheet() -> Panel {
+    let p=panel(SHARE,"Share","site-frost","Choose Add to Home Screen",16)
+    tap(mut p,90,"Dismiss Share",0.0,0.0,390.0,60.0)
+    box(mut p,0.0,59.0,390.0,806.0,38.0,"#1d1d20f7")
+    start_scroll(mut p,153.0)
+    share_target(mut p,"AirDrop",61.0)
+    share_target(mut p,"Messages",149.0)
+    share_target(mut p,"Mail",237.0)
+    share_target(mut p,"Tailscale",325.0)
+    rule(mut p,30.0,274.0,330.0)
+    quick_share(mut p,32,"Copy","copy",61.0)
+    quick_share(mut p,56,"Send to","layers",149.0)
+    mid(mut p,"desktop",149.0,380.0,12.0,490.0,INK)
+    quick_share(mut p,57,"Print","print",237.0)
+    quick_share(mut p,51,"View Less","up",325.0)
+    box(mut p,17.0,410.0,356.0,287.0,24.0,"#48484b")
+    share_row(mut p,30,"Add to Bookmarks","bookmark",434.0)
+    share_row(mut p,30,"Add to Reading List","reading",481.0)
+    share_row(mut p,30,"Add Bookmark to…","book",528.0)
+    share_row(mut p,30,"Add to Favorites","star",575.0)
+    share_row(mut p,31,"Find on Page","find",622.0)
+    for i in 0..4 { rule(mut p,72.0,457.5+47.0*i.to_f64(),300.0) }
+    box(mut p,17.0,649.0,356.0,48.0,23.0,"#55555a")
+    box(mut p,17.0,648.0,356.0,25.0,0.0,"#55555a")
+    share_row(mut p,16,"Add to Home Screen","square",672.0)
+    box(mut p,17.0,716.0,356.0,144.0,24.0,"#48484b")
+    share_row(mut p,59,"Markup","pen",740.0)
+    rule(mut p,72.0,763.5,300.0)
+    share_row(mut p,35,"Show Installation Help","bulb",787.0)
+    rule(mut p,72.0,810.5,300.0)
+    share_row(mut p,56,"Share with Nearby Devices","desktop",834.0)
+    action(mut p,90,"Cancel",17.0,887.0,356.0,49.0,"#45454a")
+    end_scroll(mut p)
+    glaze(mut p,0.0,59.0,390.0,95.0,37.0,"#36363cc2")
+    box(mut p,0.0,108.0,390.0,46.0,0.0,"#36363c96")
+    box(mut p,29.0,84.0,62.0,62.0,15.0,"#fff")
+    sprite(mut p,"icon",44.0,99.0,32.0,32.0,5.5)
+    line(mut p,"sudoloco",106.0,93.0,15.2,600.0,INK)
+    label(mut p,"https://sudolo.co",106.0,111.0,13.2,440.0,SUB,0.0,196.0)
+    box(mut p,106.0,124.0,90.0,24.0,12.0,"#ffffff26")
+    line(mut p,"Options",117.0,136.5,13.6,500.0,INK)
+    icon(mut p,"next",181.0,136.0,10.0,INK)
+    tap(mut p,58,"Options",100.0,114.0,111.0,38.0)
+    close_button(mut p,344.0,97.0)
+    rule(mut p,0.0,153.5,390.0)
+    home_bar(mut p)
+    p
+}
+
+priv fn install() -> Panel {
+    let p=panel(ADD,"Add to Home Screen","site-frost","Check the name and Open as Web App, then tap Add",18)
+    box(mut p,0.0,58.0,390.0,826.0,39.0,"#1d1d1fff")
+    close_button(mut p,39.0,95.0)
+    mid(mut p,"Add to Home Screen",195.0,95.0,17.0,620.0,INK)
+    shade(mut p,310.0,74.0,63.0,42.0,21.0,"#6cafff","#418cf7")
+    border(mut p,310.5,74.5,62.0,41.0,20.5,"#ffffff62",0.8)
+    mid(mut p,"Add",341.5,95.0,17.0,590.0,INK)
+    tap(mut p,18,"Add",304.0,65.0,74.0,59.0)
+    box(mut p,0.0,142.0,390.0,94.0,0.0,"#2c2c2f")
+    sprite(mut p,"icon",15.0,159.0,60.0,60.0,14.0)
+    border(mut p,15.0,159.0,60.0,60.0,14.0,"#fff1",0.7)
+    label(mut p,"@name",89.0,165.5,17.0,470.0,INK,0.0,232.0)
+    rule(mut p,89.0,187.0,301.0)
+    label(mut p,"https://sudolo.co/",89.0,211.0,16.2,430.0,"#96969a",0.0,276.0)
+    tap(mut p,19,"Edit app name",83.0,141.0,246.0,46.0)
+    clear_field(mut p,366.0,165.0)
+    rule(mut p,0.0,142.0,390.0)
+    rule(mut p,0.0,236.0,390.0)
+    box(mut p,0.0,270.0,390.0,51.0,0.0,"#2d2d30")
+    rule(mut p,0.0,270.0,390.0)
+    rule(mut p,0.0,321.0,390.0)
+    line(mut p,"Open as Web App",16.0,295.5,17.0,470.0,INK)
+    mask(mut p,3)
+    box(mut p,312.0,281.5,62.0,28.0,14.0,"#32c759")
+    box(mut p,338.0,283.5,33.5,24.0,12.0,"#fff")
+    tap(mut p,17,"Open as Web App, on",0.0,270.0,390.0,51.0)
+    line(mut p,"An icon will be added to your Home Screen so you can",16.0,338.0,12.8,440.0,"#aaaab1")
+    line(mut p,"quickly access this website.",16.0,353.0,12.8,440.0,"#aaaab1")
+    mask(mut p,4)
+    box(mut p,312.0,281.5,62.0,28.0,14.0,"#65656a")
+    box(mut p,314.5,283.5,33.5,24.0,12.0,"#fff")
+    tap(mut p,17,"Open as Web App, off",0.0,270.0,390.0,51.0)
+    line(mut p,"The icon will open a bookmark in Safari. Turn this on",16.0,338.0,13.0,450.0,"#b7b7c0")
+    line(mut p,"to launch sudoloco as a separate app.",16.0,354.0,13.0,450.0,"#b7b7c0")
+    mask(mut p,0)
+    keyboard(mut p,true)
+    home_bar(mut p)
+    p
+}
+
+priv fn install_help() -> Panel {
+    let p=panel(HELP,"Installation Help","site-soft","Start at the page menu beside the address",49)
+    glaze(mut p,0.0,370.0,390.0,490.0,39.0,"#202023ef")
+    close_button(mut p,343.0,415.0)
+    sprite(mut p,"icon",28.0,396.0,60.0,60.0,13.5)
+    line(mut p,"Add sudoloco",103.0,416.0,21.0,670.0,INK)
+    line(mut p,"to this Home Screen",103.0,441.0,16.0,510.0,SUB)
+    let steps=["Tap the Page Menu by the address.","Choose Share.","Select Add to Home Screen.","Leave Open as Web App on.","Tap Add, then open the new icon."]
+    let glyphs=["page","share","square","tick","slant"]
+    for i in 0..steps.len() {
+        let y=495.0+42.0*i.to_f64()
+        icon(mut p,glyphs[i],42.0,y,20.0,GOLD)
+        line(mut p,steps[i],67.0,y,16.0,470.0,INK)
+    }
+    mask(mut p,24)
+    action(mut p,4,"Open sudoloco",25.0,707.0,340.0,52.0,"#257bfa")
+    mask(mut p,25)
+    action(mut p,49,"Replace bookmark with app",25.0,707.0,340.0,52.0,"#257bfa")
+    mask(mut p,2)
+    action(mut p,49,"Show Page Menu",25.0,707.0,340.0,52.0,"#257bfa")
+    mask(mut p,0)
+    mid(mut p,"This walkthrough stays on Rowan’s phone.",195.0,781.0,13.0,430.0,SUB)
+    home_bar(mut p)
+    p
+}

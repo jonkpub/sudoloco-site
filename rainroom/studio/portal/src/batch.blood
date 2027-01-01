@@ -1,0 +1,121 @@
+namespace rainroom.portal
+
+// The scene adapter groups inert parts by material and places the original
+// attributes contiguously. Transform them in the final layout, before the
+// portal acquires its long-lived views. Vertex data has the same f32 format
+// as WebGL; transforms and normalisation retain the editor's f64 precision.
+@repr(C) @derive(Copy)
+pub struct Vertex {
+    x: f32
+    y: f32
+    z: f32
+}
+
+priv fn vertex(x: f64,y: f64,z: f64) -> Vertex {
+    Vertex { x:x.to_f32(),y:y.to_f32(),z:z.to_f32() }
+}
+
+// Inverse transpose of the upper left 3×3, for non-uniformly scaled parts.
+// A zero normal is valid for some comic strokes and must stay zero.
+priv fn light(mut normals: [Vertex],m: [f64]) -> bool {
+    let a = m[0]
+    let b = m[4]
+    let c = m[8]
+    let d = m[1]
+    let e = m[5]
+    let f = m[9]
+    let g = m[2]
+    let h = m[6]
+    let i = m[10]
+    let u = i*e-h*f
+    let v = h*c-i*b
+    let w = f*b-e*c
+    let det = a*u+d*v+g*w
+    if det<=0.0 { return false }
+    let r = 1.0/det
+    let xx = u*r
+    let xy = (g*f-i*d)*r
+    let xz = (h*d-g*e)*r
+    let yx = v*r
+    let yy = (i*a-g*c)*r
+    let yz = (g*b-h*a)*r
+    let zx = w*r
+    let zy = (d*c-f*a)*r
+    let zz = (e*a-d*b)*r
+    for n in mut normals {
+        let x = n.x.to_f64()
+        let y = n.y.to_f64()
+        let z = n.z.to_f64()
+        let p = xx*x+xy*y+xz*z
+        let q = yx*x+yy*y+yz*z
+        let t = zx*x+zy*y+zz*z
+        let len = std.f64.sqrt(p*p+q*q+t*t)
+        let scale = if len>0.0 { 1.0/len } else { 1.0 }
+        n = vertex(p*scale,q*scale,t*scale)
+    }
+    true
+}
+
+@export("bake_part")
+pub fn bake_part(mut points: [Vertex],mut normals: [Vertex],mut colors: [Vertex],
+                  mut indices: [u32],m: [f64],base: u32,indexed: bool,
+                  red: f32,green: f32,blue: f32) -> bool {
+    let count = points.len()
+    if m.len()!=16 || count==0 || count>std.u32.MAX.to_u64()-base.to_u64() { return false }
+    if (!normals.is_empty() && normals.len()!=count) ||
+       (!colors.is_empty() && colors.len()!=count) ||
+       (!indexed && indices.len()!=count) { return false }
+    if indexed {
+        for index in indices { if index.to_u64()>=count { return false } }
+    }
+    if !normals.is_empty() && !light(mut normals,m) { return false }
+    for p in mut points {
+        let x = p.x.to_f64()
+        let y = p.y.to_f64()
+        let z = p.z.to_f64()
+        let scale = 1.0/(m[3]*x+m[7]*y+m[11]*z+m[15])
+        p = vertex((m[0]*x+m[4]*y+m[8]*z+m[12])*scale,
+                   (m[1]*x+m[5]*y+m[9]*z+m[13])*scale,
+                   (m[2]*x+m[6]*y+m[10]*z+m[14])*scale)
+    }
+    let ink = Vertex { x:red,y:green,z:blue }
+    for color in mut colors { color = ink }
+    if indexed {
+        for index in mut indices { index += base }
+    } else {
+        for i in 0..count { indices[i] = base+i.to_u32() }
+    }
+    true
+}
+
+// Three's frustum tests use the centre of the local axis-aligned box and
+// the distance to its most distant *vertex*, not to a fictitious box corner.
+@export("batch_sphere")
+pub fn batch_sphere(points: [Vertex],mut sphere: [f64]) -> bool {
+    if points.is_empty() || sphere.len()!=4 { return false }
+    let lo = points[0]
+    let hi = lo
+    for p in points {
+        lo.x = std.f32.min(lo.x,p.x)
+        lo.y = std.f32.min(lo.y,p.y)
+        lo.z = std.f32.min(lo.z,p.z)
+        hi.x = std.f32.max(hi.x,p.x)
+        hi.y = std.f32.max(hi.y,p.y)
+        hi.z = std.f32.max(hi.z,p.z)
+    }
+    let x = (lo.x.to_f64()+hi.x.to_f64())*0.5
+    let y = (lo.y.to_f64()+hi.y.to_f64())*0.5
+    let z = (lo.z.to_f64()+hi.z.to_f64())*0.5
+    let far = 0.0
+    for p in points {
+        let dx = x-p.x.to_f64()
+        let dy = y-p.y.to_f64()
+        let dz = z-p.z.to_f64()
+        far = std.f64.max(far,dx*dx+dy*dy+dz*dz)
+    }
+    sphere[0] = x
+    sphere[1] = y
+    sphere[2] = z
+    sphere[3] = std.f64.sqrt(far)
+    true
+}

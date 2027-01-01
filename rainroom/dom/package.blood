@@ -1,0 +1,11 @@
+Package {
+    name: "rain"
+    toolchain: "0.0.25"
+    src: "src"
+    entry: "rain.main"
+    caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "timeline", source: .Blood, caps: [] }
+        Dep { name: "motion", source: .Blood, caps: [] }
+    ]
+}

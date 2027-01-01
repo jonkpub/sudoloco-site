@@ -1,0 +1,74 @@
+namespace studio
+
+priv fn document() -> str {
+    // Both screens use simulated hardware. Probing the host Bluetooth
+    // adapter would also keep Chromium from caching a live guest on Back.
+    let permissions = "bluetooth 'none'; camera 'none'; microphone 'none'; clipboard-read 'none'; clipboard-write 'none'; usb 'none'; serial 'none'; publickey-credentials-get 'none'; publickey-credentials-create 'none'"
+    let html = """
+    <!doctype html><html lang="en"><head><meta charset="utf-8">
+    <base href="/">
+    <link rel="icon" href="icon.png"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Rain Room demo — SudoLoco</title>
+    <meta name="description" content="Try SudoLoco with a phone and a Linux desktop in the Rain Room, or go straight to the documentation.">
+    <link rel="stylesheet" href="site.css">
+    <script type="module" src="site.js"></script>
+    <link rel="modulepreload" href="desktop.js"><link rel="modulepreload" href="handset.js">
+    <link rel="modulepreload" href="wasm.js"><link rel="modulepreload" href="glass.js">
+    <link rel="preload" href="camera.wasm" as="fetch" crossorigin>
+    <link rel="preload" href="policy.wasm" as="fetch" crossorigin>
+    <link rel="preload" href="session.wasm" as="fetch" crossorigin>
+    <link rel="preload" href="session.json" as="fetch" crossorigin>
+    <link rel="preload" href="handset.wasm" as="fetch" crossorigin>
+    <link rel="preload" href="handset.json" as="fetch" crossorigin>
+    <link rel="preload" href="catalog.json" as="fetch" crossorigin>
+    <link rel="preload" href="skin.wasm" as="fetch" crossorigin>
+    <link rel="preload" href="scene.js.gz" as="fetch" crossorigin>
+    <link rel="preload" href="geometry.bin.gz" as="fetch" crossorigin>
+    <link rel="preload" href="rig.bin.gz" as="fetch" crossorigin>
+    <link rel="preload" href="motion-L.bin.gz" as="fetch" crossorigin>
+    <link rel="preload" href="motion-R.bin.gz" as="fetch" crossorigin>
+    <link rel="preload" href="art/open.webp" as="image">
+    <link rel="preload" href="art/closed.webp" as="image">
+    <link rel="preload" href="art/left.webp" as="image">
+    <link rel="preload" href="art/right.webp" as="image">
+    <link rel="preload" href="art/pointing.webp" as="image">
+    <link rel="preload" href="art/nous.png" as="image">
+    ${turn_host()}
+    </head>
+    <body>
+    """
+    html.push(navigation("Demo"))
+    html.push("<main>${canvas()}</main>")
+    html.push("""
+    <div id="phone-actions" role="group" aria-label="Phone controls" inert></div>
+    <div id="textures">
+    <canvas aria-hidden="true" id="laptop" content="drawable" layoutsubtree width="1120" height="700"><div drawable class="pixels">
+      <canvas width="1120" height="700"></canvas><svg id="pointer" viewBox="0 0 23 30" aria-hidden="true"><path d="M2 2V24L8 18L13 28L18 26L13 16L21 15Z" fill="#111" stroke="white" stroke-width="1.7"/></svg>
+    </div></canvas>
+    <canvas aria-hidden="true" id="phone" content="drawable" layoutsubtree width="390" height="827"><div drawable class="pixels"><canvas width="390" height="827"></canvas></div></canvas>
+    <iframe inert tabindex="-1" id="computer" title="Unkernel" sandbox="allow-scripts allow-same-origin" allow="$permissions"></iframe>
+    <iframe inert tabindex="-1" id="handset" title="SudoLoco app runtime" sandbox="allow-scripts allow-same-origin" allow="$permissions"></iframe>
+    </div>${companion()}</body></html>
+    """)
+    html
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("target")?
+        std.sys.write_text("target/edition.svg", edition())?
+        std.sys.write_text("target/optics.json",std.json.encode(optics()))?
+        std.sys.write_text("target/cutting.json",std.json.encode(cutting()))?
+        std.sys.Fs.make_dir_all("dist")?
+        std.sys.Fs.make_dir_all("dist/guest")?
+        build_takes()?
+        std.sys.Fs.make_dir_all("dist/demo")?
+        std.sys.write_text("dist/demo/index.html", document())?
+        let turns = std.sys.Fs.read_text("cinema/pages.css")?
+        publish_reading(turns)?
+        std.sys.write_text("dist/folio.svg", folio())?
+        std.sys.write_text("dist/desktop.css", "${desktop_style()}${companion_style()}")?
+        std.sys.write_text("dist/site.css", "$turns${turn_style()}${style()}${dial_css()}${room_style()}${room_navigation_style()}")?
+        std.sys.write_text("dist/session.json", std.json.encode(guest()))?
+    }
+}

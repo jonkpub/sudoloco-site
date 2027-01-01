@@ -1,0 +1,149 @@
+namespace handset
+
+priv fn app_view() -> Panel {
+    let p=panel(APP,"sudoloco","rune","",0)
+    status(mut p,false)
+    home_bar(mut p)
+    p
+}
+
+priv fn prompt(id: u32,heading: str,lines: [str;3],ok: u32,yes: str,deny: u32,no: str) -> Panel {
+    let p=panel(id,heading,"app-soft","",0)
+    glaze(mut p,42.0,290.0,306.0,247.0,33.0,"#2b2b2fe9")
+    mid(mut p,heading,195.0,327.0,18.6,670.0,INK)
+    mid(mut p,lines[0],195.0,363.0,14.6,440.0,INK)
+    mid(mut p,lines[1],195.0,382.0,14.6,440.0,INK)
+    mid(mut p,lines[2],195.0,401.0,14.6,440.0,INK)
+    action(mut p,ok,yes,60.0,426.0,270.0,44.0,"#257bfa")
+    action(mut p,deny,no,60.0,478.0,270.0,44.0,"#ffffff1c")
+    home_bar(mut p)
+    p
+}
+
+priv fn camera_prompt() -> Panel {
+    prompt(CAMERA,"Allow Camera Access?",
+        ["sudoloco can scan a QR code on",
+        "the Rain Room laptop. This uses",
+        "only the screen inside the scene."],
+        40,"Allow",90,"Don’t Allow")
+}
+priv fn paste_prompt() -> Panel {
+    prompt(PASTE,"Allow Paste?",
+        ["Use the pairing link you copied",
+        "on the Rain Room laptop. Your",
+        "own clipboard stays private."],
+        48,"Allow Paste",90,"Don’t Allow")
+}
+priv fn alert_prompt() -> Panel {
+    prompt(ALERTS,"Allow Notifications?",
+        ["sudoloco can show approval alerts",
+        "on this phone. This demonstration",
+        "doesn’t change your own settings."],
+        45,"Allow",46,"Don’t Allow")
+}
+priv fn scanner() -> Panel {
+    let p=panel(SCAN,"Scan QR Code","camera","Open SudoLoco on the laptop to display its QR code",99)
+    status(mut p,false)
+    line(mut p,"Scan QR Code",24.0,89.0,25.0,670.0,INK)
+    close_button(mut p,342.0,87.0)
+    mid(mut p,"Rain Room  ·  Laptop display",195.0,157.0,15.0,530.0,SUB)
+    box(mut p,14.0,194.0,362.0,362.0,38.0,"#17171a")
+    sprite(mut p,"scanner",14.0,194.0,362.0,362.0,38.0)
+    border(mut p,14.5,194.5,361.0,361.0,37.5,"#ffffff29",1.0)
+    // Keep the crop independent of the camera lens; take all pixels from
+    // Unkernel's rendered display, including the QR's white quiet zone.
+    shadow(mut p,3.0,1.0,"#000b")
+    path(mut p,"M4.3 1H2.5Q1 1 1 2.5V4.3 M19.7 1H21.5Q23 1 23 2.5V4.3 M1 19.7V21.5Q1 23 2.5 23H4.3 M19.7 23H21.5Q23 23 23 21.5V19.7",55.0,235.0,280.0,GOLD,0.32)
+    plain(mut p)
+    mask(mut p,13)
+    mark(mut p,"scan","","#ffdc89",[73.0,256.0,244.0,238.0,0.0,0.0])
+    mid(mut p,"Hold steady",195.0,602.0,21.0,640.0,INK)
+    mid(mut p,"Reading the code shown on the laptop.",195.0,636.0,15.0,450.0,SUB)
+    action(mut p,41,"Scan Again",42.0,692.0,306.0,51.0,"#2c2c31")
+    mask(mut p,14)
+    mid(mut p,"Find the laptop code",195.0,598.0,21.0,640.0,INK)
+    mid(mut p,"On the laptop, choose SudoLoco",195.0,634.0,15.7,460.0,SUB)
+    mid(mut p,"then Pair Phone to show its QR code.",195.0,656.0,15.7,460.0,SUB)
+    action(mut p,99,"Go to Laptop",42.0,697.0,306.0,51.0,"#257bfa")
+    mask(mut p,0)
+    home_bar(mut p)
+    p
+}
+
+priv fn passkey_prompt() -> Panel {
+    let p=panel(PASSKEY,"Create Passkey","app-soft","",0)
+    glaze(mut p,0.0,326.0,390.0,542.0,36.0,"#242427f4")
+    close_button(mut p,344.0,369.0)
+    sprite(mut p,"icon",157.0,365.0,76.0,76.0,19.0)
+    mid(mut p,"Create a Passkey",195.0,475.0,24.0,690.0,INK)
+    mid(mut p,"sudolo.co",195.0,504.0,16.5,550.0,SUB)
+    box(mut p,22.0,535.0,346.0,74.0,20.0,"#343438")
+    icon(mut p,"face",58.0,572.0,31.0,BLUE)
+    line(mut p,"Rowan’s phone",90.0,559.0,17.0,560.0,INK)
+    line(mut p,"@host",90.0,584.0,14.6,440.0,SUB)
+    mid(mut p,"A temporary key lives in the Linux guest.",195.0,643.0,15.0,450.0,SUB)
+    mid(mut p,"Face ID is simulated on this phone.",195.0,665.0,15.0,450.0,SUB)
+    action(mut p,42,"Continue with Face ID",25.0,700.0,340.0,53.0,"#147fff")
+    mid(mut p,"Cancel",195.0,777.0,16.0,530.0,INK)
+    tap(mut p,90,"Cancel",101.0,758.0,188.0,37.0)
+    home_bar(mut p)
+    p
+}
+
+priv fn checking() -> Panel {
+    let p=panel(CHECK,"Connecting to Unkernel","app-soft","",0)
+    glaze(mut p,49.0,245.0,292.0,326.0,33.0,"#27272de8")
+    mark(mut p,"verify","","#63c6fe",[195.0,329.0,64.0,0.0,0.0,0.0])
+    mid(mut p,"Pairing with Unkernel",195.0,409.0,20.5,660.0,INK)
+    mid(mut p,"Checking the host key in Linux.",195.0,443.0,15.0,430.0,SUB)
+    mid(mut p,"Simulated Face ID",195.0,466.0,14.3,460.0,SUB)
+    action(mut p,43,"Cancel",75.0,498.0,240.0,49.0,"#ffffff17")
+    home_bar(mut p)
+    p
+}
+
+priv fn compare() -> Panel {
+    let p=panel(COMPARE,"Compare on Laptop","dark","",0)
+    status(mut p,false)
+    sprite(mut p,"icon",155.0,92.0,80.0,80.0,19.0)
+    mid(mut p,"Check the fingerprint",195.0,213.0,25.0,690.0,INK)
+    mid(mut p,"@host",195.0,247.0,15.5,490.0,GOLD)
+    mid(mut p,"Compare these four lines with the laptop.",195.0,303.0,15.6,450.0,INK)
+    mid(mut p,"Only pair if every group matches.",195.0,325.0,15.6,450.0,INK)
+    box(mut p,23.0,369.0,344.0,186.0,25.0,"#26262b")
+    for i in 0..4 {
+        mark(mut p,"mono","@code$i",INK,[195.0,406.0+i.to_f64()*36.5,19.0,570.0,1.0,301.0])
+    }
+    mid(mut p,"@remaining",195.0,593.0,15.0,550.0,GOLD)
+    action(mut p,99,"Review on Laptop",24.0,659.0,342.0,54.0,"#147ef8")
+    action(mut p,43,"Cancel Pairing",24.0,727.0,342.0,50.0,"#29292e")
+    home_bar(mut p)
+    p
+}
+
+priv fn paired() -> Panel {
+    let p=panel(PAIR_OK,"Computer Paired","app-soft","",0)
+    glaze(mut p,28.0,202.0,334.0,401.0,33.0,"#27272bed")
+    dot(mut p,195.0,283.0,42.0,"#204637")
+    icon(mut p,"tick",195.0,284.0,45.0,"#68df97")
+    mid(mut p,"Computer Paired",195.0,367.0,24.5,680.0,INK)
+    mid(mut p,"@host",195.0,403.0,15.5,490.0,GOLD)
+    mid(mut p,"Linux has confirmed this phone.",195.0,451.0,15.5,450.0,INK)
+    mid(mut p,"Next, choose how to receive alerts.",195.0,474.0,15.5,450.0,SUB)
+    action(mut p,44,"Continue",50.0,528.0,290.0,52.0,"#187fff")
+    home_bar(mut p)
+    p
+}
+
+priv fn retry() -> Panel {
+    let p=panel(RETRY,"Pairing Stopped","app-soft","",0)
+    glaze(mut p,30.0,218.0,330.0,378.0,33.0,"#27272bed")
+    icon(mut p,"desktop",195.0,286.0,53.0,GOLD)
+    mid(mut p,"@reason",195.0,359.0,22.5,660.0,INK)
+    mid(mut p,"Get a fresh code from the laptop,",195.0,404.0,15.8,440.0,SUB)
+    mid(mut p,"then scan it again.",195.0,426.0,15.8,440.0,SUB)
+    action(mut p,99,"Go to Laptop",55.0,466.0,280.0,49.0,"#177bff")
+    action(mut p,47,"Try Again",55.0,524.0,280.0,49.0,"#414145")
+    home_bar(mut p)
+    p
+}

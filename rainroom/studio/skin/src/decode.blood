@@ -1,0 +1,94 @@
+// In-place temporal-delta decode for rainroom/studio motion.bin.
+//
+// motion.bin is a flat, frame-major Int16 stream: 72 frames of STRIDE samples
+// (one sample per animated vertex coordinate per frame). The encoder in
+// packing/adapter.mjs packMotion() writes frame 0 verbatim and then
+//   e[i] = o[i] - o[i - STRIDE]   (mod 2^16, stored as Int16)
+// for every later sample. This export undoes that in place with a running
+// sum, which is the exact bit inverse:
+//   o[i] = o[i - STRIDE] + e[i]   (mod 2^16)
+//
+// wasm32 ABI (exported as "unpack_motion"):
+//   unpack_motion(ptr: u32, count: u32, stride: u32)
+//     ptr    -> count i16 samples (frame-major), 2-byte aligned
+//     count  -> number of i16 samples (elements, not bytes)
+//     stride -> i16 samples per frame (440400 for the studio motion.bin)
+
+namespace skin
+
+// Build-time inverse, in the same module as playback. Walk backwards to
+// preserve the predecessor until all of its dependants have been read.
+@export("pack_motion")
+@overflow(wrap)
+pub fn pack_motion(mut buf: [i16], stride: u32) {
+    let s = stride.to_u64()
+    if s == 0 || buf.len() <= s { return }
+    for j in 0..(buf.len()-s) {
+        let i = buf.len()-1-j
+        buf[i] = buf[i]-buf[i-s]
+    }
+}
+
+test "temporal deltas retain both signed extremes and incomplete frames" {
+    let source: [i16; 8] = [-32768,32767,-1,32767,-32768,1,1,0]
+    let stream = source
+    pack_motion(mut stream,3)
+    assert stream[0] == -32768 && stream[3] == -1 && stream[4] == 1
+    unpack_motion(mut stream,3)
+    for i in 0..8 { assert source[i] == stream[i] }
+}
+
+@export("unpack_motion")
+@overflow(wrap)
+pub fn unpack_motion(mut buf: [i16], stride: u32) {
+    let s = stride.to_u64()
+    if s == 0u64 {
+        return
+    }
+    let n = buf.len()
+    if n <= s {
+        return
+    }
+    for i in s..n {
+        buf[i] = buf[i] + buf[i - s]
+    }
+}
+
+
+test "decode is the inverse of encode for a short stride-3 stream" {
+    // encoded: [10, 20, 30, 2, 5, -2, -17, 275, 972]  (frame 0 verbatim, then diffs)
+    let buf: [i16; 9] = [0i16; 9]
+    buf[0] = 10
+    buf[1] = 20
+    buf[2] = 30
+    buf[3] = 2
+    buf[4] = 5
+    buf[5] = -2
+    buf[6] = -17
+    buf[7] = 275
+    buf[8] = 972
+    unpack_motion(mut buf, 3u32)
+    assert buf[0] == 10
+    assert buf[1] == 20
+    assert buf[2] == 30
+    assert buf[3] == 12
+    assert buf[4] == 25
+    assert buf[5] == 28
+    assert buf[6] == -5
+    assert buf[7] == 300
+    assert buf[8] == 1000
+}
+
+test "decode of an all-zero stream is all zeros" {
+    let buf: [i16; 6] = [0i16; 6]
+    unpack_motion(mut buf, 2u32)
+    for i in 0..6u64 { assert buf[i] == 0 }
+}
+
+test "a zero stride is a no-op" {
+    let a: [i16; 2] = [0i16; 2]
+    a[0] = 7
+    a[1] = -9
+    unpack_motion(mut a, 0u32)
+    assert a[0] == 7 && a[1] == -9
+}

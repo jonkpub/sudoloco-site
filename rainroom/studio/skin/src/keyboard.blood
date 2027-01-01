@@ -1,0 +1,171 @@
+namespace skin
+
+// A palm pose contains the wrist origin, the fingertip relative to that
+// wrist, thirteen supporting lines for the side facing the other palm,
+// and the index of the original motion frame.
+priv const PALM: u64 = 20
+priv const KEY_FRAMES: u64 = 38
+priv const GRIP: u64 = 14
+priv const ROW: u64 = GRIP*2
+
+@export("measure_palm")
+pub fn measure_palm(rest: [f32],samples: [i16],start: u32,stride: u32,frame: u32,left: bool,mut dst: [f64]) -> bool {
+    let source = start.to_u64()
+    let base = source+frame.to_u64()*stride.to_u64()
+    if dst.len()<PALM || rest.len()%3!=0 || base+rest.len()>samples.len() { return false }
+    let sign = if left { 1.0 } else { -1.0 }
+    let heel = [0.0f64; 3]
+    let count: f64 = 0.0
+    let low: f64 = 100.0
+    let tip: u64 = 0
+    for i in 0..rest.len()/3 {
+        let k = i*3
+        let neutral = rest[k+1].to_f64()
+        if neutral > -0.36 && neutral < -0.34 {
+            for j in 0..3 {
+                heel[j] += samples[base+k+j].to_f64()-samples[source+k+j].to_f64()
+            }
+            count += 1.0
+        }
+        let z = rest[k+2].to_f64()+samples[base+k+2].to_f64()*SCALE
+        if neutral+samples[base+k+1].to_f64()*SCALE < -0.405 && z < low { low = z; tip = k }
+    }
+    if count == 0.0 || low == 100.0 { return false }
+    let home: [f64; 3] = [sign*0.102,-0.369,0.819]
+    for j in 0..3 {
+        dst[j] = home[j]+heel[j]*(SCALE/count)
+        dst[3+j] = rest[tip+j].to_f64()+samples[base+tip+j].to_f64()*SCALE-dst[j]
+    }
+    for j in 0..13 { dst[6+j] = 100.0 }
+    for i in 0..rest.len()/3 {
+        let k = i*3
+        let x = sign*(rest[k].to_f64()+samples[base+k].to_f64()*SCALE-dst[0])
+        let y = sign*(rest[k+1].to_f64()+samples[base+k+1].to_f64()*SCALE-dst[1])
+        for j in 0..13 {
+            dst[6+j] = std.f64.min(dst[6+j],x-y*(j.to_f64()-6.0)*0.075)
+        }
+    }
+    dst[19] = frame.to_f64()
+    true
+}
+
+priv fn blend(t: f64) -> f64 {
+    let x = std.f64.max(0.0,std.f64.min(1.0,t))
+    x*x*x*(10.0+x*(-15.0+6.0*x))
+}
+
+// Build a circular stroke around contact zero. The free hand yields eight
+// samples ahead of a possible collision. No offsets are applied to the
+// active finger during the three contact frames.
+@export("bind_key")
+pub fn bind_key(poses: [f64],mut path: [f64],finger: u32,hinge: bool,px: f64,py: f64,pz: f64,travel: f64,special: u32) -> bool {
+    if poses.len() < PALM*32 || path.len() < KEY_FRAMES*ROW || finger>=10 { return false }
+    let digit = finger.to_u64()
+    let left = finger<5
+    let active: u64 = if left { 0 } else { 1 }
+    let sign = if left { 1.0 } else { -1.0 }
+    let first = (2+digit*3)*PALM
+    let x = if special == 1 { 0.026 } else { px }
+    let z = pz-travel+(if special == 2 { 0.0014*travel/0.006 } else { 0.0 })
+    let period: u64 = if special == 3 { 38 } else { 34 }
+    let hinge_yaw = [-0.39f64,-0.17,0.0,0.19,0.0,0.0,0.19,0.0,-0.17,-0.39]
+    let angle = if hinge { hinge_yaw[digit]*sign } else {
+        std.f64.max(-0.28,std.f64.min(0.28,(x-sign*0.102-poses[first+3])*4.4))
+    }
+    let ca = std.f64.cos(angle)
+    let sa = std.f64.sin(angle)
+    let wx = x-ca*poses[first+3]+sa*poses[first+4]
+    let wy = py-sa*poses[first+3]-ca*poses[first+4]
+    let wz = z-poses[first+5]
+    let offsets = [0.0f32; 76]
+    for i in 0..period {
+        let d = std.num.min(i,period-i)
+        let relax = blend((d.to_f64()-3.0)/10.0)
+        let lift = blend((d.to_f64()-1.0)/3.0)
+        let phase = blend((i.to_f64()-1.0)/(period.to_f64()-2.0))
+        let needed = 0.006
+        for side in 0..2 {
+            let a = i*ROW+side*GRIP
+            let dir = if side==0 { 1.0 } else { -1.0 }
+            let p = if side==active && d<=3 { first+(if d<2 { 0 } else { d-1 })*PALM } else { side*PALM }
+            let yaw = if side==active { angle*(1.0-relax) } else { 0.0 }
+            let depth = if side!=active { 0.0 } else if d==0 { 1.0 } else if d==1 { 0.24 } else { 0.0 }
+            let c = std.f64.cos(yaw)
+            let s = std.f64.sin(yaw)
+            let u = dir*0.102
+            let v = -0.369
+            let h = 0.819
+            if side == active {
+                u = wx+(u-wx)*relax
+                v = wy+(v-wy)*relax
+                h = wz+(h-wz)*lift+lift*(0.002+0.004*std.f64.sin(std.f64.PI*phase))
+                if d<=1 { h = wz+(1.0-depth)*travel }
+            }
+            let edge = 6.0+(s/c)/0.075
+            let a0 = std.f64.floor(edge).to_u64()
+            let f = edge-a0.to_f64()
+            needed -= dir*u+c*((1.0-f)*poses[p+6+a0]+f*poses[p+7+a0])
+            path[a] = poses[p+19]
+            path[a+1] = yaw
+            path[a+2] = c
+            path[a+3] = s
+            path[a+4] = u
+            path[a+5] = v
+            path[a+6] = h
+            path[a+7] = u-c*poses[p]+s*poses[p+1]
+            path[a+8] = v-s*poses[p]-c*poses[p+1]
+            path[a+9] = h-poses[p+2]
+            path[a+13] = depth
+        }
+        if needed<=0.0 { continue }
+        let free = 1.0+blend((d.to_f64()-1.0)/4.0)
+        for side in 0..2 {
+            if side==active && d<=1 { continue }
+            for j in 0..17 {
+                let k = side*KEY_FRAMES+(i+period+j-8)%period
+                let amount = needed/free*blend(1.0-std.f64.abs(j.to_f64()-8.0)/9.0)
+                offsets[k] = std.f64.max(offsets[k].to_f64(),amount).to_f32()
+            }
+        }
+    }
+    for i in 0..period {
+        for side in 0..2 {
+            let d = std.num.min(i,period-i).to_f64()
+            let weight = if side==active { blend((d-1.0)/4.0) } else { 1.0 }
+            let a = i*ROW+side*GRIP
+            let amount = offsets[side*KEY_FRAMES+i].to_f64()*weight*(if side==0 { 1.0 } else { -1.0 })
+            path[a+4] += amount
+            path[a+7] += amount
+        }
+    }
+    for i in 0..period {
+        for side in 0..2 {
+            for k in 0..3 {
+                let a = side*GRIP+4+k
+                let prev = path[((i+period-2)%period)*ROW+a]
+                let last = path[((i+period-1)%period)*ROW+a]
+                path[i*ROW+a+6] = prev+0.6*(last-prev)
+            }
+        }
+    }
+    true
+}
+
+test "malformed keyboard data cannot read through a neighboring sample" {
+    let rest: [f32; 3] = [0.0f32; 3]
+    let delta: [i16; 3] = [0; 3]
+    let dst = [0.0f64; 20]
+    assert !measure_palm(rest,delta,0,3,1,false,mut dst)
+    assert !measure_palm(rest,delta,0,3,0,false,mut dst)
+    let small = [0.0f64; 10]
+    assert !bind_key(small,mut dst,0,false,0.0,0.0,0.0,0.0,0)
+}
+
+test "one contact, a partial release and free return to the home row" {
+    let poses = [0.0f64; 640]
+    let path = [0.0f64; 1064]
+    assert bind_key(poses,mut path,1,false,0.1,-0.5,0.8,0.002,0)
+    assert path[13] == 1.0 && path[13+28] == 0.24 && path[13+56] == 0.0
+    assert path[13+14] == 0.0 && path[4+14] < 0.0
+    assert std.f64.abs(path[16*28+4]-0.102)<0.000001
+}

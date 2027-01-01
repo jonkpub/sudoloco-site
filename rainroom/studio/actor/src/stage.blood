@@ -1,0 +1,196 @@
+// One continuous skeleton, including the recorded walk on the landing.
+// Only the first 166 poses, the two bracketing a neutral stance, and the
+// 24-frame walk survive the offline cut. The upper body blends out of the
+// take on the next footfall. The same leg solver runs on both sides.
+priv const RECORDED: u64 = 166
+priv const LOOP_AT: u64 = RECORDED+2
+priv const FRAMES: u64 = LOOP_AT+24
+priv const ROOT_COUNT: u64 = 157
+priv const EXTRAS: u64 = 24
+
+@export("actor_init")
+pub fn actor_init(mut s: Actor,clip: [f32]) -> bool {
+    if clip.len()!=FRAMES*MAT_IN { return false }
+    s = blank()
+    for i in 0..MAT_IN {
+        let k = RECORDED*MAT_IN+i
+        // 11.08 seconds at 24 Hz is frame 265 + 0.92.
+        s.idle[i] = mix(clip[k].to_f64(),clip[k+MAT_IN].to_f64(),0.92)
+    }
+    true
+}
+
+priv fn sample_take(mut s: Actor,clip: [f32],time: f64,stride: f64) {
+    s.entrance = 1.0-smooth(time,6.5,6.862)
+    let f = std.f64.min(time*24.0,164.99999)
+    let frame = std.f64.floor(f).to_u64()
+    let t = (stride-std.f64.floor(stride))*24.0
+    let k = std.f64.floor(t).to_u64()
+    let a = (LOOP_AT+k%24)*MAT_IN
+    let b = (LOOP_AT+(k+1)%24)*MAT_IN
+    let u = f-frame.to_f64()
+    let v = t-k.to_f64()
+    for i in 0..MAT_IN {
+        let value = 0.0
+        if s.entrance<1.0 { value = mix(clip[a+i].to_f64(),clip[b+i].to_f64(),v) }
+        if s.entrance>0.0 {
+            let j = frame*MAT_IN+i
+            let pose = mix(clip[j].to_f64(),clip[j+MAT_IN].to_f64(),u)
+            value = mix(value,pose,s.entrance)
+        }
+        s.walk[i] = value
+    }
+}
+
+priv fn landing_stride(t: f64) -> f64 {
+    if t<4.0 { std.f64.min(6.0,t/0.43)*0.5 }
+    else { std.f64.max(0.0,t-4.15)/0.84 }
+}
+
+// Crossfade the recorded ankle tracks in armature space, before solving
+// the knee. Preserve the contact height when the shoe is rolled at a turn.
+priv fn arrival_shoe(s: Actor,side: f64,time: f64,step: Contact) -> Contact {
+    if s.entrance==0.0 { return step }
+    let b = if side>0.0 { 45u64 } else { 49u64 }
+    let bind = ankle_pin(side)
+    let m = base_at(s,b)
+    let pt = m_pointp(m,bind)
+    let f = s.entrance
+    let turn = std.f64.atan2(m.a[4],m.a[0])
+    let angle = std.f64.atan2(m.a[9],m.a[10])
+    let pose = foot_rotation(turn,angle)
+    let ankle = between(step.ankle,pt,f)
+    let phase = landing_stride(time)+if side<0.0 { 0.5 } else { 0.0 }
+    let u = phase-std.f64.floor(phase)
+    let load = smooth(u,0.0,0.10)*(1.0-smooth(u,0.10,0.30))
+    let bend = mix(step.bend,0.063+0.178*load,f)
+    let r = m_zero()
+    for i in 0..12 { r.a[i] = mix(step.foot.a[i],pose.a[i],f) }
+    Contact { ankle,foot:pin(r,bind,ankle),bend }
+}
+
+// During contact, follow the actual outside bar of the leaf. The middle pad
+// reaches the front face; the wrist follows the rotating bar with a shallow
+// elbow, leaving the fingers clear as the door continues on its hinges.
+priv fn rail_target(s: Actor,w: P,posture: f64,x: f64,z: f64,yaw: f64,a: f64) -> P {
+    let reach = 0.268+0.0394
+    let px = -2.62+1.46*std.f64.cos(a)+reach*std.f64.sin(a)-x
+    let pz = 8.94-1.46*std.f64.sin(a)+reach*std.f64.cos(a)-z
+    let c = std.f64.cos(yaw)
+    let k = std.f64.sin(yaw)
+    let finger = m_point(base_at(s,8),0.2312,-0.071,0.677)
+    let desired = vec((px*c-pz*k)/RIG_SCALE,-(px*k+pz*c)/RIG_SCALE,(0.586-FLOOR_Y)/RIG_SCALE-posture)
+    add(w,sub(desired,finger))
+}
+
+// Compensate for the corrected standing height at the reader and door.
+// Keep the pinched pass in the recorded fingers until the hand returns to
+// the side of the jacket. The elbow follows a bent two-bone chain.
+priv fn landing_arm(s: Actor,left: bool,t: f64,posture: f64,x: f64,z: f64,yaw: f64) -> Arm {
+    let first = if left { 6u64 } else { 25u64 }
+    let sh = m_pointp(base_at(s,first),shoulder_pin(left))
+    let e = m_pointp(base_at(s,first+1),elbow_pin(left))
+    let w = m_pointp(base_at(s,first+2),wrist_pin(left))
+    let grab = if left { smooth(t,3.953,4.257)*(1.0-smooth(t,4.573,4.891)) }
+        else { smooth(t,2.24,3.02)*(1.0-smooth(t,3.39,3.98)) }
+    let tuck = if left { 0.0 } else { smooth(t,5.01,5.75)*(1.0-smooth(t,6.01,6.52)) }
+    if grab+tuck==0.0 && (!left || t>5.097 || t<3.935) { return Arm { upper:m_identity(),fore:m_identity(),hand:m_identity() } }
+    let pocket = vec(-0.216,-0.115,1.111-0.075*smooth(t,5.68,6.02))
+    let hold = if left { rail_target(s,w,posture,x,z,yaw,s.door) }
+        else { add(w,vec(0.031*std.f64.sin(yaw)/RIG_SCALE,0.031*std.f64.cos(yaw)/RIG_SCALE,-posture)) }
+    let target = between(between(w,hold,grab),pocket,tuck)
+    if left {
+        // Withdraw along the normal before lowering the arm. An oblique
+        // shortcut from the rail to the hip cuts through the moving leaf.
+        let lift = smooth(t,3.935,4.312)*(1.0-smooth(t,4.57,4.97))
+        target.z = mix(w.z,hold.z,lift)
+        let clearance = 0.026*smooth(t,4.018,4.179)*(1.0-smooth(t,4.18,4.304))
+            +0.105*smooth(t,4.56,4.787)*(1.0-smooth(t,4.801,5.097))
+        target.x -= clearance*std.f64.sin(yaw-s.door)/RIG_SCALE
+        target.y -= clearance*std.f64.cos(yaw-s.door)/RIG_SCALE
+    }
+    let goal = elbow(sh,target,sub(e,sh),len(sub(e,sh)),len(sub(w,e)))
+    let upper = swing(sh,sub(e,sh),sub(goal,sh),1.0)
+    let adjusted = m_pointp(upper,e)
+    let fore = m_mul(swing(adjusted,sub(m_pointp(upper,w),adjusted),sub(target,goal),1.0),upper)
+    let hand = pin(m_identity(),w,m_pointp(fore,w))
+    Arm { upper,fore,hand }
+}
+
+priv fn extras(mut s: Actor,v: [f64],opening: f64,mut dst: [f64]) {
+    let time = v[0]
+    let o = OUT_COUNT+MAT_OUT
+    dst[o] = opening
+    dst[o+1] = if time<3.13 || time>=8.65 { 1.0 } else { 0.0 }
+    dst[o+2] = if time<7.50 { 1.0 } else { 0.0 }
+    dst[o+3] = if time<4.25 { 0.0 } else { 1.0 }
+    dst[o+4] = if time<5.96 { 1.0 } else { 0.0 }
+    dst[o+5] = if time<6.5 { 1.0 } else { 0.0 }
+    let store = smooth(time,5.68,5.96)
+    dst[o+6] = store
+    dst[o+12] = -0.264+0.0193+0.056*store
+    dst[o+13] = -0.062-0.069+0.052*store
+    dst[o+14] = 0.845-0.105-0.026*store
+    dst[o+7] = if v[10]!=0.0 || time<6.5 { 3.0 } else { 1.0 }
+    let stride = mix(v[4],landing_stride(time),s.entrance)
+    dst[o+8] = time
+    dst[o+9] = std.f64.sin(stride*2.0*PI)*(1.0-s.stand_blend)
+    dst[o+10] = s.out[10]+smooth(time,2.24,3.02)*(1.0-smooth(time,3.39,3.98))
+    dst[o+11] = smooth(time,3.93,4.33)*(1.0-smooth(time,4.54,5.26))
+    // These values multiply the individual deformation fields in the rig.
+    // Keep time continuous at stop/start, on the landing and while sitting.
+    let walk = 1.0-s.stand_blend
+    let pace = 2.0*PI*v[4]
+    let entry = 2.0*PI*landing_stride(time)
+    let spin = mix(std.f64.sin(pace),std.f64.sin(entry),s.entrance)
+    let trail = mix(std.f64.sin(pace-0.69),std.f64.sin(entry-0.69),s.entrance)
+    let pulse = std.f64.sin(1.55*time-0.38)+0.16*std.f64.sin(3.1*time-0.32)
+    let soft = std.f64.sin(2.32*time+0.7)
+    let weight = s.out[19]
+    dst[o+15] = 0.013*pulse
+    dst[o+16] = spin*walk
+    dst[o+17] = trail*walk
+    dst[o+18] = soft
+    dst[o+19] = weight*if v[14]>0.0 { 0.056 } else { 0.095 }
+    dst[o+20] = 0.012*trail*walk+0.002*soft
+    dst[o+21] = std.f64.max(dst[o+10],0.75*weight)
+    dst[o+22] = std.f64.max(dst[o+11],0.65*weight)
+}
+
+@export("actor_frame")
+pub fn actor_frame(mut s: Actor,clip: [f32],roots: [f32],v: [f64],first: i32,mut dst: [f64]) -> bool {
+    if clip.len()!=FRAMES*MAT_IN || roots.len()!=ROOT_COUNT*4 || v.len()!=15 || dst.len()<OUT_COUNT+MAT_OUT+EXTRAS { return false }
+    let time = v[0]
+    if !std.f64.is_finite(time) || time<0.0 || !std.f64.is_finite(v[4]) { return false }
+    let x = v[1]
+    let z = v[2]
+    let yaw = v[3]
+    let angle = 1.49*(1.0-smooth(time,7.23,8.65))
+    if time<6.5 {
+        let f = time*24.0
+        let u = f-std.f64.floor(f)
+        let i = std.f64.floor(f).to_u64()*4
+        x = mix(roots[i].to_f64(),roots[i+4].to_f64(),u)
+        z = mix(roots[i+1].to_f64(),roots[i+5].to_f64(),u)
+        yaw = mix(roots[i+2].to_f64(),roots[i+6].to_f64(),u)-PI
+        angle = mix(roots[i+3].to_f64(),roots[i+7].to_f64(),u)
+    }
+    s.door = angle
+    if first==0 { sample_take(mut s,clip,time,v[4]) }
+    else { s.entrance = 0.0 }
+    let walking = if time<=6.5 || v[10]>0.0 { 1i32 } else { 0i32 }
+    step_actor(mut s,x,z,yaw,v[4],v[5],v[6],v[14],walking,first,time*1000.0)
+    actor_read_out(s,mut dst)
+    extras(mut s,v,angle,mut dst)
+    true
+}
+
+test "the landing and free walk share a single compact clip and reject short spans" {
+    let s = blank()
+    let bad = [0.0f32; 24]
+    assert !actor_init(mut s,bad)
+    let v = [0.0f64; 15]
+    let out = [0.0f64; 865]
+    assert !actor_frame(mut s,bad,bad,v,0,mut out)
+    assert (landing_stride(2.95)-3.0).abs()<0.0001
+}

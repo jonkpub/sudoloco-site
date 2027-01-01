@@ -1,0 +1,41 @@
+/// Direct a short move between screens, holding each end still for the click.
+/// His glance meets the fingertips at the rail, then follows the glass up.
+namespace bloodshot.handoff
+
+priv fn frames() -> str fails { bloodshot.Error } {
+    let grid = bloodshot.BeatGrid.new(100.0)
+    let time = bloodshot.Timeline.new()
+    let turn = time.track("Pan to handset", 0.0)
+    let boom = time.track("Keyboard clearance", 0.0)
+    let lens = time.track("Read screen", 0.0)
+    let beat = grid.beat_ns(1)
+    let _ = time.beat("Eyes lead the hand", 0)
+    let _ = time.beat("Take the weight", beat * 2)
+    let _ = time.beat("Read phone", beat * 3)
+    let _ = time.ease(turn, 0, beat * 3, 1.0, .CubicInOut)
+    let _ = time.ease(boom, 0, beat * 3 / 2, 0.125, .CubicInOut)
+    let _ = time.ease(boom, beat * 3 / 2, beat * 3 / 2, 0.0, .CubicInOut)
+    let _ = time.ease(lens, 0, beat * 3 / 2, 6.0, .CubicInOut)
+    let _ = time.ease(lens, beat * 3 / 2, beat * 3 / 2, 0.0, .CubicInOut)
+    let film = time.compile()?
+    let json = "["
+    for i in 0..31 {
+        let t = i * beat * 3 / 30
+        let mix = film.at(turn, t)
+        let height = film.at(boom, t)
+        let zoom = film.at(lens, t)
+        if i > 0 { json.push(",") }
+        json.push("[$mix,$height,$zoom]")
+    }
+    json.push("]")
+    json
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let json = try { frames()? } catch { e => { std.sys.Stdio.eprintln(e.detail); return 1u8 } }
+        try { std.sys.Stdio.write_out(json)?; 0u8 } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("handoff: cannot write camera samples to stdout"); 1u8 }
+        }
+    }
+}

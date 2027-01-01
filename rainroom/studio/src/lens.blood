@@ -1,0 +1,99 @@
+namespace studio
+
+// Preserve the line work in the original frame. Sample the diffuse pool
+// of light around it at a coarser scale. Neither pass reads an earlier
+// exposure, so a swipe or a change in direction leaves no trails.
+@derive(std.Json)
+priv struct Lens {
+    vertex: str
+    gather: str
+    print: str
+}
+
+priv fn lens() -> Lens {
+    Lens {
+        vertex:r##"
+        varying vec2 where;
+        void main(){
+          where=uv;
+          gl_Position=vec4(position.xy,0.,1.);
+        }
+        "##,
+        gather:r##"
+        varying vec2 where;
+        uniform sampler2D sceneIn;
+        uniform vec2 size;
+        void main(){
+          // Average light in linear space before building the mip chain.
+          vec3 sum=vec3(0.);
+          for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
+            vec3 texel=texture2D(sceneIn,where+vec2(float(i),float(j))/size).rgb;
+            sum+=(texel*texel*(.3053*texel+.6822)+.0125*texel)*.25;
+          }
+          gl_FragColor=vec4(sum,1.);
+        }
+        "##,
+        print:r##"
+        varying vec2 where;
+        uniform sampler2D sceneIn,iris;
+        uniform vec2 size,drive;
+        const vec3 weights=vec3(.2126,.7152,.0722);
+
+        vec3 rgb2light(vec3 c){
+          return c*c*(.3053*c+.6822)+.0125*c;
+        }
+        vec3 light2rgb(vec3 y){
+          return mix(12.92*y,1.055*pow(y,vec3(1./2.4))-.055,step(vec3(.00313),y));
+        }
+
+        // Sample the broad light on a tent kernel. Its radius follows
+        // the film height even when the adaptive render size changes.
+        vec3 focus(float radius){
+          vec3 sum=vec3(0.);
+          vec2 p=vec2(radius)/size;
+          float mip=max(0.,log2(radius*.24));
+          for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+            float w=(i==0?.5:.25)*(j==0?.5:.25);
+            sum+=textureLod(iris,where+vec2(float(i),float(j))*p,mip).rgb*w;
+          }
+          return sum;
+        }
+
+        void main(){
+          vec3 rgb=texture2D(sceneIn,where).rgb;
+          float height=size.y;
+          vec3 color=rgb2light(rgb);
+          float y=dot(color,weights),g=sqrt(y);
+          // Portrait frames need the whole hand in the sample. In a
+          // panorama, use a wider pool to soften repeated lines on the
+          // book and keyboard as they skim across the lower edge.
+          float panorama=smoothstep(1.46,1.98,size.x/height);
+          float aperture=mix(.377,.32,smoothstep(.55,1.32,size.x/height))+.127*panorama;
+          float b=dot(focus(height*mix(aperture,.262,drive.y)),weights);
+          // Keep fine strokes from the same frame. Most of the detail
+          // comes back in the shadows, where the terminal type lives.
+          float mid=dot(textureLod(iris,where,0.).rgb,weights);
+          float fine=y-mid;
+          float grain=.113*fine/(.093+mid)+.167*fine;
+          // Use a separate shoulder for the entrance and the desk.
+          float toe=max(y-.059,0.);
+          float ink=1.-smoothstep(.002,.033,y);
+          float white=max(0.,y-.43);
+          float paper=min(y,.059)+.024*toe/(toe+.024);
+          float wide=.819*paper+.745*b*sqrt(b)+.093*white-.005*ink;
+          float close=.025*g+.438*b-.022*ink+.016*white;
+          float dye=max(.0007,mix(close,wide,drive.y)*min(1.46,.552+.448*(y+.028)/(mid+.039))+grain);
+          dye=mix(dye,b*.318+.025,panorama*.30);
+          vec3 tint=mix(vec3(0.798,0.958,1.115),vec3(1.137,0.993,0.842),smoothstep(.159,.906,g));
+          vec3 chroma=min(1.346,1.149*dye/max(y,.012))*(color-y);
+          vec3 etched=max(vec3(.0001),dye*tint+chroma);
+          // Reduce isolated saturated reds, then restore the chosen
+          // luminance so a change of hue cannot pulse against the desk.
+          float luma=dot(etched,weights);
+          float red=max(0.,etched.r-2.12*(etched.g+etched.b));
+          etched=mix(etched,vec3(luma),red/(red+3.24*luma))*(dye/luma);
+          gl_FragColor=vec4(mix(rgb,light2rgb(etched),drive.x),1.);
+        }
+        "##
+    }
+}

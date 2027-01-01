@@ -1,0 +1,8 @@
+Package {
+    name: "studio"
+    toolchain: "0.0.25"
+    src: "src"
+    entry: "studio.main"
+    ffi: Ffi { symbols: ["session", "pair_step", "pair_seconds", "can_input", "review_due", "accept_decision", "can_shell", "scale", "dial_clamp", "dial_drag", "dial_key", "dial_tap", "dial_color", "dial_light"] }
+    caps: [.Fs, .Stdio]
+}

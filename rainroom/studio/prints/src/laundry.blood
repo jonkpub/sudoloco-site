@@ -1,0 +1,496 @@
+namespace prints
+
+// Plate V — "Blue Hour Laundry"
+// A distant evening view from the shore: a deep-blue sky steps down through
+// petrol and pale cyan to the horizon, a crescent moon lays a broken column
+// of light across the sea, and right of a rocky headland windswept pines lean
+// away from the wind. Behind them a tiny cream laundromat glows on the cliff,
+// its round washer windows lit, a clothes line snapping in the breeze and a
+// thin pipe of steam drifting off to the right. A winding path with stepping
+// stones leads down to tall, wind-bent grass and wildflowers in the dark
+// foreground. Palette: night, dusk, deep cyan, pale cyan, cream, yellow, with
+// vermilion and orange only where the little building is warm.
+
+priv fn laundry_svg() -> str {
+    let defs = ""
+    let b = ""
+    laundry_sky(mut b, mut defs)
+    laundry_moon(mut b)
+    laundry_sea(mut b, mut defs)
+    laundry_land(mut b)
+    laundry_grass(mut b, mut defs)
+    laundry_glow(mut b, mut defs)
+    laundry_facets(mut b)
+    laundry_path(mut b)
+    laundry_pine_a(mut b)
+    laundry_pine_b(mut b)
+    laundry_pine_c(mut b)
+    laundry_house(mut b, mut defs)
+    laundry_line(mut b)
+    laundry_shrub(mut b)
+    laundry_cat(mut b)
+    laundry_foreground(mut b)
+    chop_pale(mut b, 840.0, 1150.0, -5.0)
+    grain_overlay(mut b, 0x5717C403u64)
+    svg_wrap(defs, b)
+}
+
+priv fn laundry_sky(mut b: str, mut defs: str) {
+    b.push("<rect width=\"880\" height=\"1200\" fill=\"${NIGHT}\" stroke=\"none\"/>")
+    // band 1: night -> dusk, a dotted screen softens the join
+    clip_add(mut defs, "lSky1", "M0 0 H880 V152 H0 Z")
+    halftone(mut b, "lSky1", 0.0, 40.0, 880.0, 152.0, 11.0, 30.0, 440.0, 152.0, 440.0, 50.0, 2.9, 0.1, DUSK, 0.6)
+    fill_only(mut b, smooth("0,148 110,146 220,151 340,147 460,152 580,148 700,152 800,147 880,150 880,334 780,330 660,336 540,331 420,337 300,332 180,337 80,332 0,335"), DUSK)
+    clip_add(mut defs, "lSky2", "M0 150 H880 V338 H0 Z")
+    halftone(mut b, "lSky2", 0.0, 240.0, 880.0, 338.0, 11.0, 30.0, 440.0, 340.0, 440.0, 250.0, 2.9, 0.1, CYAN_DEEP, 0.6)
+    fill_only(mut b, smooth("0,324 110,320 230,325 350,321 470,326 590,322 710,326 820,321 880,324 880,486 780,482 660,488 540,484 420,489 300,485 180,489 80,485 0,488"), CYAN_DEEP)
+    clip_add(mut defs, "lSky3", "M0 330 H880 V488 H0 Z")
+    halftone(mut b, "lSky3", 0.0, 392.0, 880.0, 488.0, 11.0, 30.0, 440.0, 490.0, 440.0, 400.0, 2.9, 0.1, CYAN, 0.6)
+    fill_only(mut b, smooth("0,476 110,474 230,478 350,474 470,479 590,475 710,479 820,474 880,476 880,590 0,590"), CYAN)
+    // a breath of warm light low on the horizon, left of the headland
+    clip_add(mut defs, "lSea0", "M0 470 H470 V574 H0 Z")
+    halftone(mut b, "lSea0", 0.0, 500.0, 460.0, 574.0, 13.0, 0.0, 180.0, 574.0, 180.0, 500.0, 2.6, 0.1, CREAM, 0.55)
+    // wind-torn cloud bars: soft streaks with no outline, plus a pale fringe
+    fill_only(mut b, smooth("44,414 112,400 190,404 262,398 330,408 360,414 282,420 182,419 98,424 48,422"), CYAN)
+    stroke_cwo(mut b, stream("60,412 130,402 200,404 270,400"), 2.2, CREAM, 0.5)
+    fill_only(mut b, smooth("270,448 332,438 412,442 478,440 442,452 352,451 292,455"), CYAN)
+    fill_only(mut b, smooth("96,338 160,328 236,331 302,328 252,338 170,339 110,342"), CYAN)
+    fill_only(mut b, smooth("520,302 584,290 654,294 722,288 696,302 610,303 550,309"), DUSK)
+    stroke_cwo(mut b, stream("540,298 600,291 660,293 712,290"), 1.8, CYAN_DEEP, 0.8)
+    fill_only(mut b, smooth("596,226 654,216 722,220 772,218 724,230 654,230 614,235"), DUSK)
+    fill_only(mut b, smooth("330,196 380,188 438,192 474,190 432,200 380,201 344,204"), NIGHT)
+    fill_only(mut b, smooth("744,372 782,364 826,368 852,366 824,376 780,376 752,379"), DUSK)
+    // pin-prick stars in the darker sky
+    let stars = "60,56,2.8 132,98,2.2 214,46,2.4 286,118,2.0 356,64,2.8 412,104,2.0 486,40,2.4 548,88,2.6 634,52,2.0 712,96,2.8 782,42,2.4 836,112,2.2 84,190,2.0 230,214,2.2 520,146,2.4 760,178,2.0 612,160,2.2 48,318,2.0 300,268,2.2 868,236,2.4 830,168,2.0"
+    for tok in stars.split(" ") {
+        let c = tok.split(",")
+        dot(mut b, fnum(c[0]), fnum(c[1]), fnum(c[2]), CREAM)
+    }
+    let big = "116,142,10 318,86,13 470,128,8 694,74,11 802,134,7"
+    for tok in big.split(" ") {
+        let c = tok.split(",")
+        fill_only(mut b, sparkle_d(fnum(c[0]), fnum(c[1]), fnum(c[2]), 0.2, 4, 0.0), YELLOW)
+    }
+    dot(mut b, 336.0, 70.0, 2.0, YELLOW)
+    dot(mut b, 676.0, 106.0, 2.0, YELLOW)
+    dot(mut b, 168.0, 172.0, 2.0, YELLOW)
+    // three gulls gliding home
+    stroke_cwo(mut b, stream("318,356 326,348 334,350 342,346 350,354"), 2.6, CREAM, 0.9)
+    stroke_cwo(mut b, stream("360,384 366,378 372,380 378,377 384,383"), 2.2, CREAM, 0.85)
+    stroke_cwo(mut b, stream("288,392 293,387 298,389 303,386 308,391"), 2.0, CREAM, 0.8)
+}
+
+priv fn laundry_moon(mut b: str) {
+    // halo rings, then a crescent tilted toward the sea
+    stroke_cwo(mut b, ellipse_d(152.0, 236.0, 66.0, 66.0), 2.2, CREAM, 0.35)
+    stroke_cwo(mut b, ellipse_d(152.0, 236.0, 82.0, 82.0), 1.6, CREAM, 0.2)
+    let m = crescent_at(156.0, 234.0, 46.0, 0.44, 26.0, 20)
+    fill_only(mut b, m, YELLOW)
+    stroke_w(mut b, m, 2.8)
+    dot(mut b, 172.0, 216.0, 3.0, CREAM)
+}
+
+priv fn laundry_sea(mut b: str, mut defs: str) {
+    fill_only(mut b, "M -8 572 H 888 V 1016 H -8 Z", DUSK)
+    // paler water near the horizon
+    let near = smooth("-8,572 140,571 300,572 460,571 620,572 888,571 888,626 760,634 620,624 480,636 340,626 200,636 80,626 -8,634")
+    fill_only(mut b, near, CYAN_DEEP)
+    clip_add(mut defs, "lSeaNear", "M-8 570 H888 V636 H-8 Z")
+    halftone(mut b, "lSeaNear", 0.0, 572.0, 880.0, 634.0, 10.0, 24.0, 300.0, 572.0, 300.0, 640.0, 0.1, 2.6, CYAN, 0.55)
+    // deeper water toward the foreground
+    fill_only(mut b, smooth("-8,836 110,826 240,838 380,828 520,838 660,828 780,838 888,830 888,1212 -8,1212"), NIGHT)
+    clip_add(mut defs, "lSeaDeep", "M-8 826 H888 V1016 H-8 Z")
+    halftone(mut b, "lSeaDeep", 0.0, 826.0, 880.0, 1010.0, 11.0, 30.0, 300.0, 900.0, 300.0, 820.0, 2.8, 0.1, DUSK, 0.6)
+    // horizon line
+    stroke_cwo(mut b, stream("-8,572 70,571 150,572 250,571 350,572 450,571"), 2.2, CREAM, 0.65)
+    // distant islands
+    fill_only(mut b, smooth("-8,566 18,556 44,548 72,552 98,560 126,572 -8,572"), NIGHT)
+    fill_only(mut b, smooth("292,572 314,562 336,560 354,566 368,572"), DUSK)
+    stroke_cwo(mut b, stream("292,571 314,562 336,560"), 1.8, CYAN, 0.7)
+    // wave crests in perspective
+    let r = rng(0x5EA01u64)
+    for i in 0..64 {
+        let t = i.to_f64() / 64.0
+        let y = 584.0 + 418.0 * std.f64.pow(t, 1.7)
+        let x = rr(mut r, -20.0, 880.0)
+        let len = 10.0 + 86.0 * std.f64.pow(t, 1.4) * rr(mut r, 0.55, 1.15)
+        let w = 1.8 + 3.4 * t
+        let dy = rr(mut r, -3.0, 3.0)
+        let d = stream("${n1(x)},${n1(y)} ${n1(x + len * 0.5)},${n1(y + dy)} ${n1(x + len)},${n1(y - dy * 0.4)}")
+        let m3 = i % 3
+        if m3 == 0 {
+            stroke_cwo(mut b, d, w, CYAN_DEEP, 0.9)
+        } else if m3 == 1 {
+            stroke_cwo(mut b, d, w, CYAN, 0.9)
+        } else {
+            stroke_cwo(mut b, d, w * 0.8, CREAM, 0.75)
+        }
+    }
+    // the moon's broken road across the water
+    for i in 0..16 {
+        let tf = i.to_f64()
+        let y = 584.0 + tf * tf * 1.22
+        let jit = rr(mut r, -1.0, 1.0) * (5.0 + tf * 3.0)
+        let len = 20.0 + tf * 5.6 + rr(mut r, -4.0, 6.0)
+        let cx = 156.0 + jit
+        let d = stream("${n1(cx - len * 0.5)},${n1(y)} ${n1(cx)},${n1(y + rr(mut r, -1.6, 1.6))} ${n1(cx + len * 0.5)},${n1(y)}")
+        if i % 4 == 3 {
+            stroke_cw(mut b, d, 3.6 + tf * 0.16, CREAM)
+        } else {
+            stroke_cw(mut b, d, 4.2 + tf * 0.22, YELLOW)
+        }
+    }
+    // a tiny fishing boat with a lantern, heading home
+    stroke_cw(mut b, "M 264 632 V 608", 2.4, NIGHT)
+    fill_only(mut b, smooth("266,610 266,630 282,630"), CREAM)
+    fill_only(mut b, smooth("246,632 256,641 278,641 288,632 270,630"), NIGHT)
+    dot(mut b, 256.0, 628.0, 3.0, YELLOW)
+    stroke_cw(mut b, stream("250,650 262,648 276,650"), 2.4, YELLOW)
+    stroke_cw(mut b, stream("256,660 268,658 280,660"), 2.0, CREAM)
+}
+
+priv fn laundry_land(mut b: str) {
+    let coast = "0,1016 64,990 128,978 186,942 236,908 286,888 326,846 358,790 380,730 396,678 418,642 446,624 486,616 528,618 566,624 604,618 664,614 724,618 784,612 844,616 888,610"
+    let land = smooth("${coast} 888,1212 -8,1212 -8,1016")
+    fill_only(mut b, land, NIGHT)
+    // short rims of sea-light along the cliff lip
+    stroke_cwo(mut b, stream("394,680 406,654 420,640"), 2.6, DUSK, 0.9)
+    stroke_cwo(mut b, stream("330,848 350,812 362,788"), 2.6, DUSK, 0.9)
+    stroke_cwo(mut b, stream("286,890 318,868 334,846"), 2.4, DUSK, 0.85)
+    stroke_cwo(mut b, stream("186,944 220,924 242,906"), 2.4, DUSK, 0.85)
+    stroke_cwo(mut b, stream("64,992 104,984 130,978"), 2.4, DUSK, 0.8)
+}
+
+priv fn laundry_grass(mut b: str, mut defs: str) {
+    // plateau turf on top of the cliff
+    let top = smooth("446,624 486,616 528,618 566,624 604,622 664,618 724,622 784,616 844,620 888,614 888,682 820,692 760,682 700,696 640,688 580,700 520,686 470,668 444,646")
+    fill_only(mut b, top, SAGE_DEEP)
+    clip_add(mut defs, "lTop", top)
+    halftone(mut b, "lTop", 440.0, 610.0, 890.0, 702.0, 10.0, 28.0, 660.0, 624.0, 660.0, 700.0, 0.1, 2.6, NIGHT, 0.55)
+    // grass tufts along the turf
+    let r = rng(0x67A55u64)
+    for _ in 0..70 {
+        let x = rr(mut r, 452.0, 878.0)
+        let y = rr(mut r, 628.0, 690.0)
+        let h = rr(mut r, 5.0, 11.0)
+        stroke_cwo(mut b, "M ${n1(x)} ${n1(y)} l ${n1(rr(mut r, 2.0, 6.0))} ${n1(-h)}", 2.0, NIGHT, 0.7)
+    }
+    for _ in 0..26 {
+        let x = rr(mut r, 452.0, 878.0)
+        let y = rr(mut r, 628.0, 686.0)
+        let h = rr(mut r, 4.0, 9.0)
+        stroke_cwo(mut b, "M ${n1(x)} ${n1(y)} l ${n1(rr(mut r, 2.0, 5.0))} ${n1(-h)}", 1.8, SAGE, 0.65)
+    }
+}
+
+priv fn laundry_glow(mut b: str, mut defs: str) {
+    // warm dotted halo around the laundromat, like a lantern on the cliff
+    let halo = ellipse_d(680.0, 596.0, 180.0, 112.0)
+    clip_add(mut defs, "lHalo", halo)
+    clip_add(mut defs, "lHaloBox", "M 480 460 H 880 V 618 H 480 Z")
+    let hclips = "lHalo"
+    let _h = hclips
+    halftone(mut b, "lHalo", 500.0, 470.0, 870.0, 632.0, 10.0, 30.0, 680.0, 598.0, 848.0, 598.0, 2.9, 0.12, YELLOW, 0.55)
+}
+
+priv fn laundry_facets(mut b: str) {
+    // angular rock planes on the cliff face, each with a lit upper edge
+    fill_op(mut b, shape_poly("356,846 392,802 418,808 400,858 364,882"), DUSK, 0.72)
+    stroke_cwo(mut b, stream("360,844 392,806 416,810"), 2.6, SAGE_DEEP, 0.8)
+    fill_op(mut b, shape_poly("426,900 472,864 508,876 486,922 438,940"), DUSK, 0.62)
+    stroke_cwo(mut b, stream("430,896 472,868 504,878"), 2.4, SAGE_DEEP, 0.75)
+    fill_op(mut b, shape_poly("300,930 352,908 380,928 346,962 298,960"), DUSK, 0.55)
+    stroke_cwo(mut b, stream("304,928 346,912 376,928"), 2.2, SAGE_DEEP, 0.7)
+    fill_op(mut b, shape_poly("392,706 420,682 444,692 428,722 400,728"), DUSK, 0.65)
+    stroke_cwo(mut b, stream("394,704 420,686 442,694"), 2.4, SAGE_DEEP, 0.75)
+    fill_op(mut b, shape_poly("552,924 612,900 664,914 652,950 590,962 552,950"), DUSK, 0.45)
+    stroke_cwo(mut b, stream("556,922 610,904 660,916"), 2.4, SAGE_DEEP, 0.65)
+    fill_op(mut b, shape_poly("706,884 762,866 802,880 786,910 726,916 700,902"), DUSK, 0.4)
+    stroke_cwo(mut b, stream("710,882 762,868 798,880"), 2.2, SAGE_DEEP, 0.6)
+    fill_op(mut b, shape_poly("640,1036 704,1012 756,1024 742,1058 680,1068 640,1054"), DUSK, 0.38)
+    stroke_cwo(mut b, stream("644,1034 704,1016 752,1026"), 2.2, SAGE_DEEP, 0.55)
+    fill_op(mut b, shape_poly("470,1008 520,984 566,996 552,1028 500,1040 468,1026"), DUSK, 0.42)
+    stroke_cwo(mut b, stream("474,1006 520,988 562,998"), 2.2, SAGE_DEEP, 0.6)
+    // strata lines following the slope
+    stroke_cwo(mut b, stream("560,862 620,856 690,864 754,858 810,864"), 2.8, DUSK, 0.85)
+    stroke_cwo(mut b, stream("600,930 660,922 720,930 790,924 850,932"), 2.6, DUSK, 0.8)
+    stroke_cwo(mut b, stream("448,976 500,968 560,976 624,970 680,976"), 2.8, DUSK, 0.8)
+    stroke_cwo(mut b, stream("420,834 452,828 494,834"), 2.4, DUSK, 0.8)
+    stroke_cwo(mut b, stream("480,1090 550,1080 630,1090 700,1082 770,1090"), 2.6, DUSK, 0.7)
+    stroke_cwo(mut b, stream("744,722 796,714 852,722 880,718"), 2.6, DUSK, 0.8)
+    stroke_cwo(mut b, stream("520,1128 600,1120 680,1128 750,1122"), 2.4, DUSK, 0.6)
+    // crevices
+    stroke_cwo(mut b, stream("426,760 410,820 392,880 372,940 350,996 330,1040"), 2.6, CYAN_DEEP, 0.55)
+    stroke_cwo(mut b, stream("502,860 486,906 488,958 504,1006"), 2.4, CYAN_DEEP, 0.45)
+    stroke_cwo(mut b, stream("614,884 596,930 600,978 614,1008"), 2.4, CYAN_DEEP, 0.45)
+    stroke_cwo(mut b, stream("790,930 774,972 780,1010"), 2.2, CYAN_DEEP, 0.4)
+    stroke_cwo(mut b, stream("392,690 380,724 372,764"), 2.2, CYAN_DEEP, 0.55)
+    // scattered specks of stone light
+    let r = rng(0x570E51u64)
+    for _ in 0..46 {
+        let x = rr(mut r, 300.0, 870.0)
+        let y = rr(mut r, 700.0, 1140.0)
+        dot_op(mut b, x, y, rr(mut r, 1.2, 2.6), DUSK, 0.75)
+    }
+}
+
+priv fn laundry_path(mut b: str) {
+    // winding ribbon path from the door down to the foreground
+    let c = stream("730,652 700,664 650,676 590,686 540,702 506,726 482,760 446,796 400,834 350,874 298,910 240,944 176,980 110,1020 56,1068 20,1128 2,1200")
+    stroke_cw(mut b, c, 42.0, INK)
+    stroke_cw(mut b, c, 35.0, SAGE_DEEP)
+    stroke_cwo(mut b, stream("724,650 694,660 646,672 588,682 538,698 504,722 478,756 440,792 394,828 346,868 294,904 236,938 170,974 104,1014 50,1062 14,1124"), 2.4, SAGE, 0.7)
+    // stepping stones
+    let stones = "718,656,6.5 690,667,7.5 640,679,8 590,689,8.5 547,705,8 512,727,8.5 486,758,8 451,793,8.5 411,826,9 364,862,9 318,895,9.5 268,928,9 214,960,9.5 158,994,10 102,1032,10.5 56,1076,10"
+    for tok in stones.split(" ") {
+        let c2 = tok.split(",")
+        let sd = blob_d(fnum(c2[0]), fnum(c2[1]), fnum(c2[2]) * 1.25, fnum(c2[2]) * 0.72, 0.08, 10, (fnum(c2[0]) * 3.0).to_u64() + 7u64)
+        shape_w(mut b, sd, CREAM, 2.2)
+    }
+}
+
+priv fn laundry_pad_rim(mut b: str, d: str) {
+    stroke_cwo(mut b, d, 2.6, SAGE_DEEP, 0.9)
+}
+
+priv fn laundry_pine_a(mut b: str) {
+    // the tall pine: trunk and branches first, then the needle pads
+    let trunk = stream("452,648 456,604 466,556 484,504 508,458 536,420 566,394 592,380")
+    stroke_cw(mut b, trunk, 14.0, INK)
+    stroke_cw(mut b, trunk, 8.5, NIGHT)
+    stroke_cw(mut b, stream("486,506 512,494 540,488 570,488"), 7.0, INK)
+    stroke_cw(mut b, stream("516,446 540,432 570,428 598,430"), 7.0, INK)
+    stroke_cw(mut b, stream("530,478 552,492 580,494"), 6.0, INK)
+    stroke_cw(mut b, stream("464,596 476,570 492,560"), 6.0, INK)
+    stroke_cwo(mut b, stream("448,630 452,590 462,548 480,500 504,454 530,420"), 2.4, DUSK, 0.85)
+    let p1 = smooth("556,378 572,354 600,342 632,344 656,356 666,372 648,382 620,378 592,386 564,386")
+    shape(mut b, p1, NIGHT)
+    laundry_pad_rim(mut b, stream("568,362 588,348 616,346 640,350"))
+    stroke_cwo(mut b, stream("584,372 600,364 624,366"), 2.0, DUSK, 0.8)
+    let p2 = smooth("502,420 516,398 544,388 574,392 596,404 588,418 562,416 536,426 506,426")
+    shape(mut b, p2, NIGHT)
+    laundry_pad_rim(mut b, stream("512,412 526,398 548,392 570,394"))
+    stroke_cwo(mut b, stream("530,408 546,402 566,404"), 2.0, DUSK, 0.8)
+    let p3 = smooth("452,486 468,462 496,452 524,456 548,468 538,482 512,480 486,490 458,492")
+    shape(mut b, p3, NIGHT)
+    laundry_pad_rim(mut b, stream("462,478 476,462 500,456 520,458"))
+    let p4 = smooth("548,502 568,482 598,474 626,482 646,496 636,512 610,508 584,516 558,514")
+    shape(mut b, p4, NIGHT)
+    laundry_pad_rim(mut b, stream("558,496 578,482 602,478 624,482"))
+    stroke_cwo(mut b, stream("582,500 600,494 620,498"), 2.0, DUSK, 0.8)
+    let p5 = smooth("464,570 478,550 502,544 522,552 530,564 514,574 490,576 470,578")
+    shape(mut b, p5, NIGHT)
+    laundry_pad_rim(mut b, stream("472,562 486,550 504,548"))
+    // needle tufts
+    let r = rng(0x9A1u64)
+    for _ in 0..26 {
+        let x = rr(mut r, 470.0, 650.0)
+        let y = rr(mut r, 470.0, 520.0)
+        stroke_cwo(mut b, "M ${n1(x)} ${n1(y)} l ${n1(rr(mut r, 3.0, 7.0))} ${n1(rr(mut r, -6.0, -3.0))}", 1.8, SAGE_DEEP, 0.75)
+    }
+    for _ in 0..14 {
+        let x = rr(mut r, 470.0, 650.0)
+        let y = rr(mut r, 340.0, 390.0)
+        stroke_cwo(mut b, "M ${n1(x)} ${n1(y)} l ${n1(rr(mut r, 3.0, 8.0))} ${n1(rr(mut r, -7.0, -3.0))}", 1.8, SAGE_DEEP, 0.75)
+    }
+}
+
+priv fn laundry_pine_b(mut b: str) {
+    let trunk = stream("540,650 544,616 552,580 566,548 584,522 608,506")
+    stroke_cw(mut b, trunk, 11.5, INK)
+    stroke_cw(mut b, trunk, 7.0, NIGHT)
+    stroke_cwo(mut b, stream("535,638 539,608 547,576 561,546"), 2.2, SAGE_DEEP, 0.8)
+    let b1 = smooth("584,504 598,486 622,480 644,490 654,504 640,516 614,510 594,518 578,514")
+    shape(mut b, b1, NIGHT)
+    laundry_pad_rim(mut b, stream("592,498 606,488 624,486 640,492"))
+    let b2 = smooth("540,560 554,540 578,534 600,544 608,558 594,568 570,564 546,570")
+    shape(mut b, b2, NIGHT)
+    laundry_pad_rim(mut b, stream("548,554 562,542 580,540 596,546"))
+    let b3 = smooth("522,606 536,588 556,584 572,594 578,606 564,614 544,610 526,614")
+    shape(mut b, b3, NIGHT)
+    laundry_pad_rim(mut b, stream("530,600 540,590 558,588 568,594"))
+}
+
+priv fn laundry_pine_c(mut b: str) {
+    let trunk = stream("422,650 426,622 434,594 448,568 466,548 484,538")
+    stroke_cw(mut b, trunk, 10.0, INK)
+    stroke_cw(mut b, trunk, 5.8, NIGHT)
+    stroke_cwo(mut b, stream("417,640 421,616 429,590 443,564"), 2.0, SAGE_DEEP, 0.8)
+    let c1 = smooth("464,538 476,518 498,512 516,520 524,534 510,544 488,538 472,546")
+    shape(mut b, c1, NIGHT)
+    laundry_pad_rim(mut b, stream("470,532 482,520 500,516 514,522"))
+    let c2 = smooth("426,584 438,564 458,560 474,570 478,582 464,590 446,586 430,592")
+    shape(mut b, c2, NIGHT)
+    laundry_pad_rim(mut b, stream("432,578 442,568 460,564 472,570"))
+}
+
+priv fn laundry_puff(mut b: str, x: f64, y: f64, rx: f64, ry: f64, op: f64, seed: u64) {
+    fill_op(mut b, blob_d(x, y, rx, ry, 0.07, 10, seed), CREAM, op)
+}
+
+priv fn laundry_house(mut b: str, mut defs: str) {
+    // chimney pipe behind the roof, with steam drifting right
+    laundry_puff(mut b, 772.0, 498.0, 9.0, 8.0, 0.85, 0x9E01u64)
+    laundry_puff(mut b, 790.0, 488.0, 12.0, 9.5, 0.68, 0x9E02u64)
+    laundry_puff(mut b, 812.0, 482.0, 10.0, 8.5, 0.5, 0x9E03u64)
+    laundry_puff(mut b, 832.0, 480.0, 6.5, 6.0, 0.35, 0x9E04u64)
+    let pipe = smooth("736,540 735,508 748,506 749,540")
+    shape(mut b, pipe, INK)
+    shape(mut b, smooth("730,500 742,495 753,500 752,508 731,509"), INK)
+    stroke_cwo(mut b, stream("738,510 738,534"), 2.0, DUSK, 0.9)
+
+    // wall
+    let wall = smooth("602,564 754,564 755,652 601,652")
+    shape(mut b, wall, CREAM)
+    clip_add(mut defs, "lWallBox", wall)
+    halftone(mut b, "lWallBox", 598.0, 560.0, 758.0, 654.0, 9.0, 28.0, 622.0, 578.0, 756.0, 652.0, 0.1, 2.4, ORANGE, 0.6)
+    // base course
+    stroke_cwo(mut b, stream("604,646 660,646 752,645"), 2.6, DUSK, 0.7)
+
+    // big front window with three round washers
+    b.push("<rect x=\"608\" y=\"578\" width=\"100\" height=\"58\" rx=\"3\" fill=\"${INK}\" stroke=\"none\"/>")
+    b.push("<rect x=\"614\" y=\"584\" width=\"88\" height=\"46\" fill=\"${YELLOW}\" stroke=\"none\"/>")
+    // transom bar
+    stroke_cw(mut b, "M 614 595 H 702", 2.8, INK)
+    let portholes = "634,613,VERM,CYAN 658,613,ORANGE,CYAN_DEEP 682,613,CYAN,VERM"
+    for tok in portholes.split(" ") {
+        let c = tok.split(",")
+        let px = fnum(c[0])
+        let py = fnum(c[1])
+        let c1 = if c[2] == "VERM" { VERM } else if c[2] == "ORANGE" { ORANGE } else { CYAN }
+        let c2 = if c[3] == "CYAN" { CYAN } else if c[3] == "CYAN_DEEP" { CYAN_DEEP } else { VERM }
+        fill_only(mut b, ellipse_d(px, py, 11.0, 11.0), INK)
+        fill_only(mut b, ellipse_d(px, py, 7.6, 7.6), CREAM)
+        fill_only(mut b, blob_d(px - 1.6, py + 1.4, 4.0, 3.0, 0.08, 8, (px * 2.0).to_u64()), c1)
+        fill_only(mut b, ellipse_d(px + 3.0, py - 2.4, 2.2, 2.2), c2)
+        stroke_cwo(mut b, stream("${n1(px - 5.0)},${n1(py - 2.6)} ${n1(px - 3.4)},${n1(py - 5.0)} ${n1(px - 0.6)},${n1(py - 6.0)}"), 1.6, CREAM, 0.9)
+    }
+    stroke_cwo(mut b, stream("618,598 650,598 698,598"), 1.8, CREAM, 0.8)
+
+    // glazed door
+    b.push("<rect x=\"714\" y=\"576\" width=\"32\" height=\"76\" rx=\"2\" fill=\"${INK}\" stroke=\"none\"/>")
+    b.push("<rect x=\"720\" y=\"583\" width=\"20\" height=\"38\" fill=\"${YELLOW}\" stroke=\"none\"/>")
+    stroke_cw(mut b, stream("723,614 736,592"), 2.6, CREAM)
+    stroke_cw(mut b, stream("729,616 738,602"), 1.8, CREAM)
+    b.push("<rect x=\"720\" y=\"627\" width=\"20\" height=\"18\" fill=\"${DUSK}\" stroke=\"none\"/>")
+    dot(mut b, 723.0, 636.0, 2.6, CREAM)
+
+    // roof
+    let roof = smooth("586,570 606,552 677,524 748,552 768,570 752,578 602,578")
+    shape(mut b, roof, VERM_DEEP)
+    stroke_cw(mut b, stream("606,556 640,540 677,528 714,540 748,556"), 3.0, ORANGE)
+    stroke_cwo(mut b, stream("612,566 640,554 677,542"), 2.0, CREAM, 0.55)
+    // little ridge vent
+    fill_only(mut b, ellipse_d(677.0, 526.0, 5.0, 4.4), ORANGE)
+
+    // warm spill onto the path
+    fill_op(mut b, smooth("716,650 744,650 778,676 680,676"), YELLOW, 0.5)
+    fill_op(mut b, smooth("722,650 740,650 758,666 702,666"), CREAM, 0.55)
+    // step
+    shape(mut b, smooth("704,650 760,650 764,659 700,659"), SAGE_DEEP)
+    stroke_cwo(mut b, stream("708,654 730,654 758,654"), 2.0, YELLOW, 0.75)
+}
+
+priv fn laundry_line(mut b: str) {
+    // pole and sagging line off the right eave
+    stroke_cw(mut b, "M 848 600 V 640", 6.0, INK)
+    dot(mut b, 848.0, 598.0, 4.0, INK)
+    let line = stream("760,568 786,588 814,600 848,604")
+    stroke_w(mut b, line, 2.6)
+    // towel
+    shape(mut b, smooth("772,584 786,590 790,606 786,620 776,624 770,612 768,594"), VERM)
+    stroke_cw(mut b, stream("770,610 778,615 788,610"), 3.0, CREAM)
+    // shirt
+    shape(mut b, smooth("794,594 806,598 818,592 824,602 817,608 816,626 797,626 796,608 789,603"), CREAM)
+    stroke_cwo(mut b, stream("799,612 806,615 813,612"), 3.0, CYAN_DEEP, 0.95)
+    stroke_cwo(mut b, stream("798,620 806,622 814,620"), 2.0, CYAN_DEEP, 0.8)
+    // socks
+    shape(mut b, smooth("828,602 836,603 836,616 843,620 837,624 828,616"), YELLOW)
+    shape(mut b, smooth("844,604 850,605 850,616 857,619 851,623 845,616"), ORANGE)
+    // pegs
+    dot(mut b, 776.0, 586.0, 2.6, ORANGE)
+    dot(mut b, 806.0, 595.0, 2.6, ORANGE)
+    dot(mut b, 831.0, 603.0, 2.4, ORANGE)
+    dot(mut b, 846.0, 604.0, 2.4, ORANGE)
+}
+
+priv fn laundry_shrub(mut b: str) {
+    // a wind-combed shrub at the far right of the turf, beyond the clothes pole
+    fill_op(mut b, smooth("842,656 850,640 866,634 880,640 888,652 888,662 860,664"), NIGHT, 0.92)
+    stroke_cwo(mut b, stream("848,648 860,638 874,638"), 2.2, SAGE_DEEP, 0.8)
+    stroke_cwo(mut b, stream("856,654 868,646 882,646"), 2.0, SAGE_DEEP, 0.7)
+}
+
+priv fn laundry_cat(mut b: str) {
+    // a small black cat sitting on the turf by the door
+    let c = smooth("575,652 577,638 573,627 580,631 585,629 590,631 596,625 595,640 598,652")
+    fill_only(mut b, c, INK)
+    stroke_cw(mut b, stream("596,650 605,648 608,640 604,636"), 3.0, INK)
+    dot(mut b, 580.5, 637.5, 1.4, YELLOW)
+    dot(mut b, 589.5, 637.5, 1.4, YELLOW)
+}
+
+priv fn laundry_blade(mut b: str, x: f64, y: f64, h: f64, lean: f64, color: str) {
+    let d = smooth("${n1(x - 4.5)},${n1(y)} ${n1(x + lean * 0.3 - 3.4)},${n1(y - h * 0.45)} ${n1(x + lean * 0.7)},${n1(y - h * 0.82)} ${n1(x + lean)},${n1(y - h)} ${n1(x + lean * 0.72 + 3.2)},${n1(y - h * 0.78)} ${n1(x + lean * 0.32 + 4.2)},${n1(y - h * 0.42)} ${n1(x + 4.5)},${n1(y)}")
+    shape(mut b, d, color)
+}
+
+priv fn laundry_flower(mut b: str, x: f64, y: f64, r: f64, petal: str, eye: str) {
+    for k in 0..6 {
+        let a = k.to_f64() * TAU / 6.0 + 0.35
+        let px = x + std.f64.cos(a) * r * 0.86
+        let py = y + std.f64.sin(a) * r * 0.86
+        let d = blob_d(px, py, r * 0.56, r * 0.44, 0.06, 8, (k.to_f64() * 17.0 + x).to_u64() + 3u64)
+        shape_w(mut b, d, petal, 2.2)
+    }
+    fill_only(mut b, ellipse_d(x, y, r * 0.36, r * 0.36), eye)
+}
+
+priv fn laundry_foreground(mut b: str) {
+    // dark foreground bank across the whole foot of the plate
+    let bank = smooth("-8,1178 100,1160 210,1168 330,1160 440,1168 560,1160 680,1170 780,1162 888,1168 888,1212 -8,1212")
+    fill_only(mut b, bank, NIGHT)
+    stroke_cwo(mut b, stream("0,1176 100,1162 210,1168 330,1162 440,1168 560,1162 680,1170"), 2.8, DUSK, 0.9)
+    let mound = smooth("-8,1132 56,1104 132,1086 216,1092 296,1114 360,1152 404,1212 -8,1212")
+    fill_only(mut b, mound, NIGHT)
+    stroke_cwo(mut b, stream("0,1130 56,1106 132,1090 214,1094 292,1116 356,1152"), 3.0, DUSK, 0.95)
+    // grass blades bending in the sea wind
+    laundry_blade(mut b, 34.0, 1118.0, 132.0, 60.0, SAGE_DEEP)
+    laundry_blade(mut b, 58.0, 1110.0, 96.0, 44.0, SAGE_DEEP)
+    laundry_blade(mut b, 86.0, 1100.0, 150.0, 78.0, NIGHT)
+    laundry_blade(mut b, 110.0, 1094.0, 104.0, 52.0, SAGE_DEEP)
+    laundry_blade(mut b, 146.0, 1090.0, 126.0, 62.0, DUSK)
+    laundry_blade(mut b, 172.0, 1092.0, 84.0, 40.0, SAGE_DEEP)
+    laundry_blade(mut b, 204.0, 1096.0, 140.0, 74.0, SAGE_DEEP)
+    laundry_blade(mut b, 240.0, 1104.0, 96.0, 46.0, NIGHT)
+    laundry_blade(mut b, 268.0, 1110.0, 116.0, 58.0, SAGE_DEEP)
+    laundry_blade(mut b, 304.0, 1122.0, 88.0, 40.0, SAGE_DEEP)
+    laundry_blade(mut b, 334.0, 1136.0, 70.0, 30.0, DUSK)
+    // wildflowers on nodding stems
+    stroke_cw(mut b, stream("124,1092 128,1050 140,1012 156,986"), 3.2, SAGE_DEEP)
+    laundry_flower(mut b, 158.0, 980.0, 15.0, CREAM, ORANGE)
+    stroke_cw(mut b, stream("238,1106 240,1068 250,1038 266,1018"), 3.0, SAGE_DEEP)
+    laundry_flower(mut b, 268.0, 1012.0, 12.0, CREAM, YELLOW)
+    stroke_cw(mut b, stream("60,1108 64,1070 74,1042 88,1024"), 2.8, SAGE_DEEP)
+    laundry_flower(mut b, 90.0, 1018.0, 10.5, YELLOW, VERM)
+    stroke_cw(mut b, stream("320,1128 326,1104 338,1088"), 2.4, SAGE_DEEP)
+    laundry_flower(mut b, 340.0, 1082.0, 8.0, CREAM, ORANGE)
+    // lower right corner: dark turf tufts on a low rock shoulder
+    fill_op(mut b, smooth("760,1178 796,1160 840,1150 880,1156 888,1212 760,1212"), DUSK, 0.6)
+    stroke_cwo(mut b, stream("772,1174 800,1162 842,1154 880,1160"), 2.4, SAGE_DEEP, 0.6)
+    laundry_blade(mut b, 792.0, 1172.0, 74.0, 36.0, SAGE_DEEP)
+    laundry_blade(mut b, 818.0, 1162.0, 92.0, 46.0, DUSK)
+    laundry_blade(mut b, 852.0, 1160.0, 64.0, 30.0, SAGE_DEEP)
+    // wind-combed tufts along the foot of the bank
+    laundry_blade(mut b, 426.0, 1170.0, 78.0, 36.0, SAGE_DEEP)
+    laundry_blade(mut b, 452.0, 1166.0, 58.0, 28.0, DUSK)
+    laundry_blade(mut b, 486.0, 1170.0, 68.0, 32.0, SAGE_DEEP)
+    laundry_blade(mut b, 548.0, 1162.0, 50.0, 24.0, SAGE_DEEP)
+    laundry_blade(mut b, 598.0, 1164.0, 66.0, 32.0, SAGE_DEEP)
+    laundry_blade(mut b, 626.0, 1164.0, 48.0, 22.0, DUSK)
+    laundry_blade(mut b, 690.0, 1170.0, 54.0, 26.0, SAGE_DEEP)
+    dot(mut b, 470.0, 1120.0, 2.6, CREAM)
+    dot(mut b, 842.0, 1104.0, 2.2, YELLOW)
+    dot(mut b, 704.0, 1136.0, 2.4, SAGE_DEEP)
+    dot(mut b, 648.0, 1098.0, 2.2, CREAM)
+}

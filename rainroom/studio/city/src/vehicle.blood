@@ -1,0 +1,146 @@
+namespace rainroom.city
+
+// Deterministic pseudo-random: fract(sin(n * A) * B), matching motorpool.js
+// hash(). Every value derives from integer seeds, so seeking, replay and
+// motion baking always agree even when the viewer skips frames.
+priv fn hash(n: f64) -> f64 {
+    let f = std.f64.sin(n * 72.81 + 21.7) * 9178.127
+    f - std.f64.floor(f)
+}
+
+// Smoothstep matching motorpool.js smooth().
+priv fn smooth(x: f64) -> f64 {
+    if x <= 0.0 {
+        0.0
+    } else if x >= 1.0 {
+        1.0
+    } else {
+        x * x * (3.0 - 2.0 * x)
+    }
+}
+
+// Math.sign(x): -1, 0 or 1.
+priv fn sign(x: f64) -> f64 {
+    if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }
+}
+
+priv const SPEED: f64 = 3.86
+
+// Port of motorpool.js motor(t, d, slot). Writes [x, z, yaw, brake, scale,
+// active] into fleet[k*6 .. k*6+5] for the k-th car of the 24-car fleet.
+// Car order matches street.js: direction +1 first (slots 0..11), then -1.
+priv fn write_vehicle(mut s: CityState, k: u64, t: f64) {
+    let d: i64 = if k < 12u64 { 1 } else { -1 }
+    let slot = k % 12u64
+    let base = k * 6u64
+
+    let rank = slot % 4u64
+    let q = slot / 4u64
+    let cycle = std.f64.floor((t + 5.0 - 10.0 * q.to_f64()) / 30.0) * 3.0 + q.to_f64()
+    let seed = cycle * 59.0 + d.to_f64() * 17.0
+    let u = t - cycle * 10.0
+    let count = 2u64 + std.f64.floor(hash(seed) * 3.0).to_u64()
+    let index = (rank + std.f64.floor(hash(seed + 22.0) * 4.0).to_u64()) % 4u64
+
+    if index >= count {
+        for c in 0..6u64 { s.fleet[base + c] = 0.0 }
+        return
+    }
+
+    let n = seed + index.to_f64() * 7.0
+    let lag = index.to_f64() * (0.12 + 0.05 * hash(n + 1.0))
+    let v = u - lag
+
+    let gap = if index == 0u64 {
+        0.0
+    } else if index == 1u64 {
+        3.65 + hash(seed + 5.0) * 2.0
+    } else if index == 2u64 {
+        9.25 + hash(seed + 6.0) * 2.7
+    } else {
+        14.4 + hash(seed + 7.0) * 2.3
+    }
+    let distance = 2.78 + gap
+
+    let stop = if v < 3.5 {
+        v - 3.925
+    } else if v < 4.35 {
+        -(4.35 - v) * (4.35 - v) / 1.7
+    } else if v < 6.3 {
+        0.0
+    } else if v < 7.15 {
+        (v - 6.3) * (v - 6.3) / 1.7
+    } else {
+        v - 6.725
+    }
+    let through = v - 6.725
+    let blend = smooth((gap - 4.0) / 8.0)
+    let base_s = (stop + (through - stop) * blend) * SPEED - distance
+    let dist = base_s + smooth((std.f64.abs(base_s) - 4.0) / 9.0)
+        * (0.39 * std.f64.sin(0.93 * v + n) + 0.29 * std.f64.cos(0.61 * v + n * 3.0))
+    let x = -1.85 + d.to_f64() * dist
+
+    if std.f64.abs(x) > 32.0 {
+        for c in 0..6u64 { s.fleet[base + c] = 0.0 }
+        return
+    }
+
+    let side = sign(x)
+    let inbound = d.to_f64() != side
+    let z = (if d > 0 { -5.01 } else { -7.62 }) + 0.055 * std.f64.sin(v * 0.89 + n)
+    let yaw = if d > 0 { 0.0 } else { std.f64.PI }
+    let brake = (1.0 - blend) * smooth((v - 3.28) / 0.33) * smooth((6.63 - v) / 0.36)
+    let scale = std.f64.min(1.0, (32.0 - std.f64.abs(x)) * 0.5)
+
+    if d < 0 && hash(n + (if inbound { 32.0 } else { 38.0 })) < 0.55 {
+        let lane = 15.0 * side + (if inbound { -1.03 } else { 1.03 })
+        let r = 1.89
+        let start = lane - side * r
+        let p = (x - start) * side
+        if p > 0.0 {
+            let angle = std.f64.min(std.f64.PI / 2.0, p / r)
+            s.fleet[base] = start + side * r * std.f64.sin(angle)
+            s.fleet[base + 1u64] = z - r * (1.0 - std.f64.cos(angle)) - std.f64.max(0.0, p - r * angle) * 0.86
+            s.fleet[base + 2u64] = yaw + side * angle
+            s.fleet[base + 3u64] = brake
+            s.fleet[base + 4u64] = scale
+            s.fleet[base + 5u64] = 1.0
+            return
+        }
+    }
+
+    s.fleet[base] = x
+    s.fleet[base + 1u64] = z
+    s.fleet[base + 2u64] = yaw
+    s.fleet[base + 3u64] = brake
+    s.fleet[base + 4u64] = scale
+    s.fleet[base + 5u64] = 1.0
+}
+
+@export("city_fleet")
+pub fn city_fleet(mut s: CityState, t: f64) {
+    for k in 0..FLEET_CARS { write_vehicle(mut s, k, t) }
+}
+
+test "hash stays in the unit interval and smoothstep clamps" {
+    for n in 0..64 {
+        let h = hash(n.to_f64())
+        assert h >= 0.0 && h < 1.0
+    }
+    assert smooth(-1.0) == 0.0
+    assert smooth(2.0) == 1.0
+    assert smooth(0.5) == 0.5
+}
+
+test "a whole frame keeps every car in range and marks activity" {
+    let s = CityState { fleet: [0.0; 144], lights: [0.0; 8], drops: [0.0; 84] }
+    city_fleet(mut s, 42.0)
+    for k in 0..24u64 {
+        let active = s.fleet[k * 6u64 + 5u64]
+        assert active == 0.0 || active == 1.0
+        if active == 1.0 {
+            let x = s.fleet[k * 6u64]
+            assert x >= -32.0 && x <= 32.0
+        }
+    }
+}

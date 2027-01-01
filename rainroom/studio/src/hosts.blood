@@ -1,0 +1,140 @@
+namespace studio
+
+priv fn mac_guide() -> str {
+    manual(Manual {
+        path: "/docs/macos/",
+        title: "Set up macOS",
+        summary: "Run SudoLoco in the menu bar, pair an iPhone and test a direct connection under your Mac user account.",
+        intro: r##"
+        <div class="notice"><strong>Start in user mode.</strong> This mode leaves the Mac’s authentication settings unchanged. System-wide sudo on macOS is experimental. Use a <a href="/docs/linux/">Linux test VM</a> to evaluate remote sudo.</div>
+        "##,
+        sections: [
+            Section {
+                id: "prepare", heading: "Before you start",
+                body: r##"
+                <p>You’ll need an Apple silicon Mac with macOS 14 or later, an iPhone with passkeys, and a trusted HTTPS site serving the <a href="/developers/#web">phone web app</a>. Use a test account without private windows or sensitive notifications.</p>
+                <p>This preview is for people building from source. If someone on your team already prepared a trusted local build, go to <a href="#connect">Connect the app</a>.</p>
+                "##,
+            },
+            Section {
+                id: "build", heading: "Build the menu-bar app",
+                body: r##"
+                <p>Start in the <a href="/developers/#checkout">project checkout</a> with Rust, Python 3, full Xcode and the Command Line Tools. Inspect the scripts first. The first two commands download the project’s Casket runner and locked dependencies. The desktop build then runs offline.</p>
+                <pre><code>scripts/get-casket.sh
+cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+build=$(mktemp -d)/sudoloco
+python3 scripts/casket-build.py "$build"
+scripts/package-mac.sh "$build"</code></pre>
+                <p>Look for <code>SudoLoco.app</code> in the <code>bundle</code> folder under <code>$build-mac</code>. Keep one copy in Applications to avoid confusing permission prompts. Local builds are ad-hoc signed and unnotarized. Stop if macOS blocks launch and verify the source and build with your operator.</p>
+                <p><a href="https://github.com/jonkpub/sudoloco/blob/dev/docs/MACOS.md">Packaging and verification notes ↗</a></p>
+                "##,
+            },
+            Section {
+                id: "connect", heading: "Connect the app",
+                body: r##"
+                <div class="notice warning"><strong>Check your build.</strong> Some preview popovers show only a shortened fingerprint. If you see an ellipsis or cannot read the full value on both devices, choose Deny. You can practice the complete comparison in the <a href="/demo/">Rain Room</a>.</div>
+                <ol>
+                  <li>Launch SudoLoco and click the hat icon in the menu bar. Choose <strong>Use custom domain</strong>.</li>
+                  <li>Enter the exact phone app hostname with no scheme, path or port. For example, the hostname for <code>https://phone.example.org/</code> is <code>phone.example.org</code>.</li>
+                  <li>Leave Worker Push off for a direct test. Open the installed web app on your phone and follow <a href="/docs/#pair">Pair your phone</a>.</li>
+                  <li>On the Mac, confirm only after comparing the entire fingerprint. Check <strong>Paired Devices</strong> for the phone and its passkey. Reopen the phone app and check that the same Mac reconnects.</li>
+                </ol>
+                "##,
+            },
+            Section {
+                id: "permissions", heading: "Choose permissions",
+                body: r##"
+                <p>Pairing by itself doesn’t need desktop capture. Enable a feature only when you want to test it, then review the corresponding permission in <strong>System Settings → Privacy &amp; Security</strong>.</p>
+                <dl class="facts">
+                  <dt>Accessibility</dt><dd>Used for desktop notification handling and remote input. Treat it as broad access to the current user session.</dd>
+                  <dt>Screen Recording</dt><dd>Used for Live Peek. Close sensitive windows first. A full display can include more than the window you’re looking at.</dd>
+                  <dt>Quick Shell</dt><dd>Enables terminal commands under your user account. Leave it off for a pairing-only test.</dd>
+                </dl>
+                <p>Reopen the app if macOS asks you to. Permission prompts refer to the exact app copy you launched.</p>
+                "##,
+            },
+            Section {
+                id: "check", heading: "Verify the connection",
+                body: r##"
+                <p>With the phone app open, compare its selected host with the name in the Mac popover. For a local status check, run:</p>
+                <pre><code>/Applications/SudoLoco.app/Contents/MacOS/SudoLoco status</code></pre>
+                <p>If you choose to test forwarding, use <strong>Send Test Alert</strong> on a clean test desktop. This can turn forwarding on. Check for the test banner in Activity, then switch forwarding off again if you don’t want to keep it.</p>
+                "##,
+            },
+        ],
+        next: r##"<a href="/docs/#pair">Pair your phone →</a><a href="/docs/troubleshooting/">Troubleshooting →</a>"##,
+    })
+}
+
+priv fn linux_guide() -> str {
+    manual(Manual {
+        path: "/docs/linux/",
+        title: "Set up Linux",
+        summary: "Inspect the installer and test approval, denial and local fallback on a disposable Linux host.",
+        intro: r##"
+        <div class="notice warning"><strong>Keep a recovery session open.</strong> The Linux installer changes PAM, the system’s authentication configuration. Work in a disposable VM with a snapshot and a second, trusted administrator session. Leave your everyday sudo setup alone.</div>
+        "##,
+        sections: [
+            Section {
+                id: "prepare", heading: "Prerequisites",
+                body: r##"
+                <p>Use a Linux machine with systemd, sudo and a working local login. Start as the desktop user in the <a href="/developers/#checkout">source checkout</a>. You’ll need the <a href="/developers/#web">web build tools</a>, Node.js with npx, a C compiler and a trusted HTTPS site for the phone app.</p>
+                <p>Check the <a href="https://github.com/jonkpub/sudoloco/blob/dev/HACKING.md">build prerequisites ↗</a>. The offline host build needs Casket and the locked Rust dependencies. On a supported x86-64 host you can prepare them with:</p>
+                <pre><code>scripts/get-casket.sh
+cargo fetch --locked</code></pre>
+                "##,
+            },
+            Section {
+                id: "preview", heading: "Preview the changes",
+                body: r##"
+                <pre><code>./scripts/setup.sh --dry-run --skip-deploy</code></pre>
+                <p>Check the target user, binary paths and services in the plan. Review <a href="https://github.com/jonkpub/sudoloco/blob/dev/scripts/install.sh">the installer ↗</a> and the proposed change to <code>/etc/pam.d/sudo</code> before going further.</p>
+                <dl class="facts">
+                  <dt>Host daemon</dt><dd><code>sudoloco.service</code> runs <code>loco</code>. It handles pairings and checks decisions.</dd>
+                  <dt>Desktop agent</dt><dd><code>sudoloco-agent.service</code> runs in the desktop user’s session and handles optional desktop features.</dd>
+                  <dt>PAM helper</dt><dd><code>sudoloco-pam</code> asks the daemon for a decision. The normal authentication stack remains available for fallback.</dd>
+                </dl>
+                "##,
+            },
+            Section {
+                id: "install", heading: "Install on the test VM",
+                body: r##"
+                <p>Only continue if you understand the plan and can restore your snapshot. This command installs the services and PAM hook and builds the phone app. The flag skips Cloudflare deployment. The setup script may still generate private local configuration in <code>worker/.dev.vars</code>.</p>
+                <pre><code>./scripts/setup.sh --skip-deploy</code></pre>
+                <ol>
+                  <li>Serve the generated <code>dist/web/</code> from your <a href="/developers/#web">dedicated HTTPS origin</a>. Keep the checkout and its private files outside the web root.</li>
+                  <li>Set <code>SUDOLOCO_RP_ID</code> in <code>/etc/sudoloco/env</code> to the phone app hostname without scheme, path or port. Keep the file private.</li>
+                  <li>Restart and check the service. Then <a href="/docs/#pair">pair the phone</a> and confirm the fingerprint on the host.</li>
+                </ol>
+                <pre><code>sudo systemctl restart sudoloco.service
+systemctl is-active sudoloco.service
+sudo loco status</code></pre>
+                <div class="notice"><strong>No desktop confirmation?</strong> Verify the <a href="/docs/troubleshooting/#pairing">confirmation path</a>. Some Linux widget builds cannot read the pending request. Stop if you cannot complete the comparison on both devices.</div>
+                "##,
+            },
+            Section {
+                id: "test", heading: "Test an approval",
+                body: r##"
+                <p>Check <code>sudo loco status</code> for an enrolled passkey, the expected host and <code>disarmed: false</code>. Only test on a host you intended to arm. Keep the phone app open.</p>
+                <pre><code>sudo -k /usr/bin/id -u</code></pre>
+                <p>This read-only command asks for a fresh authentication check and prints the effective user ID. If the host has a different path for <code>id</code>, verify it locally first.</p>
+                <ol>
+                  <li>First choose <strong>Decline</strong>. Check for local fallback and cancel that prompt. Do not type a password into the phone.</li>
+                  <li>Repeat, review the exact command and <strong>Approve</strong> with your passkey. Expect <code>0</code> in the terminal when it runs as root. Check the corresponding approval in Audit.</li>
+                  <li>Disconnect the phone and verify that you can still authenticate locally. Keep the recovery session open throughout.</li>
+                </ol>
+                "##,
+            },
+            Section {
+                id: "rollback", heading: "Pause or roll back",
+                body: r##"
+                <p>Pause remote sudo and check the saved state. This does not remove the PAM hook or revoke paired devices.</p>
+                <pre><code>sudo loco toggle --armed false
+sudo loco status</code></pre>
+                <p>To review removal without changing the host, run <code>./scripts/uninstall.sh --dry-run</code>. The installer also creates a timestamped backup of the sudo PAM file before editing it. If local access fails, use your recovery session or restore the VM snapshot. Verify local login before closing the recovery session.</p>
+                "##,
+            },
+        ],
+        next: r##"<a href="/docs/#pair">Pair your phone →</a><a href="/developers/cli/">Host commands →</a>"##,
+    })
+}

@@ -1,0 +1,260 @@
+namespace prints
+
+// Plate IV — "Storm in a Teacup"
+// A slender, delicate sun creature in a little yellow gown leans in on
+// tiptoe, one hand on the kettle knob and one on its handle, puffing a
+// breath at the burner. Steam curls out of the spout as a small storm cloud
+// that rains into a teacup waiting on the same little pedestal table.
+// Palette: muted-cyan wall, vermilion floor, cream trim, yellow sun, orange
+// enamel kettle, dusk-blue cloud. Airy, minimal, generous negative space.
+
+priv fn kettle_svg() -> str {
+    let defs = ""
+    let b = ""
+    kettle_room(mut b, mut defs)
+    kettle_sun(mut b, mut defs)
+    kettle_table(mut b)
+    kettle_stove(mut b)
+    kettle_pot(mut b, mut defs)
+    kettle_cloud(mut b, mut defs)
+    kettle_cup(mut b)
+    kettle_arms(mut b)
+    kettle_specks(mut b)
+    chop(mut b, 836.0, 1152.0, -5.0)
+    grain_overlay(mut b, 0x5717C402u64)
+    svg_wrap(defs, b)
+}
+
+priv fn kettle_room(mut b: str, mut defs: str) {
+    b.push("<rect width=\"880\" height=\"1200\" fill=\"${CYAN}\" stroke=\"none\"/>")
+    // absorbed deep-cyan screen in the top-left corner only
+    clip_add(mut defs, "kWall", "M0 0 H880 V968 H0 Z")
+    halftone(mut b, "kWall", 0.0, 0.0, 360.0, 320.0, 12.0, 30.0, 0.0, 0.0, 300.0, 270.0, 2.9, 0.1, CYAN_DEEP, 0.55)
+    // vermilion floor with a hand-cut horizon and a deep corner screen
+    let floor_d = smooth("-8,994 100,990 220,994 360,990 500,994 640,989 780,993 888,990 892,1212 -8,1212")
+    fill_only(mut b, floor_d, VERM)
+    clip_add(mut defs, "kFloor", floor_d)
+    halftone(mut b, "kFloor", 560.0, 1000.0, 880.0, 1200.0, 10.0, 24.0, 560.0, 1000.0, 850.0, 1190.0, 0.1, 3.0, VERM_DEEP, 0.55)
+    // cream baseboard band, slightly wavy
+    let band = smooth("0,960 130,963 260,958 400,962 540,959 680,963 800,958 880,961 880,991 760,994 620,990 480,993 340,989 200,993 90,990 0,992")
+    shape(mut b, band, CREAM)
+    stroke_cwo(mut b, stream("0,972 140,975 280,970 420,974 560,971 700,975 830,970 880,972"), 1.8, INK, 0.55)
+    // soft floor shadows
+    fill_op(mut b, blob_d(254.0, 1024.0, 70.0, 10.0, 0.03, 14, 0x6A01u64), INK, 0.18)
+    fill_op(mut b, blob_d(630.0, 1152.0, 104.0, 17.0, 0.03, 16, 0x6A02u64), INK, 0.18)
+}
+
+priv fn kettle_sun_rays(mut b: str, cx: f64, cy: f64) {
+    for k in 0..14 {
+        let kf = k.to_f64()
+        let wob = (((k * 3) % 5).to_f64() - 2.0) * 2.0
+        let long = k % 2 == 0
+        let a_deg = -90.0 + kf * (360.0 / 14.0) + 6.0
+        let r0 = 55.0
+        let r1 = if long { 105.0 + wob } else { 84.0 + wob }
+        let half = if long { 11.0 } else { 8.5 }
+        let v = Vec.new<Pt>()
+        let a0 = (a_deg - half) * TAU / 360.0
+        let a1 = a_deg * TAU / 360.0
+        let a2 = (a_deg + half) * TAU / 360.0
+        v.push(pt(cx + std.f64.cos(a0) * r0, cy + std.f64.sin(a0) * r0))
+        v.push(pt(cx + std.f64.cos(a1) * r1, cy + std.f64.sin(a1) * r1))
+        v.push(pt(cx + std.f64.cos(a2) * r0, cy + std.f64.sin(a2) * r0))
+        let d = poly_d(v, true)
+        if long {
+            shape(mut b, d, ORANGE)
+            stroke_cwo(mut b, stream("${n1(cx + std.f64.cos(a1) * (r0 + 14.0))},${n1(cy + std.f64.sin(a1) * (r0 + 14.0))} ${n1(cx + std.f64.cos(a1) * (r1 - 16.0))},${n1(cy + std.f64.sin(a1) * (r1 - 16.0))}"), 2.0, YELLOW, 0.8)
+        } else {
+            shape(mut b, d, YELLOW)
+        }
+    }
+}
+
+priv fn kettle_sun(mut b: str, mut defs: str) {
+    kettle_sun_rays(mut b, 252.0, 404.0)
+    // legs with rounded ink shoes
+    stroke_w(mut b, stream("234,892 229,950 224,1008"), 4.8)
+    stroke_w(mut b, stream("272,892 278,950 284,1008"), 4.8)
+    shape(mut b, blob_d(220.0, 1018.0, 25.0, 10.0, 0.04, 12, 0x6B01u64), INK)
+    shape(mut b, blob_d(290.0, 1018.0, 27.0, 10.0, 0.04, 12, 0x6B02u64), INK)
+    stroke_cwo(mut b, stream("206,1016 216,1012 226,1014"), 2.0, SAGE, 0.6)
+    stroke_cwo(mut b, stream("276,1016 286,1012 298,1014"), 2.0, SAGE, 0.6)
+    // slim gown-like body
+    let body = smooth("232,458 274,458 288,506 284,570 278,650 280,740 292,824 302,882 290,902 252,908 214,902 202,882 212,824 224,740 226,650 220,570 216,506")
+    shape(mut b, body, YELLOW)
+    clip_add(mut defs, "kBody", body)
+    halftone(mut b, "kBody", 196.0, 452.0, 308.0, 912.0, 11.0, 28.0, 252.0, 560.0, 300.0, 892.0, 0.1, 2.5, ORANGE, 0.55)
+    // placket, hem trim and fold ticks
+    stroke_cwo(mut b, stream("252,486 254,600 250,740 250,864"), 2.2, INK, 0.5)
+    stroke_cw(mut b, stream("208,878 252,888 298,878"), 6.0, ORANGE)
+    dot(mut b, 230.0, 868.0, 2.4, CREAM)
+    dot(mut b, 252.0, 872.0, 2.4, CREAM)
+    dot(mut b, 274.0, 868.0, 2.4, CREAM)
+    stroke_cwo(mut b, stream("238,530 236,580 238,620"), 2.0, INK, 0.45)
+    stroke_cwo(mut b, stream("268,700 270,760 268,800"), 2.0, INK, 0.45)
+    // head disc
+    let head = blob_d(252.0, 404.0, 61.0, 60.0, 0.012, 20, 0x6C01u64)
+    shape(mut b, head, YELLOW)
+    clip_add(mut defs, "kHead", head)
+    halftone(mut b, "kHead", 190.0, 342.0, 316.0, 466.0, 10.0, 28.0, 214.0, 364.0, 302.0, 458.0, 0.1, 2.2, ORANGE, 0.55)
+    // content closed eyes, brows, blush
+    stroke_w(mut b, stream("220,404 232,411 244,403"), 3.6)
+    stroke_w(mut b, stream("260,404 272,411 284,402"), 3.6)
+    stroke_w(mut b, stream("220,405 214,409"), 2.2)
+    stroke_w(mut b, stream("284,403 290,407"), 2.2)
+    stroke_w(mut b, stream("216,386 230,378 246,382"), 2.8)
+    stroke_w(mut b, stream("258,383 272,376 288,380"), 2.8)
+    fill_op(mut b, blob_d(212.0, 428.0, 14.0, 8.5, 0.05, 12, 0x6D01u64), ORANGE, 0.68)
+    fill_op(mut b, blob_d(300.0, 428.0, 13.0, 8.0, 0.05, 12, 0x6D02u64), ORANGE, 0.68)
+    // pursed mouth blowing toward the stove, with two little air ticks
+    shape_w(mut b, ellipse_d(272.0, 440.0, 6.6, 7.6), ORANGE, 2.8)
+    fill_only(mut b, ellipse_d(273.0, 440.0, 2.4, 3.0), VERM_DEEP)
+    stroke_cwo(mut b, stream("288,434 298,434 306,439"), 2.6, INK, 0.85)
+    stroke_cwo(mut b, stream("289,446 300,449 308,456"), 2.6, INK, 0.85)
+}
+
+priv fn kettle_table(mut b: str) {
+    // pedestal column and foot
+    let ped = smooth("602,842 592,960 596,1128 664,1128 668,960 658,842")
+    shape(mut b, ped, INK)
+    stroke_cwo(mut b, stream("614,870 608,960 612,1100"), 4.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("628,884 624,960 628,1080"), 2.8, SAGE, 0.38)
+    shape(mut b, blob_d(630.0, 1142.0, 76.0, 15.0, 0.03, 14, 0x6E01u64), INK)
+    stroke_cwo(mut b, stream("576,1142 600,1132 636,1130 670,1136"), 2.8, SAGE, 0.45)
+    // yellow rim band
+    let rim = "M 458 790 C 458 808 534 822 630 822 C 726 822 802 808 802 790 L 802 812 C 802 830 726 844 630 844 C 534 844 458 830 458 812 Z"
+    shape(mut b, rim, YELLOW)
+    stroke_cwo(mut b, stream("476,822 520,833 574,838 630,840 690,838 742,833 786,822"), 2.4, ORANGE, 0.95)
+    // cream table top
+    shape(mut b, blob_d(630.0, 790.0, 172.0, 27.0, 0.015, 20, 0x6E02u64), CREAM)
+    stroke_cwo(mut b, stream("486,782 540,770 610,768 684,770 752,778"), 2.6, SAGE_DEEP, 0.6)
+}
+
+priv fn kettle_flame(mut b: str, x: f64, y: f64, h: f64, seed: u64) {
+    // outer orange tongue with a yellow heart
+    let outer = smooth("${n1(x - 13.0)},${n1(y)} ${n1(x - 11.0)},${n1(y - h * 0.4)} ${n1(x - 4.0)},${n1(y - h * 0.7)} ${n1(x + 3.0)},${n1(y - h)} ${n1(x + 4.0)},${n1(y - h * 0.66)} ${n1(x + 10.0)},${n1(y - h * 0.5)} ${n1(x + 13.0)},${n1(y - h * 0.24)} ${n1(x + 12.0)},${n1(y)}")
+    shape(mut b, outer, YELLOW)
+    let inner = smooth("${n1(x - 5.0)},${n1(y)} ${n1(x - 4.0)},${n1(y - h * 0.28)} ${n1(x + 0.5)},${n1(y - h * 0.56)} ${n1(x + 1.5)},${n1(y - h * 0.34)} ${n1(x + 5.0)},${n1(y - h * 0.2)} ${n1(x + 5.0)},${n1(y)}")
+    fill_only(mut b, inner, CREAM)
+    let _unused = seed
+}
+
+priv fn kettle_stove(mut b: str) {
+    // portable gas ring on the table top
+    shape(mut b, smooth("512,786 518,772 552,766 568,768 586,766 604,772 610,786 600,793 562,796 522,793"), INK)
+    stroke_cwo(mut b, ellipse_d(562.0, 772.0, 32.0, 6.0), 2.2, SAGE, 0.5)
+    stroke_cwo(mut b, stream("524,784 536,779 548,781"), 2.6, SAGE, 0.55)
+    dot(mut b, 594.0, 784.0, 3.0, ORANGE)
+}
+
+priv fn kettle_pot(mut b: str, mut defs: str) {
+    // enamel handle loop at the left
+    let hd = stream("496,672 462,650 434,664 424,698 436,732 468,746 500,736")
+    stroke_cw(mut b, hd, 16.0, INK)
+    stroke_cw(mut b, hd, 8.5, YELLOW)
+    stroke_cwo(mut b, stream("448,658 436,676 434,700"), 2.0, CREAM, 0.8)
+    // pot body with integrated spout in one plump silhouette
+    let pot = smooth("536,630 508,648 490,676 484,706 492,736 516,756 548,764 568,766 600,760 640,744 676,722 708,692 730,668 745,657 750,646 734,640 708,654 682,676 652,694 636,664 618,638 594,624 566,620")
+    shape(mut b, pot, ORANGE)
+    clip_add(mut defs, "kPot", pot)
+    halftone(mut b, "kPot", 478.0, 616.0, 756.0, 770.0, 10.0, 28.0, 540.0, 640.0, 700.0, 752.0, 0.1, 2.6, VERM_DEEP, 0.55)
+    // cream belly stripes and gloss
+    stroke_cw(mut b, stream("492,702 520,718 560,724 598,720 630,708"), 5.0, CREAM)
+    stroke_cw(mut b, stream("496,718 524,733 562,739 600,735 634,724"), 2.6, CREAM)
+    stroke_cwo(mut b, stream("508,660 502,684 506,700"), 4.2, CREAM, 0.85)
+    dot(mut b, 504.0, 716.0, 3.0, CREAM)
+    stroke_cwo(mut b, stream("666,704 696,680 722,654"), 3.0, CREAM, 0.8)
+    // lid and knob
+    shape(mut b, smooth("510,640 522,618 548,606 568,610 588,606 614,618 626,640 600,648 568,650 536,648"), YELLOW)
+    stroke_w(mut b, stream("514,640 540,648 568,650 600,648 624,640"), 2.6)
+    stroke_cwo(mut b, stream("528,624 552,614 572,614"), 2.4, CREAM, 0.85)
+    shape(mut b, blob_d(568.0, 602.0, 13.0, 11.0, 0.03, 12, 0x6F10u64), YELLOW_DEEP)
+    fill_op(mut b, ellipse_d(564.0, 599.0, 4.0, 2.6), CREAM, 0.8)
+    // gas flames licking up around the base of the kettle
+    kettle_flame(mut b, 498.0, 772.0, 48.0, 0x6F01u64)
+    kettle_flame(mut b, 528.0, 772.0, 30.0, 0x6F03u64)
+    kettle_flame(mut b, 602.0, 770.0, 30.0, 0x6F04u64)
+    kettle_flame(mut b, 634.0, 770.0, 46.0, 0x6F02u64)
+}
+
+priv fn kettle_cloud(mut b: str, mut defs: str) {
+    // small puffs climbing out of the spout
+    shape(mut b, blob_d(748.0, 632.0, 8.5, 8.0, 0.06, 10, 0x6A10u64), DUSK)
+    shape(mut b, blob_d(735.0, 612.0, 11.5, 10.5, 0.06, 10, 0x6A11u64), DUSK)
+    shape(mut b, blob_d(727.0, 592.0, 7.0, 6.5, 0.06, 10, 0x6A12u64), DUSK)
+    stroke_cwo(mut b, stream("732,610 727,602 730,594"), 2.0, CREAM, 0.75)
+    // the little storm cloud itself
+    let cloud = smooth("688,552 694,530 716,520 726,498 752,486 780,490 798,506 820,512 834,534 832,556 816,568 792,566 776,576 750,578 722,574 700,568")
+    shape(mut b, cloud, DUSK)
+    clip_add(mut defs, "kCloud", cloud)
+    halftone(mut b, "kCloud", 686.0, 484.0, 838.0, 580.0, 8.0, 28.0, 724.0, 496.0, 828.0, 574.0, 0.1, 2.3, NIGHT, 0.7)
+    // cream highlights and curls
+    stroke_cwo(mut b, stream("704,548 710,530 728,522"), 2.8, CREAM, 0.85)
+    stroke_cwo(mut b, stream("740,508 756,498 776,500"), 2.8, CREAM, 0.85)
+    stroke_cwo(mut b, stream("770,540 780,548 796,546"), 2.4, INK, 0.8)
+    stroke_cwo(mut b, stream("730,556 740,562 752,560"), 2.2, INK, 0.75)
+    // rain: deep cyan drops with cream glints
+    let drops = "746,588,22 744,622,22 742,656,22 740,690,16 768,584,24 766,620,24 764,656,24 762,692,14 790,588,22 788,622,22 786,656,22 784,690,14 808,594,16 806,628,16"
+    for tok in drops.split(" ") {
+        let c = tok.split(",")
+        stroke_cw(mut b, "M ${n1(fnum(c[0]))} ${n1(fnum(c[1]))} l -2.4 ${n1(fnum(c[2]))}", 4.8, CYAN_DEEP)
+    }
+    let ticks = "756,602,12 778,636,12 752,670,12 798,610,12 776,704,8 750,634,8"
+    for tok in ticks.split(" ") {
+        let c = tok.split(",")
+        stroke_cw(mut b, "M ${n1(fnum(c[0]))} ${n1(fnum(c[1]))} l -1.6 ${n1(fnum(c[2]))}", 3.0, CREAM)
+    }
+    dot(mut b, 826.0, 636.0, 2.4, CREAM)
+    dot(mut b, 722.0, 672.0, 2.6, CYAN_DEEP)
+}
+
+priv fn kettle_cup(mut b: str) {
+    // saucer
+    shape(mut b, blob_d(764.0, 770.0, 52.0, 11.0, 0.03, 14, 0x6C10u64), CREAM)
+    stroke_cwo(mut b, stream("726,768 746,764 766,764 790,765 802,768"), 2.0, SAGE_DEEP, 0.6)
+    // handle
+    let hd = stream("806,724 824,724 830,740 822,754 804,752")
+    stroke_cw(mut b, hd, 11.0, INK)
+    stroke_cw(mut b, hd, 5.5, CREAM)
+    // cup body
+    let cup = smooth("718,716 810,716 802,742 786,760 764,766 742,760 726,742")
+    shape(mut b, cup, CREAM)
+    stroke_cw(mut b, stream("723,732 764,739 805,732"), 4.8, VERM)
+    dot(mut b, 742.0, 746.0, 2.8, VERM)
+    dot(mut b, 764.0, 748.0, 2.8, VERM)
+    dot(mut b, 786.0, 746.0, 2.8, VERM)
+    // rain-tea inside the rim
+    fill_only(mut b, ellipse_d(764.0, 716.0, 44.0, 8.0), CYAN_DEEP)
+    stroke_w(mut b, ellipse_d(764.0, 716.0, 44.0, 8.0), 2.8)
+    stroke_cwo(mut b, stream("738,716 750,713 762,715"), 1.8, CREAM, 0.8)
+    stroke_cwo(mut b, stream("774,719 784,718 792,716"), 1.8, CREAM, 0.75)
+    stroke_cwo(mut b, stream("722,730 722,740 736,758"), 2.4, CREAM, 0.85)
+    // a plip where the last drop lands
+    stroke_cw(mut b, stream("766,712 762,704 768,698"), 2.2, CYAN_DEEP)
+    stroke_cw(mut b, stream("776,712 780,706 776,700"), 2.0, CYAN_DEEP)
+}
+
+priv fn kettle_arms(mut b: str) {
+    // two long noodle arms: one to the lid knob, one to the handle
+    stroke_w(mut b, stream("278,508 330,527 392,543 454,557 512,575 548,590"), 4.4)
+    shape(mut b, blob_d(566.0, 600.0, 16.0, 13.0, 0.05, 10, 0x6D10u64), YELLOW)
+    stroke_cwo(mut b, stream("560,594 567,592 575,596"), 2.0, INK, 0.8)
+    stroke_cwo(mut b, stream("558,603 567,601 576,605"), 2.0, INK, 0.8)
+    stroke_w(mut b, stream("272,546 314,598 358,654 390,688 410,702"), 4.4)
+    shape(mut b, blob_d(428.0, 714.0, 15.0, 13.0, 0.05, 10, 0x6D11u64), YELLOW)
+    stroke_cwo(mut b, stream("420,708 428,706 436,710"), 2.0, INK, 0.8)
+    stroke_cwo(mut b, stream("419,717 428,715 437,719"), 2.0, INK, 0.8)
+}
+
+priv fn kettle_specks(mut b: str) {
+    // a pinch of steam dust and warm flecks in the open wall
+    dot(mut b, 120.0, 250.0, 3.0, CREAM)
+    dot(mut b, 156.0, 216.0, 2.2, CREAM)
+    dot(mut b, 96.0, 300.0, 2.0, CREAM)
+    dot(mut b, 632.0, 300.0, 2.6, CREAM)
+    fill_only(mut b, sparkle_d(676.0, 262.0, 9.0, 0.22, 4, 0.0), CREAM)
+    dot(mut b, 820.0, 330.0, 2.2, CREAM)
+    dot(mut b, 840.0, 664.0, 2.4, CYAN_DEEP)
+    dot(mut b, 148.0, 640.0, 2.4, CYAN_DEEP)
+    dot(mut b, 120.0, 884.0, 2.2, CYAN_DEEP)
+}

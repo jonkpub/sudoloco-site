@@ -1,0 +1,618 @@
+namespace prints
+
+// Plate II — "Hanging Moons"
+// Above the rainy rooftops, an ivory cloud in a vermilion scarf and yellow
+// washing-up gloves pegs crescent moons onto a sagging clothes line. Below,
+// the bear from Plate I is a tiny silhouette in the one warm window.
+
+priv fn right_svg() -> str {
+    let defs = ""
+    let b = ""
+    right_sky(mut b, mut defs)
+    right_moon(mut b, mut defs)
+    right_stars(mut b)
+    right_skyline(mut b)
+    right_poles(mut b)
+    right_laundry(mut b, mut defs)
+    right_building(mut b, mut defs)
+    right_left_building(mut b, mut defs)
+    right_character(mut b, mut defs)
+    right_basket(mut b)
+    right_rain(mut b)
+    chop_pale(mut b, 840.0, 1150.0, -5.0)
+    grain_overlay(mut b, 0x40A5C0DEu64)
+    svg_wrap(defs, b)
+}
+
+priv fn right_sky(mut b: str, mut defs: str) {
+    b.push("<rect width=\"880\" height=\"1200\" fill=\"${CYAN}\" stroke=\"none\"/>")
+    clip_add(mut defs, "rSky", "M0 0 H880 V930 H0 Z")
+    halftone(mut b, "rSky", 0.0, 0.0, 880.0, 320.0, 11.0, 30.0, 0.0, 0.0, 0.0, 330.0, 3.0, 0.12, CYAN_DEEP, 0.55)
+    // a second quiet screen of cream dots near the lower-right sky
+    clip_add(mut defs, "rSkyLow", "M0 320 H880 V930 H0 Z")
+    halftone(mut b, "rSkyLow", 560.0, 360.0, 880.0, 760.0, 12.0, 30.0, 880.0, 760.0, 600.0, 400.0, 2.6, 0.15, CREAM, 0.45)
+}
+
+priv fn right_moon(mut b: str, mut defs: str) {
+    let moon = blob_d(196.0, 716.0, 205.0, 205.0, 0.006, 24, 0x0B00A1u64)
+    b.push("<g transform=\"translate(8 9)\">")
+    fill_only(mut b, moon, ORANGE)
+    b.push("</g>")
+    fill_only(mut b, moon, YELLOW)
+    clip_add(mut defs, "rMoon", moon)
+    halftone(mut b, "rMoon", 0.0, 512.0, 404.0, 924.0, 11.0, 30.0, 190.0, 690.0, 350.0, 860.0, 0.3, 3.2, ORANGE, 0.5)
+    // pale rim light and two soft crater arcs
+    stroke_cwo(mut b, stream("76,636 104,588 148,556"), 4.2, CREAM, 0.85)
+    stroke_cwo(mut b, stream("132,644 152,628 178,628 196,646"), 3.2, YELLOW_DEEP, 0.85)
+    stroke_cwo(mut b, stream("226,682 248,672 266,684 264,704"), 3.2, YELLOW_DEEP, 0.8)
+    stroke_cwo(mut b, stream("96,756 118,742 142,748"), 2.8, YELLOW_DEEP, 0.65)
+}
+
+priv fn right_stars(mut b: str) {
+    // four-point sparkles: position, radius, pinch, rotation, colour
+    let stars = "74,84,27,0.2,12,Y 206,142,13,0.22,0,C 346,70,23,0.2,8,Y 530,118,12,0.24,20,C 812,84,31,0.2,15,C 744,152,12,0.22,0,Y 96,338,16,0.22,10,Y 318,238,11,0.24,0,C 848,420,13,0.22,30,C 50,494,12,0.22,0,Y 420,432,10,0.24,10,C 858,596,11,0.24,20,Y 64,660,11,0.24,0,C"
+    for tok in stars.split(" ") {
+        let c = tok.split(",")
+        let x = fnum(c[0])
+        let y = fnum(c[1])
+        let r = fnum(c[2])
+        let pinch = fnum(c[3])
+        let rot = fnum(c[4])
+        let col = if c[5] == "Y" { YELLOW } else { CREAM }
+        shape_w(mut b, sparkle_d(x, y, r, pinch, 4, rot), col, 2.8)
+    }
+    // pin-prick distant stars
+    let dots = "140,58 280,34 610,52 668,112 34,238 866,250 700,64 454,24 122,436 58,592 690,396 384,486 806,332 196,318 880,700"
+    for p in pts(dots) {
+        fill_only(mut b, ellipse_d(p.x, p.y, 2.4, 2.4), CREAM)
+    }
+}
+
+priv fn right_skyline(mut b: str) {
+    // distant towers in the gap between the two foreground roofs
+    // cream block behind the left cornice
+    let blkA = shape_poly("262,844 300,840 300,902 262,902")
+    shape(mut b, blkA, CREAM)
+    fill_only(mut b, ellipse_d(276.0, 860.0, 4.5, 6.0), INK)
+    fill_only(mut b, ellipse_d(290.0, 856.0, 4.5, 6.0), INK)
+    fill_only(mut b, ellipse_d(276.0, 882.0, 4.5, 6.0), YELLOW)
+    fill_only(mut b, ellipse_d(290.0, 878.0, 4.5, 6.0), INK)
+    // tall sage block with a roof antenna
+    shape(mut b, shape_poly("372,772 438,766 442,914 368,914"), SAGE_DEEP)
+    stroke_w(mut b, stream("404,770 406,696"), 4.2)
+    stroke_w(mut b, stream("384,716 428,712"), 3.6)
+    stroke_w(mut b, stream("388,736 424,732"), 3.6)
+    fill_only(mut b, ellipse_d(407.0, 692.0, 5.0, 5.0), INK)
+    for r in 0..2 {
+        for c in 0..2 {
+            let wx = 386.0 + c.to_f64() * 20.0
+            let wy = 792.0 + r.to_f64() * 30.0
+            fill_only(mut b, ellipse_d(wx + 4.0, wy, 5.0, 7.0), CREAM)
+        }
+    }
+    // ink roof with water tower
+    shape(mut b, smooth("300,838 300,916 366,916 366,838 348,830 330,826 314,830"), INK)
+    // water tower on top
+    stroke_w(mut b, stream("314,838 306,900"), 4.6)
+    stroke_w(mut b, stream("352,838 360,900"), 4.6)
+    stroke_w(mut b, stream("310,870 356,870"), 3.2)
+    stroke_w(mut b, stream("308,884 358,892"), 3.0)
+    shape(mut b, smooth("300,800 300,840 366,840 366,800 332,794"), INK)
+    shape(mut b, shape_poly("294,802 332,772 370,802"), INK)
+    fill_only(mut b, ellipse_d(332.0, 772.0, 5.0, 5.0), INK)
+    stroke_cwo(mut b, stream("308,806 328,802 352,806"), 2.6, SAGE, 0.65)
+    stroke_cwo(mut b, stream("308,822 332,818 358,822"), 2.4, SAGE, 0.45)
+    // a little cream chimney on the tower roof
+    fill_only(mut b, line_poly("342,792 342,774 352,774 352,794"), INK)
+}
+
+priv fn right_poles(mut b: str) {
+    // left antenna pole
+    stroke_cw(mut b, stream("52,904 51,520 52,126"), 6.0, INK)
+    stroke_cw(mut b, stream("24,144 80,140"), 4.4, INK)
+    stroke_cw(mut b, stream("30,166 74,163"), 4.0, INK)
+    stroke_cw(mut b, stream("26,188 78,185"), 4.0, INK)
+    fill_only(mut b, ellipse_d(52.0, 120.0, 6.0, 6.0), INK)
+    stroke_cwo(mut b, stream("56,210 55,420 56,700"), 1.8, CREAM, 0.5)
+    // right antenna pole sitting on the chimney
+    stroke_cw(mut b, stream("840,772 839,440 840,104"), 6.0, INK)
+    stroke_cw(mut b, stream("810,122 872,118"), 4.4, INK)
+    stroke_cw(mut b, stream("818,144 864,141"), 4.0, INK)
+    stroke_cw(mut b, stream("812,166 870,163"), 4.0, INK)
+    fill_only(mut b, ellipse_d(840.0, 98.0, 6.0, 6.0), INK)
+    stroke_cwo(mut b, stream("844,190 843,400 844,640"), 1.8, CREAM, 0.45)
+}
+
+priv fn right_line_d() -> str {
+    stream("52,196 150,250 280,300 420,318 560,300 700,252 840,172")
+}
+
+priv fn right_laundry_pegs_and_moons(mut b: str) {
+    // (peg x, peg y, radius, body fraction, rotation) for every moon on the line
+    // bridge crescent
+    shape(mut b, crescent_pegged(150.0, 250.0, 40.0, 0.46, -22.0, 10.0, 14), YELLOW)
+    stroke_cwo(mut b, crescent_shine_d(150.0, 250.0, 40.0, 0.46, -22.0, 10.0), 2.8, CREAM, 0.9)
+    // big central crescent
+    shape(mut b, crescent_pegged(330.0, 305.0, 56.0, 0.48, -8.0, 12.0, 16), YELLOW)
+    stroke_cwo(mut b, crescent_shine_d(330.0, 305.0, 56.0, 0.48, -8.0, 12.0), 3.2, CREAM, 0.9)
+    // crescent held at the left glove
+    shape(mut b, crescent_pegged(548.0, 302.0, 46.0, 0.46, 16.0, 10.0, 14), YELLOW)
+    stroke_cwo(mut b, crescent_shine_d(548.0, 302.0, 46.0, 0.46, 16.0, 10.0), 3.0, CREAM, 0.9)
+    // crescent being pegged by the right glove
+    shape(mut b, crescent_pegged(700.0, 253.0, 40.0, 0.46, -18.0, 10.0, 14), YELLOW)
+    stroke_cwo(mut b, crescent_shine_d(700.0, 253.0, 40.0, 0.46, -18.0, 10.0), 2.8, CREAM, 0.9)
+}
+
+priv fn right_laundry(mut b: str, mut defs: str) {
+    right_laundry_pegs_and_moons(mut b)
+    // star pillow hanging from its top point
+    stroke_w(mut b, stream("624,278 624,322"), 3.0)
+    shape(mut b, star_d(624.0, 364.0, 42.0, 20.0, -90.0), YELLOW)
+    stroke_cwo(mut b, star_d(624.0, 364.0, 28.5, 13.6, -90.0), 2.2, YELLOW_DEEP, 0.9)
+    fill_only(mut b, ellipse_d(624.0, 368.0, 3.8, 3.8), INK)
+    fill_only(mut b, ellipse_d(617.0, 381.0, 1.9, 1.9), INK)
+    fill_only(mut b, ellipse_d(631.0, 381.0, 1.9, 1.9), INK)
+    stroke_w(mut b, stream("620,387 624,390 628,387"), 2.2)
+    // little knots at the star's side points
+    fill_only(mut b, ellipse_d(584.0, 364.0, 4.0, 4.0), ORANGE)
+    fill_only(mut b, ellipse_d(664.0, 364.0, 4.0, 4.0), ORANGE)
+    peg(mut b, 624.0, 279.0, 4.0)
+    // socks
+    sock(mut b, 288.0, 302.0, 12.0)
+    sock(mut b, 222.0, 280.0, -10.0)
+    // tea towel
+    let towel = smooth("766,200 794,197 822,193 828,242 832,294 824,332 796,324 768,332 762,290 762,240")
+    shape(mut b, towel, CREAM)
+    clip_add(mut defs, "rTowel", towel)
+    // vermilion stripes across the towel hem
+    b.push("<g clip-path=\"url(#rTowel)\">")
+    fill_only(mut b, smooth("760,296 796,299 834,298 834,308 796,310 760,306"), VERM)
+    fill_only(mut b, smooth("760,318 796,320 834,318 834,325 796,328 760,324"), VERM)
+    b.push("</g>")
+    stroke_w(mut b, stream("780,212 779,262 786,314"), 2.4)
+    stroke_w(mut b, stream("806,208 810,254 808,308"), 2.4)
+    stroke_cwo(mut b, stream("770,216 768,250"), 2.4, SAGE_DEEP, 0.6)
+    // the clothes line goes over the top of everything pegged, then pegs are stamped
+    stroke_w(mut b, right_line_d(), 4.2)
+    peg(mut b, 150.0, 250.0, -8.0)
+    peg(mut b, 330.0, 305.0, 6.0)
+    peg(mut b, 772.0, 200.0, -14.0)
+    peg(mut b, 812.0, 195.0, 10.0)
+    peg(mut b, 222.0, 278.0, -10.0)
+    peg(mut b, 288.0, 300.0, 12.0)
+    // the two pegs at the gloves are placed under the fingers later
+    peg(mut b, 534.0, 298.0, -10.0)
+    peg(mut b, 696.0, 252.0, 4.0)
+}
+
+// ---- plate-specific props --------------------------------------------------
+
+/// Cream highlight arc that follows the belly of a pegged crescent.
+priv fn crescent_shine_d(px: f64, py: f64, r: f64, f: f64, rot_deg: f64, slack: f64) -> str {
+    let c = crescent_center_for_tip(px, py, r, f, rot_deg, slack)
+    let v = Vec.new<Pt>()
+    for i in 0..=8 {
+        let a = (148.0 + 64.0 * i.to_f64() / 8.0) * TAU / 360.0
+        let q = rot_xy(std.f64.cos(a) * r * 0.76, std.f64.sin(a) * r * 0.76, rot_deg)
+        v.push(pt(c.x + q.x, c.y + q.y))
+    }
+    curve_d(v, false)
+}
+
+/// Wooden clothes peg.
+priv fn peg(mut b: str, x: f64, y: f64, rot_deg: f64) {
+    b.push("<g transform=\"translate(${n1(x)} ${n1(y)}) rotate(${n1(rot_deg)})\">")
+    b.push("<rect x=\"-5.5\" y=\"-15.0\" width=\"11\" height=\"31\" rx=\"4\" fill=\"${ORANGE}\" stroke-width=\"2.6\"/>")
+    stroke_cw(mut b, "M 0 1.0 L 0 11.0", 2.2, INK)
+    stroke_cwo(mut b, "M -2.4 -11.0 L -2.4 -2.0", 2.0, CREAM, 0.8)
+    b.push("</g>")
+}
+
+/// Striped sock pegged by the cuff; origin at the cuff center.
+priv fn sock(mut b: str, x: f64, y: f64, rot_deg: f64) {
+    b.push("<g transform=\"translate(${n1(x)} ${n1(y)}) rotate(${n1(rot_deg)})\">")
+    shape(mut b, smooth("0,0 15,-1 17,30 15,62 20,80 12,90 -16,90 -34,82 -30,68 -8,62 -15,40 -16,14"), INK)
+    // orange stripe and cream toe
+    fill_only(mut b, smooth("-16,20 0,19 16,19 16,28 0,28 -16,27"), ORANGE)
+    fill_only(mut b, blob_d(-26.0, 79.0, 8.5, 7.0, 0.06, 9, 0x50C0A1u64), CREAM)
+    fill_only(mut b, blob_d(9.0, 82.0, 8.5, 7.0, 0.06, 9, 0x50C0A2u64), ORANGE)
+    // folded cream cuff
+    shape(mut b, smooth("-17,0 0,-1 17,0 17,13 0,15 -17,13"), CREAM)
+    stroke_cw(mut b, "M -3.0 30.0 L -3.0 54.0", 2.0, CREAM)
+    stroke_cw(mut b, "M 6.0 34.0 L 6.0 52.0", 2.0, CREAM)
+    b.push("</g>")
+}
+
+/// Yellow washing-up glove: cuff, palm, thumb and three rounded fingers.
+priv fn glove(mut b: str, cx: f64, cy: f64, rot_deg: f64, seed: u64) {
+    b.push("<g transform=\"translate(${n1(cx)} ${n1(cy)}) rotate(${n1(rot_deg)})\">")
+    // flared cuff toward the wrist
+    shape(mut b, smooth("-18,14 -22,34 0,40 22,34 18,14 0,19"), YELLOW)
+    // thumb
+    shape(mut b, blob_d(-20.0, 4.0, 9.0, 13.0, 0.05, 10, seed + 1u64), YELLOW)
+    // three fingers
+    shape(mut b, blob_d(-11.0, -23.0, 7.6, 11.5, 0.05, 10, seed + 2u64), YELLOW)
+    shape(mut b, blob_d(1.0, -27.0, 8.2, 12.5, 0.05, 10, seed + 3u64), YELLOW)
+    shape(mut b, blob_d(13.0, -22.0, 7.6, 11.0, 0.05, 10, seed + 4u64), YELLOW)
+    // palm
+    shape(mut b, blob_d(0.0, 1.0, 21.0, 22.0, 0.04, 12, seed + 5u64), YELLOW)
+    // rubbery creases and a paper-white glint
+    stroke_w(mut b, stream("-12,4 0,8 12,4"), 2.4)
+    stroke_w(mut b, stream("-16,24 0,29 17,23"), 2.6)
+    stroke_cw(mut b, stream("-11,-8 -5,-15"), 3.0, CREAM)
+    b.push("</g>")
+}
+
+/// Small teardrop falling from the washing.
+priv fn drop(mut b: str, x: f64, y: f64, s: f64, fill: str) {
+    let d = smooth("${n1(x)},${n1(y - s * 1.8)} ${n1(x + s)},${n1(y)} ${n1(x)},${n1(y + s * 1.2)} ${n1(x - s)},${n1(y)}")
+    shape_w(mut b, d, fill, 2.4)
+}
+
+/// Pale printer's chop for the dark half of Plate II.
+priv fn chop_pale(mut b: str, x: f64, y: f64, rot_deg: f64) {
+    b.push("<g transform=\"translate(${n1(x)} ${n1(y)}) rotate(${n1(rot_deg)})\">")
+    b.push("<rect x=\"-15\" y=\"-17\" width=\"30\" height=\"34\" rx=\"5\" fill=\"${CREAM}\" stroke=\"none\"/>")
+    let moon = crescent_at(-2.0, 1.0, 8.5, 0.46, -24.0, 10)
+    b.push("<path d=\"${moon}\" fill=\"${INK}\" stroke=\"none\"/>")
+    b.push("<circle cx=\"8\" cy=\"-9\" r=\"1.8\" fill=\"${INK}\" stroke=\"none\"/>")
+    b.push("</g>")
+}
+
+// ---- the bear's apartment building (left foreground) -----------------------
+
+priv fn right_left_building(mut b: str, mut defs: str) {
+    fill_only(mut b, "M -10 896 H 352 V 1212 H -10 Z", VERM)
+    // sparse brick marks
+    let r = rng(0xB21C4u64)
+    for _ in 0..34 {
+        let x = rr(mut r, 8.0, 312.0)
+        let y = rr(mut r, 924.0, 1184.0)
+        let l = rr(mut r, 16.0, 30.0)
+        let outside = !(x > 66.0 && x < 266.0 && y > 920.0 && y < 1150.0)
+        if outside {
+            stroke_cwo(mut b, "M ${n1(x)} ${n1(y)} l ${n1(l)} ${n1(rr(mut r, -1.4, 1.4))}", 2.8, INK, 0.30)
+        }
+    }
+
+    // cream cornice with orange dentils
+    let cor = smooth("-12,878 150,882 356,876 360,897 150,901 -12,898")
+    shape(mut b, cor, CREAM)
+    for k in 0..11 {
+        let dx = 16.0 + k.to_f64() * 32.0
+        b.push("<rect x=\"${n1(dx)}\" y=\"888\" width=\"16\" height=\"9\" rx=\"2.4\" fill=\"${ORANGE}\" stroke-width=\"2.2\"/>")
+    }
+    // rain puddle gathering on the cornice
+    shape(mut b, blob_d(52.0, 877.0, 30.0, 5.5, 0.08, 12, 0x0C0417u64), CYAN)
+    stroke_cw(mut b, ellipse_d(56.0, 877.0, 12.0, 2.2), 2.0, CREAM)
+
+    // rooftop cat sitting very still, watching the laundry
+    stroke_w(mut b, stream("250,876 232,868 224,850 232,836 244,838"), 8.0)
+    shape(mut b, blob_d(268.0, 852.0, 27.0, 26.0, 0.03, 12, 0xCA701u64), INK)
+    shape(mut b, smooth("270,880 276,850 286,832 300,824 314,828 322,844 324,864 326,882"), INK)
+    shape(mut b, smooth("284,836 280,814 292,808 302,818 314,808 327,812 326,836 316,848 300,850 288,846"), INK)
+    fill_only(mut b, ellipse_d(294.0, 830.0, 3.6, 2.6), YELLOW)
+    fill_only(mut b, ellipse_d(312.0, 830.0, 3.6, 2.6), YELLOW)
+    fill_only(mut b, ellipse_d(303.0, 838.0, 2.0, 1.6), ORANGE)
+    stroke_cwo(mut b, stream("320,840 334,836"), 1.8, CREAM, 0.9)
+    stroke_cwo(mut b, stream("320,845 335,846"), 1.8, CREAM, 0.9)
+    stroke_cwo(mut b, stream("284,840 270,838"), 1.8, CREAM, 0.8)
+    stroke_cwo(mut b, stream("284,846 270,848"), 1.8, CREAM, 0.8)
+    stroke_cwo(mut b, stream("256,836 250,852 254,868"), 2.4, SAGE, 0.55)
+    stroke_cwo(mut b, stream("284,858 290,870"), 2.2, SAGE, 0.45)
+
+    // iron downpipe running down the party wall
+    stroke_cw(mut b, stream("336,904 335,1060 337,1212"), 12.0, INK)
+    stroke_cwo(mut b, stream("332,920 331,1056 333,1200"), 3.0, CREAM, 0.55)
+    b.push("<rect x=\"327\" y=\"950\" width=\"19\" height=\"8\" rx=\"3\" fill=\"${INK}\"/>")
+    b.push("<rect x=\"327\" y=\"1080\" width=\"19\" height=\"8\" rx=\"3\" fill=\"${INK}\"/>")
+    b.push("<rect x=\"327\" y=\"1180\" width=\"19\" height=\"8\" rx=\"3\" fill=\"${INK}\"/>")
+
+    // small utility hatch low on the wall
+    b.push("<rect x=\"22\" y=\"1140\" width=\"68\" height=\"46\" rx=\"4\" fill=\"${VERM_DEEP}\" stroke-width=\"3.2\"/>")
+    b.push("<rect x=\"30\" y=\"1147\" width=\"52\" height=\"32\" rx=\"2\" fill=\"${INK}\" stroke=\"none\"/>")
+    stroke_cwo(mut b, stream("34,1151 44,1151"), 2.4, SAGE, 0.6)
+    stroke_cwo(mut b, stream("34,1155 44,1155"), 2.4, SAGE, 0.6)
+    stroke_cwo(mut b, stream("34,1159 44,1159"), 2.4, SAGE, 0.6)
+    fill_only(mut b, ellipse_d(76.0, 1163.0, 3.0, 3.0), YELLOW)
+
+    // ---- the lit window: tiny bear on the phone in his cloud ----
+    shape(mut b, "M 92 1126 V 1000 A 76 76 0 0 1 244 1000 V 1126 Z", INK)
+    let glass = "M 104 1112 V 1000 A 64 64 0 0 1 232 1000 V 1112 Z"
+    fill_only(mut b, glass, YELLOW)
+    clip_add(mut defs, "rBearGlass", glass)
+    halftone(mut b, "rBearGlass", 100.0, 932.0, 236.0, 1114.0, 6.5, 30.0, 168.0, 1116.0, 168.0, 1000.0, 2.7, 0.2, ORANGE, 0.6)
+    // rain cloud
+    shape_w(mut b, blob_d(146.0, 1004.0, 27.0, 11.0, 0.09, 10, 0xBEA201u64), CYAN, 2.4)
+    stroke_cw(mut b, stream("138,1014 135,1026"), 2.4, CYAN_DEEP)
+    stroke_cw(mut b, stream("151,1015 148,1028"), 2.4, CYAN_DEEP)
+    // tiny midnight bear
+    shape(mut b, blob_d(156.0, 1027.0, 9.0, 9.0, 0.04, 9, 0xBEA202u64), INK)
+    shape(mut b, blob_d(190.0, 1025.0, 9.0, 9.0, 0.04, 9, 0xBEA203u64), INK)
+    shape(mut b, blob_d(173.0, 1034.0, 25.0, 23.0, 0.03, 12, 0xBEA204u64), INK)
+    shape(mut b, smooth("136,1110 130,1084 138,1060 156,1049 176,1049 192,1061 200,1085 196,1110"), INK)
+    fill_only(mut b, blob_d(142.0, 1110.0, 16.0, 6.5, 0.05, 10, 0xBEA205u64), YELLOW)
+    fill_only(mut b, blob_d(178.0, 1110.0, 16.0, 6.5, 0.05, 10, 0xBEA206u64), YELLOW)
+    fill_only(mut b, ellipse_d(185.0, 1044.0, 10.0, 8.0), CREAM)
+    fill_only(mut b, ellipse_d(184.0, 1031.0, 2.8, 3.2), YELLOW)
+    // bright corded receiver
+    stroke_cw(mut b, stream("197,1021 203,1036 201,1050"), 8.0, INK)
+    stroke_cw(mut b, stream("197,1021 203,1036 201,1050"), 4.0, ORANGE)
+    stroke_cw(mut b, stream("200,1053 208,1060 200,1067 204,1078 198,1086"), 2.6, INK)
+    // warm curtain edge in the arch
+    fill_only(mut b, smooth("212,1004 232,1000 232,1112 218,1112 222,1060 210,1030"), ORANGE)
+    fill_only(mut b, smooth("212,1004 224,1000 224,1034 216,1022"), VERM)
+    // transom muntins and sill
+    stroke_w(mut b, "M 104 988 Q 168 985 232 988", 4.8)
+    stroke_w(mut b, stream("168,936 168,986"), 4.8)
+    shape(mut b, smooth("82,1116 168,1119 254,1115 256,1132 168,1136 80,1134"), CREAM)
+
+    // ---- left dark window and fire escape ----
+    b.push("<rect x=\"22\" y=\"936\" width=\"66\" height=\"78\" rx=\"5\" fill=\"${CREAM}\"/>")
+    b.push("<rect x=\"30\" y=\"944\" width=\"50\" height=\"62\" fill=\"${INK}\" stroke=\"none\"/>")
+    stroke_cw(mut b, stream("55,944 55,1006"), 3.2, CREAM)
+    stroke_cw(mut b, stream("30,975 80,975"), 3.2, CREAM)
+    b.push("<rect x=\"16\" y=\"1010\" width=\"78\" height=\"10\" rx=\"3\" fill=\"${CREAM}\"/>")
+    // iron platform, rail and ladder
+    b.push("<rect x=\"8\" y=\"1020\" width=\"96\" height=\"10\" rx=\"3\" fill=\"${INK}\"/>")
+    stroke_w(mut b, stream("12,992 106,992"), 3.8)
+    stroke_w(mut b, stream("18,994 18,1020"), 3.2)
+    stroke_w(mut b, stream("46,994 46,1020"), 3.2)
+    stroke_w(mut b, stream("74,994 74,1020"), 3.2)
+    stroke_w(mut b, stream("102,994 102,1020"), 3.2)
+    stroke_w(mut b, stream("30,1032 56,1136"), 3.6)
+    stroke_w(mut b, stream("48,1032 74,1136"), 3.6)
+    for k in 0..5 {
+        let t = (10.0 + k.to_f64() * 21.0) / 106.0
+        let x1 = 30.0 + 26.0 * t
+        let y1 = 1032.0 + 104.0 * t
+        stroke_w(mut b, "M ${n1(x1)} ${n1(y1)} L ${n1(x1 + 18.0)} ${n1(y1)}", 3.2)
+    }
+}
+
+// ---- the dark foreground roof where the cloud stands -----------------------
+
+priv fn right_building(mut b: str, mut defs: str) {
+    // chimney that carries the right antenna pole
+    shape(mut b, smooth("806,902 803,772 886,764 886,902"), INK)
+    shape(mut b, smooth("798,764 886,756 886,780 800,786"), INK)
+    stroke_cwo(mut b, stream("818,800 816,860 818,890"), 3.0, SAGE, 0.55)
+    stroke_cwo(mut b, stream("830,812 848,810"), 2.6, SAGE, 0.45)
+    stroke_cwo(mut b, stream("832,840 850,838"), 2.6, SAGE, 0.45)
+    stroke_cwo(mut b, stream("828,866 844,864"), 2.6, SAGE, 0.45)
+
+    // deep ink facade
+    fill_only(mut b, "M 352 908 H 890 V 1212 H 352 Z", INK)
+    // stone plinth and a whisper of masonry so the black wall has tooth
+    fill_only(mut b, "M 352 1146 H 890 V 1212 H 352 Z", "#282324")
+    stroke_cwo(mut b, stream("352,1146 620,1149 890,1144"), 3.0, SAGE, 0.32)
+    let rb = rng(0xB21C4Bu64)
+    for row in 0..9 {
+        let y = 928.0 + row.to_f64() * 24.0
+        for col in 0..12 {
+            let x = 376.0 + col.to_f64() * 43.0 + rr(mut rb, -6.0, 6.0)
+            let l = rr(mut rb, 12.0, 22.0)
+            let inW1 = x > 428.0 && x < 552.0 && y > 958.0 && y < 1108.0
+            let inW2 = x > 598.0 && x < 718.0 && y > 992.0 && y < 1120.0
+            let inW3 = x > 764.0 && x < 856.0 && y > 990.0 && y < 1108.0
+            if !inW1 && !inW2 && !inW3 {
+                stroke_cwo(mut b, "M ${n1(x)} ${n1(y)} l ${n1(l)} ${n1(rr(mut rb, -1.2, 1.2))}", 2.6, SAGE, 0.16)
+            }
+        }
+    }
+    // cream cornice slab with yellow dentils
+    let cor = smooth("348,894 520,897 884,890 890,913 520,918 348,913")
+    shape(mut b, cor, CREAM)
+    for k in 0..11 {
+        let dx = 374.0 + k.to_f64() * 44.0
+        b.push("<rect x=\"${n1(dx)}\" y=\"901\" width=\"18\" height=\"9\" rx=\"2.4\" fill=\"${ORANGE}\" stroke-width=\"2.2\"/>")
+    }
+
+    // W1 — arched window with a potted plant on the sill
+    shape(mut b, "M 444 1094 V 1012 A 47 47 0 0 1 538 1012 V 1094 Z", CREAM)
+    let g1 = "M 456 1080 V 1012 A 35 35 0 0 1 526 1012 V 1080 Z"
+    fill_only(mut b, g1, YELLOW)
+    clip_add(mut defs, "rW1", g1)
+    halftone(mut b, "rW1", 452.0, 972.0, 530.0, 1082.0, 6.5, 30.0, 490.0, 1086.0, 490.0, 1000.0, 2.6, 0.2, ORANGE, 0.6)
+    // plant
+    shape(mut b, smooth("468,1054 492,1054 488,1078 472,1078"), INK)
+    stroke_w(mut b, stream("480,1054 478,1034 468,1022"), 3.4)
+    stroke_w(mut b, stream("480,1044 492,1030 498,1020"), 3.4)
+    stroke_w(mut b, stream("481,1040 470,1032 462,1034"), 3.2)
+    fill_only(mut b, ellipse_d(464.0, 1020.0, 8.0, 4.6), INK)
+    fill_only(mut b, ellipse_d(499.0, 1018.0, 8.0, 4.6), INK)
+    fill_only(mut b, ellipse_d(460.0, 1035.0, 7.0, 4.2), INK)
+    fill_only(mut b, ellipse_d(489.0, 1030.0, 7.0, 4.2), INK)
+    // muntins and sill
+    stroke_w(mut b, stream("491,976 491,1080"), 4.2)
+    stroke_w(mut b, stream("456,1018 526,1018"), 4.2)
+    b.push("<rect x=\"436\" y=\"1092\" width=\"110\" height=\"12\" rx=\"3\" fill=\"${CREAM}\"/>")
+
+    // W2 — curtained window with the neighbour's cat on the sill
+    b.push("<rect x=\"612\" y=\"998\" width=\"100\" height=\"108\" rx=\"8\" fill=\"${CREAM}\"/>")
+    let g2 = "M 626 1094 V 1008 H 698 V 1094 Z"
+    fill_only(mut b, g2, YELLOW)
+    clip_add(mut defs, "rW2", g2)
+    halftone(mut b, "rW2", 618.0, 1004.0, 706.0, 1098.0, 6.5, 30.0, 662.0, 1098.0, 662.0, 1016.0, 2.7, 0.2, ORANGE, 0.6)
+    // the neighbour's ink cat, sitting in the window
+    shape(mut b, smooth("640,1094 636,1074 644,1058 660,1052 674,1060 678,1076 676,1094"), INK)
+    shape(mut b, smooth("648,1062 646,1044 656,1040 662,1048 670,1040 679,1044 678,1060 670,1068 658,1068"), INK)
+    stroke_w(mut b, stream("678,1088 692,1084 696,1070 688,1062"), 6.0)
+    fill_only(mut b, ellipse_d(655.0, 1053.0, 2.2, 1.8), YELLOW)
+    fill_only(mut b, ellipse_d(669.0, 1053.0, 2.2, 1.8), YELLOW)
+    // paper curtains gathered to the sides and tied back with orange ribbon
+    shape(mut b, smooth("622,1008 654,1008 646,1024 638,1040 634,1054 638,1066 642,1080 640,1094 622,1094"), PAPER)
+    shape(mut b, smooth("702,1008 670,1008 678,1024 686,1040 690,1054 686,1066 682,1080 684,1094 702,1094"), PAPER)
+    // fold lines
+    stroke_w(mut b, stream("640,1010 632,1032 628,1050"), 2.2)
+    stroke_w(mut b, stream("684,1010 692,1032 696,1050"), 2.2)
+    stroke_cwo(mut b, stream("630,1070 628,1088"), 2.2, SAGE_DEEP, 0.7)
+    stroke_cwo(mut b, stream("694,1070 696,1088"), 2.2, SAGE_DEEP, 0.7)
+    // ribbon tie-backs across each curtain
+    stroke_cw(mut b, stream("622,1056 628,1058 634,1057"), 3.0, ORANGE)
+    stroke_cw(mut b, stream("633,1054 638,1060 634,1066"), 3.4, ORANGE)
+    stroke_cw(mut b, stream("702,1056 696,1058 690,1057"), 3.0, ORANGE)
+    stroke_cw(mut b, stream("691,1054 686,1060 690,1066"), 3.4, ORANGE)
+    b.push("<rect x=\"604\" y=\"1104\" width=\"116\" height=\"12\" rx=\"3\" fill=\"${CREAM}\"/>")
+
+    // W3 — small arched window with a steaming mug
+    shape(mut b, "M 778 1092 V 1032 A 36 36 0 0 1 850 1032 V 1092 Z", CREAM)
+    let g3 = "M 787 1084 V 1032 A 27 27 0 0 1 841 1032 V 1084 Z"
+    fill_only(mut b, g3, YELLOW)
+    clip_add(mut defs, "rW3", g3)
+    halftone(mut b, "rW3", 784.0, 1000.0, 846.0, 1086.0, 6.0, 30.0, 814.0, 1088.0, 814.0, 1016.0, 2.4, 0.2, ORANGE, 0.6)
+    shape(mut b, smooth("802,1058 826,1058 822,1082 806,1082"), INK)
+    stroke_w(mut b, stream("826,1064 834,1066 832,1074 824,1076"), 3.2)
+    stroke_w(mut b, stream("808,1050 814,1042 808,1034"), 2.4)
+    stroke_w(mut b, stream("820,1050 826,1042 820,1034"), 2.4)
+    stroke_w(mut b, stream("814,1006 814,1028"), 4.0)
+    stroke_w(mut b, stream("787,1028 841,1028"), 4.0)
+    b.push("<rect x=\"770\" y=\"1092\" width=\"88\" height=\"12\" rx=\"3\" fill=\"${CREAM}\"/>")
+}
+
+// ---- the ivory cloud, its scarf, arms and rubber gloves --------------------
+
+priv fn right_arm(mut b: str, path: str) {
+    stroke_cw(mut b, path, 31.0, INK)
+    stroke_cw(mut b, path, 21.0, CREAM)
+    stroke_cwo(mut b, path, 3.0, SAGE_DEEP, 0.45)
+}
+
+priv fn right_cloud_face(mut b: str) {
+    // dot eyes with tiny paper glints
+    fill_only(mut b, ellipse_d(588.0, 692.0, 8.2, 9.4), INK)
+    fill_only(mut b, ellipse_d(590.2, 688.6, 2.4, 2.4), CREAM)
+    fill_only(mut b, ellipse_d(650.0, 684.0, 8.6, 9.8), INK)
+    fill_only(mut b, ellipse_d(652.6, 680.6, 2.4, 2.4), CREAM)
+    // absent little brows
+    stroke_w(mut b, stream("574,664 588,659 600,663"), 3.4)
+    stroke_w(mut b, stream("637,656 651,650 664,654"), 3.4)
+    // whistling "o" mouth
+    b.push("<ellipse cx=\"621\" cy=\"722\" rx=\"9.6\" ry=\"12.6\" fill=\"${INK}\" stroke-width=\"2.6\"/>")
+    b.push("<ellipse cx=\"621\" cy=\"723\" rx=\"4.6\" ry=\"7.2\" fill=\"${ORANGE}\" stroke=\"none\"/>")
+    // faint whistle lines drifting up-right
+    stroke_cwo(mut b, stream("636,708 644,698 654,694"), 2.8, INK, 0.75)
+    stroke_cwo(mut b, stream("638,731 646,727 655,723"), 2.6, INK, 0.6)
+    // warm cotton cheeks
+    fill_op(mut b, ellipse_d(558.0, 724.0, 17.0, 10.5), ORANGE, 0.55)
+    fill_op(mut b, ellipse_d(684.0, 712.0, 17.0, 10.5), ORANGE, 0.55)
+    // a few freckles
+    fill_only(mut b, ellipse_d(548.0, 716.0, 2.0, 2.0), VERM_DEEP)
+    fill_only(mut b, ellipse_d(566.0, 712.0, 1.8, 1.8), VERM_DEEP)
+    fill_only(mut b, ellipse_d(676.0, 706.0, 1.8, 1.8), VERM_DEEP)
+    fill_only(mut b, ellipse_d(692.0, 702.0, 2.0, 2.0), VERM_DEEP)
+}
+
+priv fn right_character(mut b: str, mut defs: str) {
+    // long washing arms go in before the cloud so the lobes hide their roots
+    right_arm(mut b, stream("462,716 430,690 404,634 392,560 402,484 428,414 462,364 504,346 540,352"))
+    right_arm(mut b, stream("772,706 800,644 800,560 778,470 750,396 722,330 704,296"))
+
+    let cl = smooth("452,884 424,846 428,796 462,764 452,712 480,662 532,644 548,586 608,548 672,548 712,600 762,626 792,678 780,732 814,782 804,840 768,878 730,892 692,888 620,896 540,892 492,894")
+    // cast shadow on the cornice
+    fill_op(mut b, blob_d(632.0, 898.0, 200.0, 9.0, 0.03, 16, 0xC10D5u64), CYAN_DEEP, 0.55)
+    // off-register shadow plate
+    b.push("<g transform=\"translate(11 12)\">")
+    fill_only(mut b, cl, CYAN_DEEP)
+    b.push("</g>")
+    shape(mut b, cl, CREAM)
+    clip_add(mut defs, "rCloud", cl)
+    // absorbed deep-cyan dot screen toward the cloud's lower right
+    halftone(mut b, "rCloud", 440.0, 548.0, 824.0, 900.0, 7.0, 28.0, 618.0, 600.0, 806.0, 884.0, 0.22, 3.5, CYAN_DEEP, 0.6)
+    // a calm pale screen near the top-left lobe
+    halftone(mut b, "rCloud", 460.0, 552.0, 628.0, 690.0, 8.0, 28.0, 470.0, 700.0, 600.0, 552.0, 0.15, 2.0, CREAM, 0.0)
+
+    // lobe creases and cottony contour marks (inside the clip)
+    b.push("<g clip-path=\"url(#rCloud)\">")
+    stroke_w(mut b, stream("486,676 508,660 534,662"), 3.0)
+    stroke_w(mut b, stream("556,600 578,578 606,574"), 3.0)
+    stroke_w(mut b, stream("686,574 712,594 724,620"), 3.0)
+    stroke_w(mut b, stream("754,650 776,666 782,690"), 2.8)
+    stroke_w(mut b, stream("474,782 490,770 512,770"), 2.6)
+    stroke_w(mut b, stream("744,760 768,772 788,796"), 2.8)
+    stroke_w(mut b, stream("466,846 482,862 506,866"), 2.6)
+    stroke_w(mut b, stream("742,866 760,852 772,832"), 2.6)
+    // a little curl like a cowlick on the crown
+    stroke_w(mut b, stream("612,548 602,528 614,514 630,520 627,536"), 6.4)
+    // cream highlight arcs riding the upper lobes
+    stroke_cw(mut b, stream("566,598 586,576 612,570"), 4.0, PAPER)
+    stroke_cw(mut b, stream("676,580 700,592 714,612"), 4.0, PAPER)
+    stroke_cw(mut b, stream("494,684 508,668 528,666"), 3.4, PAPER)
+    // pearl stitch marks along the belly seam
+    for k in 0..7 {
+        let x = 498.0 + k.to_f64() * 26.0
+        stroke_cwo(mut b, "M ${n1(x)} 874 q 9 7 18 0", 3.0, CYAN_DEEP, 0.75)
+    }
+    b.push("</g>")
+
+    // thick vermilion scarf with a knot and two wind-blown tails
+    shape(mut b, smooth("464,784 520,806 604,820 690,814 766,786 806,760 812,786 772,816 692,846 602,850 518,834 460,808"), VERM)
+    stroke_cwo(mut b, stream("520,818 604,832 688,826 762,800"), 2.6, VERM_DEEP, 0.9)
+    fill_only(mut b, ellipse_d(604.0, 824.0, 5.0, 4.0), CREAM)
+    fill_only(mut b, ellipse_d(690.0, 818.0, 5.0, 4.0), CREAM)
+    // tails streaming to the left
+    shape(mut b, smooth("462,776 426,742 380,726 338,696 330,718 366,750 416,768 456,792"), VERM)
+    stroke_cwo(mut b, stream("430,756 394,740 356,716"), 2.4, VERM_DEEP, 0.9)
+    shape(mut b, smooth("458,798 424,776 392,770 366,748 358,768 384,786 420,792 452,802"), VERM_DEEP)
+    stroke_cwo(mut b, stream("424,784 396,776 372,760"), 2.2, VERM, 0.85)
+    shape(mut b, blob_d(462.0, 792.0, 19.0, 20.0, 0.05, 11, 0x5CA20Fu64), VERM)
+    stroke_cwo(mut b, stream("452,782 462,794 460,808"), 2.6, VERM_DEEP, 0.95)
+
+    right_cloud_face(mut b)
+
+    // rubber gloves, drawn last so the fingers close over peg and crescent
+    glove(mut b, 540.0, 320.0, -8.0, 0x6103u64)
+    glove(mut b, 702.0, 276.0, 9.0, 0x6204u64)
+}
+
+// ---- wicker basket of spare moons at the cloud's feet ----------------------
+
+priv fn right_basket(mut b: str) {
+    // spare crescents and a tiny star poking out of the wicker
+    shape_w(mut b, crescent_at(438.0, 830.0, 17.0, 0.47, -24.0, 10), YELLOW, 2.8)
+    shape_w(mut b, crescent_at(458.0, 838.0, 12.0, 0.47, 22.0, 10), YELLOW, 2.8)
+    fill_only(mut b, star_d(412.0, 838.0, 10.0, 4.8, -90.0), YELLOW)
+    stroke_w(mut b, star_d(412.0, 838.0, 10.0, 4.8, -90.0), 2.2)
+    // handle
+    stroke_cw(mut b, stream("382,856 384,820 414,802 446,820 454,854"), 6.4, INK)
+    stroke_cw(mut b, stream("382,856 384,820 414,802 446,820 454,854"), 2.6, YELLOW_DEEP)
+    // body
+    let body = smooth("372,852 456,848 450,892 438,908 394,910 378,896")
+    shape(mut b, body, ORANGE)
+    // woven rows and stakes
+    stroke_cwo(mut b, stream("378,868 414,874 452,866"), 2.4, INK, 0.85)
+    stroke_cwo(mut b, stream("384,884 416,890 446,882"), 2.4, INK, 0.85)
+    for k in 0..6 {
+        let x = 388.0 + k.to_f64() * 10.4
+        stroke_cwo(mut b, "M ${n1(x)} 858 q -0.6 22 ${n1(-1.4)} 42", 2.0, INK, 0.6)
+    }
+    // light on the left weave
+    stroke_cwo(mut b, stream("384,860 382,880 392,902"), 2.6, CREAM, 0.8)
+    // cream rim
+    shape(mut b, smooth("366,846 414,842 462,844 464,858 414,862 364,860"), CREAM)
+    fill_only(mut b, ellipse_d(414.0, 852.0, 22.0, 3.6), INK)
+}
+
+// ---- rain over the rooftops -------------------------------------------------
+
+priv fn right_rain(mut b: str) {
+    // slanted sheet rain, kept clear of the face and the washed linen
+    let deep = "36,40,30 118,24,24 170,262,26 228,214,30 288,84,28 310,392,26 244,476,28 120,430,26 86,540,24 140,640,26 214,590,24 286,666,26 328,548,22 838,300,26 860,480,24 822,552,26 852,660,22 20,690,24 66,770,20 300,720,22"
+    for tok in deep.split(" ") {
+        let c = tok.split(",")
+        stroke_cwo(mut b, "M ${n1(fnum(c[0]))} ${n1(fnum(c[1]))} l -7 ${n1(fnum(c[2]))}", 3.6, CYAN_DEEP, 0.8)
+    }
+    let pale = "88,108,22 264,40,26 404,52,24 492,96,22 596,38,26 714,72,24 766,108,20 448,170,22 386,286,24 486,244,22 302,166,20 138,196,22 64,578,20 186,700,22 262,752,20 848,398,22 834,214,24 866,734,20 420,114,20 566,208,26"
+    for tok in pale.split(" ") {
+        let c = tok.split(",")
+        stroke_cwo(mut b, "M ${n1(fnum(c[0]))} ${n1(fnum(c[1]))} l -6 ${n1(fnum(c[2]))}", 3.2, CREAM, 0.85)
+    }
+    // drops dripping off the washing
+    drop(mut b, 782.0, 344.0, 5.0, CYAN)
+    drop(mut b, 806.0, 348.0, 4.2, CYAN)
+    drop(mut b, 718.0, 344.0, 4.6, CYAN)
+    // puddles on the cornice slab
+    fill_only(mut b, blob_d(380.0, 904.0, 20.0, 3.6, 0.06, 10, 0xC04D1u64), CYAN)
+    fill_only(mut b, blob_d(594.0, 908.0, 24.0, 4.2, 0.06, 10, 0xC04D2u64), CYAN)
+    fill_only(mut b, blob_d(848.0, 903.0, 16.0, 3.2, 0.06, 10, 0xC04D3u64), CYAN)
+}

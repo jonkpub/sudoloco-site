@@ -1,0 +1,340 @@
+namespace studio
+
+priv fn operator_style() -> str {
+    r##"
+.operator,.take,.iris{display:none}
+.moving-glass{display:none}
+.take-bar .swap input{position:absolute;z-index:2;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+:root:has(#night:focus-visible) #train .take-bar .swap{outline:3px solid #ffb45e;outline-offset:-4px;box-shadow:0 0 0 2px #221a15}
+body:has(#train:target) .masthead #night{visibility:visible;pointer-events:none}
+.streaks{position:absolute;inset:0;background:url(/guide/field/streaks.webp) center/cover no-repeat;mix-blend-mode:screen;
+  opacity:0;pointer-events:none}
+:root:has(#night:checked) .streaks{opacity:.65}
+@media screen{
+  :root:has(.take:target){overflow:hidden;overscroll-behavior:none}
+  body:has(.take:target) .masthead,body:has(.take:target) .skip,
+  body:has(.take:target) main>:not(.operator),body:has(.take:target) footer{visibility:hidden}
+  .operator:has(.take:target),.take:target{display:block}
+}
+.operator{
+  position:fixed;inset:0;z-index:20;isolation:isolate;overflow:hidden;
+  --rim:#fff9e965;--glint:#ffffff77;--shade:#22160929;--button:#fffaeea1;
+  --smoke:#181510a8;--nav-ink:#211c17;--box:#fffaeedc;--call-ink:#211e1a;
+}
+:root:has(#night:checked) .operator{--button:#181613b3;--nav-ink:#faf2e2;--box:#171614d6;--call-ink:#faf2e2;--glint:#fff2db4c}
+.take,.backdrop,.shadows,.line-art,.weather,.iris{position:absolute;inset:0}
+.take{outline:0}
+.take:focus{outline:0}
+.backdrop{overflow:hidden;background:#1a1513;isolation:isolate}
+.take-bar{
+  position:absolute;z-index:6;top:max(24px,env(safe-area-inset-top));left:max(27px,env(safe-area-inset-left));padding:0;gap:0;
+  min-height:48px;font-size:clamp(14px,1.13vw,18px);color:var(--nav-ink);
+  background:var(--button);-webkit-backdrop-filter:blur(24px) saturate(.82);backdrop-filter:blur(24px) saturate(.82)
+}
+.take-bar>*{display:flex;align-items:center;justify-content:center;min-height:48px;position:relative;white-space:nowrap;
+  color:inherit;text-decoration:none;padding:0 1.3em;border-radius:99px}
+.take-bar>*+*::before{content:"";position:absolute;left:0;top:30%;height:40%;width:1px;background:currentColor;opacity:.22}
+.take-bar>*:hover{background:#ffffff32}
+.take-bar:focus-within,.take-bar:hover{background:color-mix(in srgb,var(--button) 24%,var(--paper))}
+.operator :is(a,label):focus-visible{outline-color:#ffc273;outline-offset:2px;box-shadow:0 0 0 4px #231b15}
+.line-art{background:url(/guide/field/railway.webp) center 49%/cover no-repeat}
+.shadows{background:linear-gradient(180deg,#1d110c35,#190f0830 51%,#100d0b67)}
+:root:has(#night:checked) .shadows{background:linear-gradient(180deg,#19101999,#180e117f 53%,#100d0bc7)}
+.weather{inset:-13%;background:url(/guide/field/sky.svg) center/cover;opacity:.48;pointer-events:none}
+:root:has(#night:checked) .weather{opacity:.89}
+.platform{position:absolute;inset:0;margin:auto;pointer-events:none;width:min(100vw,150dvh);height:min(66.667vw,100dvh)}
+.platform>*{display:block;position:absolute;pointer-events:auto;left:49.36%;transform:translateX(-50%);border-radius:100%}
+.sun{top:2.6%;width:29.86%;isolation:isolate}
+.sun::before{content:"";position:absolute;inset:26%;border-radius:100%;background:repeating-radial-gradient(circle,#ffc372 0 5%,#e48743 5.5% 8%,#733823 9% 12%,#1d100e 13% 14%);box-shadow:0 0 36px #f16520bd}
+.sun img{position:relative;transition:transform .6s cubic-bezier(.2,.9,.26,1)}
+:root:has(#night:checked) .sun img{transform:rotate(36deg)}
+.rider{top:11.15%;width:9.5%;border-radius:14px;isolation:isolate}
+.rider img{transform-origin:50% 99%;filter:drop-shadow(0 4px 1px #20181361)}
+.call-box{position:absolute;left:76%;top:46%;width:clamp(270px,min(24vw,36dvh),375px);transform:translateX(-50%);
+  display:grid;justify-items:center;gap:9px;color:#fff9ed}
+.ring{display:block;width:43%;border-radius:90px}
+.decision .backdrop{background:radial-gradient(ellipse at center,#715743,#211b17)}
+.device-shot{position:absolute;top:50%;left:50%;width:150dvh;height:100dvh;transform:translate(-50%,-50%);box-shadow:0 0 100px #150f0d}
+.device-shot::before,.device-shot::after{position:absolute;content:"";top:0;height:100%;width:max(calc(50vw - 75dvh),0px);pointer-events:none;
+  background:linear-gradient(90deg,#0908086b,transparent)}
+.device-shot::before{right:100%}.device-shot::after{left:100%;transform:scaleX(-1)}
+.hit{position:absolute;display:block;top:65.85%;height:6.66%;border-radius:12px;z-index:2}
+.hit:hover,.hit:focus-visible{box-shadow:inset 0 0 0 2px #ffc681,0 3px 9px #120f0c6b;background:#ffc47e19}
+.hit.accept{left:38.06%;width:8.05%}.hit.reply{left:46.25%;width:7.29%}.hit.decline{left:53.68%;width:8.26%}
+.hit.message{left:37.78%;top:58%;width:24.5%;height:5.75%}
+.hit.command{left:37.5%;top:36.67%;width:24.17%;height:6%}
+.hit.pickup{left:78.9%;top:72%;width:21.1%;height:28%}
+.response{
+  width:clamp(317px,28.4vw,432px);position:absolute;right:5.45%;top:50%;translate:0 -50%;
+  background:var(--box);color:var(--call-ink);padding:clamp(22px,2.05vw,35px);border-radius:31px;gap:0;
+  display:block;max-height:80dvh;overflow:auto;box-shadow:inset 0 1px 2px var(--glint),0 6px 22px #140e0a2a;
+  -webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px)
+}
+.response h2{font-size:clamp(23px,2.04vw,33px);font-weight:400;line-height:1.25;letter-spacing:-.055em}
+.response small{display:block;letter-spacing:0;font-size:13px;line-height:1.32;margin-bottom:1.1em}
+.response p{color:inherit;line-height:1.47;letter-spacing:-.032em;font-size:clamp(15px,1.13vw,18px);margin:1.3em 0}
+.response p code{font-size:.96em}
+.response>div{display:flex;align-items:center;flex-wrap:wrap;column-gap:1.25em}
+.response a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-size:clamp(14px,1.08vw,17px)}
+.response a:not(.glass):hover{text-decoration:underline}
+.response a.glass{background:#d0772a13;color:inherit;min-height:50px;padding-inline:18px;border-color:color-mix(in srgb,currentColor 21%,transparent)}
+.response .explain{font-size:14px}
+#confirm .backdrop::after{content:"";position:absolute;inset:0;background:#0e09086b;z-index:2}
+#confirm .response{top:50%;left:50%;right:auto;translate:-50% -50%;z-index:3}
+/* A user stylesheet that disables animation must leave the phone usable.
+   Only the running film can put this surface in front of the request. */
+.iris{z-index:7;visibility:hidden;pointer-events:auto;overflow:hidden;isolation:isolate}
+.iris::before{content:"";position:absolute;inset:0;
+  background:radial-gradient(circle,#1a1312 16vmin,#1c1411fc 46vmin,#170e0cf5 81vmin,#170e0cf2)}
+.hub,.hub>*{position:absolute}
+.hub{width:100vmin;height:100vmin;margin:-50vmin;display:grid;place-items:center}
+.sleeve{width:186vmin;opacity:.67;aspect-ratio:1;mask-image:radial-gradient(closest-side,#000 45%,transparent 100%)}
+.exposures{position:absolute;inset:0;background:url(/guide/field/operator.webp) 0 0 /600% 400% no-repeat}
+/* Both players inherit the same exposure from the portal. A newly decoded
+   GPU layer and a restored vector layer join the pour already in progress. */
+.spiral,.hub canvas{opacity:var(--bottle-light)}
+.spiral,.arm{position:absolute;inset:0}
+.arm{rotate:calc(var(--arm)*.25turn)}
+.bottle{position:absolute;left:50%;top:50%;width:13.04348vmin;height:25vmin;margin:-12.5vmin -6.52174vmin;
+  background:url(/guide/field/tequila.svg) center/contain no-repeat}
+.bottle::after{content:"";position:absolute;left:-60.59%;top:-52.645%;width:135.4167%;height:58.4058%;
+  background:url(/guide/field/pour.svg) center/contain no-repeat;transform-origin:81.6667% 97.5806%}
+.hub canvas{top:50%;left:50%;translate:-50% -50%;max-width:none;pointer-events:none}
+/* Keep the vector clock running behind the GPU. On context loss the handoff
+   must continue on the current exposure, including every bottle's spray. */
+.hub:has(canvas) .spiral{visibility:hidden}
+.sombrero,.taco{width:100%;background:center/contain no-repeat}
+.sombrero{aspect-ratio:600/542;background-image:url(/guide/field/sombrero.svg)}
+.sombrero svg{display:block;width:100%;height:100%}
+.taco{aspect-ratio:180/126;background-image:url(/guide/field/taco.svg)}
+@media(max-aspect-ratio:7/5){
+  .decision:not(#confirm) .response{right:2.5%;width:29%;padding:18px}
+  .decision .response a{font-size:13px}
+  .response p{font-size:14px}
+  .call-box{left:76%;top:52%}
+}
+@media(max-aspect-ratio:5/4){
+  .platform{height:100%;width:100%}
+  .platform>*{left:50%}
+  .sun{width:min(82vw,41dvh);top:8%}
+  .rider{width:min(29vw,13.7dvh);top:13%}
+  .call-box{top:auto;bottom:19%;left:50%;width:min(82vw,41dvh)}
+  .ring{width:min(36%,15dvh)}
+  .line-art{background-position:50% 50%}
+  .take-bar{inset:auto auto max(4.5dvh,env(safe-area-inset-bottom)) 50%;transform:translateX(-50%);width:min(88%,400px);font-size:clamp(13px,3.64vw,16px)}
+  .take-bar>*{flex:1;padding:0 4px;min-height:46px}
+  .take-bar>*:last-child{flex:1.26}
+  .decision:not(#confirm) .response,#confirm .response{
+    left:50%;right:auto;translate:-50% 0;top:auto;bottom:max(13.4dvh,calc(env(safe-area-inset-bottom) + 60px));
+    width:min(89%,426px);padding:20px 18px;border-radius:24px;max-height:66dvh
+  }
+  :is(#incoming,#sample).decision .response{padding:12px 16px;bottom:max(13dvh,calc(env(safe-area-inset-bottom) + 58px))}
+  :is(#incoming,#sample) .response :is(.explain,small){display:none}
+  :is(#incoming,#sample) .response p{margin:.5em 0 0;font-size:clamp(13px,3.52vw,16px)}
+  :is(#incoming,#sample) .response h2{font-size:clamp(14px,4vw,19px);font-weight:600}
+  .response small{margin-bottom:12px}
+  .response h2{font-size:clamp(22px,5.95vw,29px)}
+  .response a.glass{min-height:44px;padding-inline:13px}
+  #confirm .response{translate:-50% -50%;top:50%;bottom:auto}
+  .hit{min-height:38px}
+  .response p{font-size:clamp(14px,3.88vw,17px);margin:.8em 0}
+}
+@media(max-aspect-ratio:11/25){
+  .device-shot{width:329vw;height:219.33vw}
+  .decision .take-bar{bottom:max(3dvh,env(safe-area-inset-bottom))}
+  :is(#incoming,#sample).decision .response{bottom:max(11dvh,calc(env(safe-area-inset-bottom) + 57px))}
+  :is(#incoming,#sample) .response p{font-size:12px}
+}
+@media(max-height:710px) and (max-aspect-ratio:5/4){
+  .call-box{bottom:17%}
+  .take-bar{bottom:max(14px,env(safe-area-inset-bottom));font-size:13px}
+  :is(#incoming,#sample).decision .response{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 55px);padding:9px 14px}
+  :is(#incoming,#sample).decision .response p{font-size:12px;margin-top:4px}
+  .decision .response h2{font-size:14px}
+}
+/* As the viewport narrows, the phone on the desk passes under the card
+   or out of shot. Both the nav and the card still link to the phone. */
+@media(max-aspect-ratio:3/2),(max-height:575px){
+  #host .hit.pickup{display:none}
+}
+@media(aspect-ratio > 5/4) and (max-height:575px){
+  .platform{height:100%;width:150dvh;left:-19%}
+  .sun{top:12%}
+  .rider{top:20%}
+  .call-box{width:min(42vw,clamp(185px,33vw,270px));left:76%;top:26%}
+  .ring{width:30%}
+  .take-bar{left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));min-height:40px;font-size:12px}
+  .take-bar>*{padding-inline:9px;min-height:39px}
+  .decision .device-shot{left:35%}
+  .hit{min-height:24px}
+  .decision:not(#confirm) .response,#confirm .response{
+    max-height:calc(100dvh - 24px);width:min(37%,318px);padding:14px 15px;border-radius:19px
+  }
+  .decision:not(#confirm) .response{top:50%;right:max(2%,env(safe-area-inset-right))}
+  .decision .response p,.decision .response small{margin:.6em 0;font-size:12px}
+  .decision .response h2{font-size:clamp(14px,2.3vw,19px)}
+  .decision .response a{min-height:40px;font-size:12px}
+  .decision .response a.glass{white-space:nowrap;padding:8px 12px;font-size:12px}
+  .response .explain{display:none}
+}
+@media(aspect-ratio > 5/4) and (max-height:370px){
+  .decision:not(#confirm) .response,#confirm .response{padding:11px 12px}
+  .decision .response small{display:none}
+  .decision .response>div{column-gap:9px}
+}
+@media(max-aspect-ratio:5/4){
+  #host .device-shot{left:max(64%,calc(16% + 45dvh))}
+  #draft.decision .response{
+    top:max(4dvh,env(safe-area-inset-top));bottom:auto;max-height:45dvh;
+    padding:clamp(13px,2.32dvh,23px) clamp(16px,4.5vw,22px)
+  }
+  #draft .response h2{font-size:clamp(18px,4.9vw,25px)}
+  #draft .response small{font-size:12px;margin-bottom:6px}
+  #draft .response p{margin:.64em 0}
+}
+@media(max-aspect-ratio:11/25){
+  #host .device-shot{left:114.7vw}
+}
+@media(max-height:670px) and (max-aspect-ratio:5/4){
+  #draft .response p,#host .response p{font-size:13px}
+  #draft .response small{display:none}
+}
+@media(max-height:575px) and (max-aspect-ratio:5/4){
+  /* On compact phones, leave the whole approval row below the glass. */
+  :is(#incoming,#sample).decision .response{top:max(4dvh,env(safe-area-inset-top));bottom:auto}
+  .hit{min-height:24px}
+  #draft.decision .response{padding-block:11px}
+  #draft .response p{margin:5px 0}
+}
+@media(max-height:465px) and (max-aspect-ratio:5/4){
+  .platform>*{left:25%}
+  .sun{width:min(43vw,46dvh);top:12%}
+  .rider{width:min(15vw,15dvh);top:19%}
+  .call-box{width:46vw;top:9%;left:73%;bottom:auto;gap:6px}
+  .call-box .ring{width:min(23vw,20dvh)}
+  .decision:not(#confirm) .response,#confirm .response{
+    max-height:calc(100dvh - 92px);padding:13px
+  }
+  :is(#host,#approved,#declined,#replied).decision .response{bottom:max(70px,calc(60px + env(safe-area-inset-bottom)))}
+  #confirm .response{top:calc(50% - 30px);bottom:auto}
+  #draft.decision .response{max-height:calc(100dvh - 92px)}
+  #draft .hit{display:none}
+}
+/* No camera shortcuts: the phone, laptop and window are the targets. */
+.take-bar{width:max-content;min-height:46px}
+.take-bar>*,.take-bar>*:last-child{flex:none;padding-inline:16px;min-height:46px}
+.take-bar .swap{padding-inline:11px}
+.take-bar .swap::before{content:none}
+.take-bar .track{--disc:28px}
+:root:has(#night:checked) .take-bar .track{background:#ffffff0c}
+:root:has(#night:checked) .take-bar .track i{
+  transform:translateX(calc(100% + 4px)) rotate(154deg);
+  background:radial-gradient(circle,#302e2b 0 37%,transparent 39%),#10100f
+}
+:root:has(#night:checked) .take-bar .track i::before{background:repeating-conic-gradient(from 24deg,#efae76 0 11deg,transparent 13deg 30deg)}
+@media(max-aspect-ratio:5/4){
+  #train .take-bar{top:max(10px,env(safe-area-inset-top));bottom:auto}
+  #train .call-box{bottom:23%;width:48vw}
+  #train .ring{width:min(31vw,14dvh)}
+}
+@media(max-height:430px){.take-bar>*,.take-bar>*:last-child{min-height:40px}}
+@media(prefers-reduced-motion:no-preference){
+  #train:target .backdrop{animation:bs-shutter var(--operator) linear both}
+  #train:target .line-art{animation:bs-rail 1.25s 1.05s linear both}
+  #train:target .ring img{animation:bs-ring .9s linear 1.69s 2}
+  .shadows,.weather{transition:opacity .63s,background-color .5s}
+  #train:target .weather{animation:downpour 3.9s linear both}
+  #incoming:target .device-shot .lamps{animation:bs-station .84s 1.275s linear backwards}
+  #incoming:target .response{animation:bs-letter .63s 1.48s linear backwards}
+  #sample:target .take-bar{animation:none}
+  @keyframes downpour{from{transform:translate(1.4%,-6%)}to{transform:translate(-1.4%,6%)}}
+  @keyframes remove-iris{from{visibility:visible}to{visibility:hidden}}
+}
+/* Bloodshot's fold track moves the full navigation glass into place, while
+   its links are handed over to the compact bar. Content stays upright. */
+@property --keyhole{syntax:"<length>";inherits:false;initial-value:-100px}
+@property --bottle-light{syntax:"<number>";inherits:true;initial-value:.34}
+@property --fold{syntax:"<number>";inherits:true;initial-value:1}
+/* Script-free cover geometry. The measured bounds, when available, also
+   account for text zoom, safe areas and the actual width of the links. */
+:root{
+  --hw:var(--stock);--hx:calc((100vw - var(--hw))/2);--hh:clamp(54px,4.55vw,66px);
+  --hy:clamp(12px,1.2vw,20px);--bw:182px;--bh:48px;--bx:27px;--by:24px
+}
+@media(max-width:800px){
+  :root{--hw:min(650px,100vw - 28px);--hh:54px;--hy:max(10px,env(safe-area-inset-top))}
+}
+@media(max-aspect-ratio:5/4){
+  :root{--bx:calc((100vw - var(--bw))/2);--by:max(10px,env(safe-area-inset-top))}
+}
+@media(max-width:600px){
+  /* Keep the dial on the centre line and fade the name before the fastest
+     part of the fold. Thin type sweeping over a small area can flicker. */
+  #train .moving-glass::after{display:none}
+  #train .moving-glass span{font-size:clamp(17px,4.6vw,20px);letter-spacing:-.065em;opacity:clamp(0,1 - var(--fold)*16,1)}
+  #train .moving-glass>img{position:absolute;top:50%;left:50%;translate:-50% -50%;width:29px;height:29px}
+}
+@media(max-width:365px){
+  :root{--hw:calc(100vw - 18px)}
+  #train .moving-glass span{font-size:0;gap:0}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+  body:has(#train:target) main>:not(.operator){animation:hold-page var(--operator) step-end}
+  body:has(#train:target) .masthead{animation:hold-page 110ms step-end}
+  @keyframes hold-page{from{visibility:visible;pointer-events:none}to{visibility:hidden;pointer-events:none}}
+  #train:target .moving-glass{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;overflow:hidden;
+    padding:0 clamp(14px,1.55vw,26px);color:var(--nav-ink);
+    font:600 clamp(16px,1.68vw,27px)/1 var(--mono);letter-spacing:-.062em;
+    position:fixed;z-index:8;visibility:hidden;pointer-events:none;border:1px solid var(--rim);border-radius:100px;
+    background:color-mix(in srgb,var(--button) 61%,var(--paper));box-shadow:0 3px 12px var(--shade),inset 0 1px 1px var(--glint);
+    -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+    left:calc(var(--hx) + (var(--bx) - var(--hx)) * var(--fold));
+    top:calc(var(--hy) + (var(--by) - var(--hy)) * var(--fold));
+    width:calc(var(--hw) + (var(--bw) - var(--hw)) * var(--fold));
+    height:calc(var(--hh) + (var(--bh) - var(--hh)) * var(--fold));
+    animation:bs-pill .74s linear both,bs-curtain .38s .39s linear reverse forwards,hold-page .77s step-end
+  }
+  .moving-glass span{display:flex;align-items:center;gap:clamp(7px,.8vw,13px);white-space:nowrap}
+  .moving-glass span img{width:clamp(29px,2.78vw,44px);height:auto}
+  .moving-glass::after{content:"";display:block;height:1px;width:calc(100% - 310px);
+    background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 9px);opacity:.48}
+  .moving-glass>img{order:2;height:77%;width:auto;aspect-ratio:1;animation:bs-ring .74s linear both}
+  #train:target .take-bar{animation:bs-curtain .34s 1.58s linear backwards}
+  #train:target .rider img{animation:bs-signal 960ms linear 1.3s backwards}
+  #train:target .rider:is(:focus-visible,:hover) img{animation:bs-ripple 560ms linear}
+  #train:target .ring:hover img{animation:bs-ring 840ms linear}
+  .operator:has(#incoming:target) #train:not(:target){display:block;pointer-events:none;animation:hold-page var(--operator) step-end forwards}
+  .operator:has(#incoming:target) #train:not(:target)>*{visibility:hidden}
+  .operator:has(#incoming:target) #train:not(:target) .backdrop{animation:hold-page var(--operator) step-end forwards}
+  #incoming:target .backdrop{animation:bs-curtain var(--operator) linear both}
+  #incoming:target .take-bar{animation:bs-curtain .34s 1.58s linear backwards}
+  .iris{animation:bs-gate var(--operator) linear both,remove-iris var(--operator) step-end;
+    mask-image:radial-gradient(circle,transparent var(--keyhole),#000 calc(var(--keyhole) + 8vmax))}
+  /* A Tab press can land on a device before the ink clears. Let keyboard
+     focus finish the reveal, including when scripts are off. */
+  .operator:has(.take:target :focus-visible) :is(.iris,.moving-glass,.take-bar,.backdrop,.response,.lamps,.rider img){
+    animation-duration:0s!important;animation-delay:0s!important
+  }
+  .iris.entry{--start-x:var(--cx,50vw);--start-y:var(--cy,50dvh)}
+  .iris.through{--start-x:var(--rx,50vw);--start-y:var(--ry,45dvh)}
+  .iris .hub{
+    left:calc(var(--start-x) + (50vw - var(--start-x)) * var(--fold));
+    top:calc(var(--start-y) + (50dvh - var(--start-y)) * var(--fold));
+    animation:bs-pill .38s linear both}
+  .iris .sleeve{animation:bs-gold var(--operator) linear both}
+  .iris .exposures{animation:bs-print var(--operator) steps(1,end) both}
+  .iris .bottle{animation:var(--path) var(--operator) linear both}
+  .iris .bottle::after{animation:var(--pour) var(--operator) linear both}
+  .iris .sombrero{animation:bs-crown var(--operator) linear both}
+  .iris .bite{animation:bs-bite var(--operator) linear both}
+  .iris .grin{animation:bs-grin var(--operator) linear both}
+  .iris .taco{animation:bs-taco var(--operator) linear both}
+  .streaks{transition:opacity .62s}
+  :root:has(#night:checked) .streaks{animation:bs-rail 1.9s linear both}
+  .operator:has(#train:target) .entry,.operator:has(#incoming:target) .through{display:block}
+}
+@media(prefers-reduced-motion:reduce){.operator *,.field *{animation:none!important;transition:none!important}}
+@media print{.operator{display:none!important}}
+"##
+}

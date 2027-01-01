@@ -1,0 +1,23 @@
+namespace rain
+
+test "camera paths stay distinct and navigation wraps" {
+    let names = cameras()
+    assert names.len() == 55
+    let seen = Set.new<str>()
+    for view in names { assert seen.insert(path(view)) }
+    assert controls(names,0).contains("href='./Beam.html'")
+    assert controls(names,54).contains("href='./Rowan.html'")
+    assert path("Neon") == "index"
+}
+
+test "the DOM exporter emits native elements and no script or embedded media" {
+    let names = cameras()
+    for i in [0u64, 7u64, 14u64, 28u64, 38u64, 47u64] {
+        let page = document(names, i)
+        assert page.contains("rr-stage")
+        assert page.contains("aria-current='page'")
+        for tag in ["<canvas","<svg","<img","<video","<iframe","<script","javascript:","data:image","<object"] {
+            assert !page.contains(tag)
+        }
+    }
+}

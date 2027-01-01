@@ -1,0 +1,25 @@
+namespace studio
+
+test "the counter cutting stays inside its vase and below a walking sightline" {
+    let c=cutting()
+    let triangles: u64=0
+    for plate in [c.bark.view_of(),c.sage.view_of(),c.jade.view_of(),c.buds.view_of()] {
+        assert plate.len()>0 && plate.len()%9==0
+        triangles+=plate.len()/9
+        for k in 0..plate.len()/9 {
+            let i=k*9
+            let a=[plate[i],plate[i+1],plate[i+2]]
+            let b=[plate[i+3],plate[i+4],plate[i+5]]
+            let d=[plate[i+6],plate[i+7],plate[i+8]]
+            assert (b[0]-a[0])*(d[1]-a[1])!=(b[1]-a[1])*(d[0]-a[0]) ||
+                (b[2]-a[2])*(d[1]-a[1])!=(b[1]-a[1])*(d[2]-a[2]) ||
+                (b[0]-a[0])*(d[2]-a[2])!=(b[2]-a[2])*(d[0]-a[0])
+            for p in [a,b,d] {
+                assert p[1]>3800 && p[1]<9930
+                assert p[2].abs()<2000
+                if p[1]<=4300 { assert p[0]*p[0]+p[2]*p[2]<510*510 }
+            }
+        }
+    }
+    assert triangles<=500
+}

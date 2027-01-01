@@ -1,0 +1,40 @@
+namespace policy
+
+/// Numeric phase ABI exported to the host.
+pub const PHASE_IDLE: u32 = 0
+pub const PHASE_PENDING: u32 = 1
+pub const PHASE_APPROVED: u32 = 2
+pub const PHASE_DENIED: u32 = 3
+pub const PHASE_EXPIRED: u32 = 4
+
+/// Numeric action ABI accepted by `step(action)`.
+pub const ACTION_RESET: u32 = 0
+pub const ACTION_REQUEST: u32 = 1
+pub const ACTION_ALLOW: u32 = 2
+pub const ACTION_DENY: u32 = 3
+pub const ACTION_EXPIRE: u32 = 4
+
+pub fn main() -> u8 {
+    0
+}
+
+/// Pure Blood transition lookup over the table generated from the real
+/// PsychoScript VM at build time. Unknown actions and phases are no-ops.
+@export("step")
+pub fn next_phase(current: u32, action: u32) -> u32 {
+    if current < PHASE_COUNT && action < ACTION_COUNT {
+        TRANSITIONS[(current * ACTION_COUNT + action).to_u64()]
+    } else {
+        current
+    }
+}
+
+/// A shell is available only in the approved phase.
+@export("can_shell")
+pub fn shell_allowed(current: u32) -> u32 {
+    if current < PHASE_COUNT {
+        CAN_SHELL[current.to_u64()]
+    } else {
+        0
+    }
+}

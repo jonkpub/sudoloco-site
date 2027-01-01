@@ -1,3 +1,6 @@
+import {dressStanding} from './wardrobe.js'
+import {standingProfile} from './profile.js'
+import {walkFabric,patchPocket} from './walk-fabric.js'
 import {T,scene,camera,group,flat,shadow,ink,milk} from '../kit.js'
 import data from '../art/arrival.json' with {type:'json'}
 import {watch} from '../watch/model.js'
@@ -18,6 +21,8 @@ function actor(){
  g.setAttribute('skinIndex',new T.BufferAttribute(decode('bones',Uint8Array),4))
  g.setAttribute('skinWeight',new T.BufferAttribute(decode('weights',Uint8Array),4,true))
  g.setIndex(new T.BufferAttribute(decode('idx',Uint32Array),1))
+ standingProfile(g)
+ dressStanding(g)
  g.computeVertexNormals()
  const bones=Array.from({length:data.count},()=>{const b=new T.Bone();b.matrixAutoUpdate=false;model.add(b);return b})
  const rig=new T.Skeleton(bones)
@@ -25,7 +30,7 @@ function actor(){
  mesh.bind(rig,new T.Matrix4());mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true
  model.add(mesh)
  const outline=new T.MeshBasicMaterial({color:ink,side:T.BackSide})
- outline.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * .00165;')}
+ outline.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('void main() {','attribute vec3 color; void main() {').replace('#include <begin_vertex>','vec3 transformed = position + normal * (.00165 * smoothstep(.014,.08,color.r));')}
  const edge=new T.SkinnedMesh(g,outline)
  edge.frustumCulled=false;edge.bind(rig,new T.Matrix4());model.add(edge)
  const casio=watch();batch(casio)
@@ -42,25 +47,37 @@ function actor(){
  const passShadow=shadow(scene,0,.151,0,.142,.09,.35)
  const phone=get('Phone').clone()
  phone.name='Pocket handset'
+ const oled=phone.getObjectByName('Screen_Phone')
+ oled.material=oled.material.clone()
  scene.add(phone)
  phone.scale.setScalar(.26)
+ // This rig stores bind-relative bone transforms. Anchor both the patch
+ // and its contents to the pelvis, even while walking or bending.
+ const poses=decode('poses',Float32Array),walk=decode('walk',Float32Array)
+ const pelvis=bones[0],pickup=16.25
+ const cloth=walkFabric(g,mesh,outline)
+ const pocket=patchPocket(pelvis)
  const pivot=vec(...data.hand[1])
  const grip=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(vec(0,1,0),vec(0,0,1),vec(1,0,0)))
  grip.multiply(new T.Quaternion().setFromAxisAngle(vec(1,0,0),.156))
  const cradle=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(vec(0,1,0),vec(1,0,0),vec(0,0,-1)))
  // Use the same baked hand transform for both the held card and its release.
  const release=14.625,land=15.04
- function handAt(t){
+ function boneAt(t,bone){
   const f=t*24,a=Math.floor(f),b=Math.min(data.roots.length-1,a+1)
   const [x,z,yaw]=data.roots[a].map((v,i)=>T.MathUtils.lerp(v,data.roots[b][i],f-a))
   const m=new T.Matrix4()
   for(let j=0;j<12;j++){
-   const k=data.hand[0]*12+j
+   const k=bone*12+j
    m.elements[(j%4)*4+(j>>2)]=T.MathUtils.lerp(poses[a*bones.length*12+k],poses[b*bones.length*12+k],f-a)
   }
   return new T.Matrix4().makeRotationY(yaw).setPosition(x,-1.18,z)
    .multiply(new T.Matrix4().makeRotationX(-Math.PI/2)).scale(vec(1.56,1.56,1.56)).multiply(m)
  }
+ const handAt=t=>boneAt(t,data.hand[0])
+ // Invert the exact grip frame once. At handoff the two transforms coincide.
+ const socket=boneAt(pickup,0).invert().multiply(handAt(pickup))
+ const seated=new T.Matrix4()
  function carry(m){
   card.position.copy(pivot).add(vec(.0193,-.069,-.105)).applyMatrix4(m)
   card.quaternion.setFromRotationMatrix(new T.Matrix4().extractRotation(m)).multiply(grip).normalize()
@@ -84,28 +101,45 @@ function actor(){
    passShadow.rotation.z=.38-.23*settle
    passShadow.material.opacity=smooth(t,land-.09,land)
   }
-  phone.visible=t>=16.34
-  phone.position.copy(pivot).add(vec(.026,-.034,-.131)).applyMatrix4(m)
-  phone.quaternion.setFromRotationMatrix(new T.Matrix4().extractRotation(m)).multiply(cradle).normalize()
-  phone.translateY(-.015)
+  // The handset stays in the pocket until the fingers close. Roll it
+  // across the palm only once the bottom edge has cleared the fabric.
+  const turn=smooth(t,16.73,17.48)
+  const lift=Math.sin(Math.PI*turn),settle=smooth(t,17.24,17.67)
+  const wrist=t<pickup?seated.multiplyMatrices(pelvis.matrixWorld,socket):m
+  phone.position.copy(pivot).add(vec(.0408+.0012*turn+.006*lift,-.018*turn+.015*lift+.002*settle,-.138+.043*turn+.0096*settle)).applyMatrix4(wrist)
+  phone.quaternion.setFromRotationMatrix(new T.Matrix4().extractRotation(wrist)).multiply(cradle).normalize()
+  phone.rotateY((Math.PI/2+.20)*turn)
+  phone.rotateZ(-.23*settle)
+  phone.translateY(-.015-.006*(1-smooth(t,15.55,16.15)))
+  oled.material.color.setScalar(.008+.992*smooth(t,16.88,17.45))
+  pocket(t);cloth(t)
+  phone.visible=true
  }
  const contact=group(scene,'Footfall shadows')
  const pads=['left','right'].map(()=>shadow(contact,0,-1.167,0,.236,.465,.31))
- const poses=decode('poses',Float32Array)
-
- return {root,card,contact,phone,passShadow,pose(t){
-  const f=Math.min(data.roots.length-1,t*24),a=Math.floor(f),b=Math.min(data.roots.length-1,a+1),u=f-a
-  const [x,z,yaw,angle]=data.roots[a].map((v,i)=>T.MathUtils.lerp(v,data.roots[b][i],u))
-  root.position.set(x,-1.18,z);root.rotation.y=yaw
-
+ function sample(clip,a,b,u){
   for(let i=0;i<bones.length;i++){
    const bone=bones[i],m=bone.matrix.elements
    for(let j=0;j<12;j++){
     const k=i*12+j
-    m[(j%4)*4+(j>>2)]=T.MathUtils.lerp(poses[a*bones.length*12+k],poses[b*bones.length*12+k],u)
+    m[(j%4)*4+(j>>2)]=T.MathUtils.lerp(clip[a*bones.length*12+k],clip[b*bones.length*12+k],u)
    }
    bone.matrixWorldNeedsUpdate=true
   }
+ }
+
+ return {root,card,contact,phone,passShadow,walk(t){
+  const f=(t%1)*24,a=Math.floor(f)
+  model.position.x=.037*Math.sin(2*Math.PI*t)
+  cloth(t%1)
+  sample(walk,a,(a+1)%24,f-a)
+ },pose(t){
+  const f=Math.min(data.roots.length-1,t*24),a=Math.floor(f),b=Math.min(data.roots.length-1,a+1),u=f-a
+  const [x,z,yaw,angle]=data.roots[a].map((v,i)=>T.MathUtils.lerp(v,data.roots[b][i],u))
+  root.position.set(x,-1.18,z);root.rotation.y=yaw
+
+  model.position.x=0
+  sample(poses,a,b,u)
   root.updateMatrixWorld(true)
   data.feet.forEach(([i,base,tip],j)=>{
    const m=bones[i].matrixWorld
@@ -123,7 +157,7 @@ function actor(){
 export function arrival(){
  const hinge=get('Entry hinge'),hall=get('Landing'),seated=get('Rowan seated')
  const excluded=scene.children.filter(o=>!['Apartment','Notebook','Phone','Desk tequila','Desk caballito','Apartment lighting','Landing'].includes(o.name)&&o.visible)
- const fill=new T.PointLight(0xffe8c9,5.5,6)
+ const fill=new T.PointLight(0xa5bbff,.38,6)
  fill.position.set(-1.9,2.78,10.86);fill.visible=false;scene.add(fill)
  let person,active=false,elapsed=0
  function select(on){
@@ -139,7 +173,7 @@ export function arrival(){
   hinge.rotation.y=0
   window.apartmentDoor.setLocked(true)
  }
- window.arrival={select,get active(){return active},get time(){return elapsed},get angle(){return hinge.rotation.y}}
+ window.arrival={select,walk:t=>person.walk(t),get active(){return active},get time(){return elapsed},get angle(){return hinge.rotation.y}}
  function shot(pos,look,fov){
   camera.position.set(...pos);camera.lookAt(...look);camera.fov=fov
  }
@@ -162,7 +196,8 @@ export function arrival(){
   else if(t<11.38)shot([.39,.86,6.85],[-1.01,.49,8.8],43)
   else if(t<13.86)shot([1.91,1.47,3.79],[-.83+.83*smooth(t,11.4,13.86),.48,7.14-smooth(t,11.4,13.86)],54)
   else if(t<15.55)shot([1.83,1.19,7.71],[.39+.67*smooth(t,14.48,15.15),.46,6.19],46)
-  else if(t<17.44)shot([.92,.59,7.45],[.045,.15+.65*smooth(t,16.36,17.42),6.39],38)
+  else if(t<16.79)shot([-1.28,.54,7.23],[-.32,.16+.28*smooth(t,16.32,16.72),6.32],39)
+  else if(t<17.52)shot([.55,1.05,7.6],[-.25+.58*smooth(t,16.79,17.52),.37+.43*smooth(t,17,17.52),6.47],48)
   else shot([-.79,1.47,6.86],[.36,.88,6.15],46)
  }
 }

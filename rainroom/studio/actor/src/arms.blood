@@ -1,0 +1,149 @@
+// Armature space: Z is up, -Y towards the keyboard, +X is Rowan's left.
+priv struct Arm { upper: M, fore: M, hand: M }
+
+priv fn vec(x: f64,y: f64,z: f64) -> P { P { x,y,z } }
+priv fn add(a: P,b: P) -> P { vec(a.x+b.x,a.y+b.y,a.z+b.z) }
+priv fn sub(a: P,b: P) -> P { vec(a.x-b.x,a.y-b.y,a.z-b.z) }
+priv fn mul(a: P,k: f64) -> P { vec(a.x*k,a.y*k,a.z*k) }
+priv fn dot(a: P,b: P) -> f64 { a.x*b.x+a.y*b.y+a.z*b.z }
+priv fn cross(a: P,b: P) -> P { vec(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x) }
+priv fn len(a: P) -> f64 { std.f64.sqrt(dot(a,a)) }
+priv fn unit(a: P) -> P { mul(a,1.0/std.f64.max(0.00000001,len(a))) }
+priv fn between(a: P,b: P,t: f64) -> P { add(a,mul(sub(b,a),t)) }
+priv fn axis(m: M,k: u64) -> P { vec(m.a[k],m.a[k+4],m.a[k+8]) }
+priv fn reject(v: P,n: P) -> P { sub(v,mul(n,dot(v,n))) }
+
+// Rigid swing around the current joint. Interpolating the angle keeps the
+// bone at full length through the whole movement, even across a reversal.
+priv fn swing(p: P,from: P,to: P,t: f64) -> M {
+    let a = unit(from)
+    let b = unit(to)
+    let n = cross(a,b)
+    let r = len(n)
+    let d = dot(a,b)
+    if r<0.0000001 {
+        if d>=0.0 { return m_identity() }
+        n = if a.x.abs()<0.8 { cross(a,vec(1.0,0.0,0.0)) } else { cross(a,vec(0.0,1.0,0.0)) }
+    }
+    n = unit(n)
+    let ang = t*std.f64.atan2(r,d)
+    let c = std.f64.cos(ang)
+    let s = std.f64.sin(ang)
+    let x = n.x
+    let y = n.y
+    let z = n.z
+    let h = 1.0-c
+    let m = M { a: [
+        c+h*x*x, h*x*y-s*z, h*x*z+s*y, 0.0,
+        h*x*y+s*z, c+h*y*y, h*y*z-s*x, 0.0,
+        h*x*z-s*y, h*y*z+s*x, c+h*z*z, 0.0
+    ] }
+    let delta = sub(p,m_pointp(m,p))
+    m.a[3] = delta.x
+    m.a[7] = delta.y
+    m.a[11] = delta.z
+    m
+}
+
+priv fn elbow(sh: P,wrist: P,pole: P,upper: f64,fore: f64) -> P {
+    let n = unit(sub(wrist,sh))
+    let d = std.f64.max((upper-fore).abs()+0.00001,std.f64.min(upper+fore-0.00001,len(sub(wrist,sh))))
+    let along = (d*d+upper*upper-fore*fore)/(2.0*d)
+    let across = std.f64.sqrt(std.f64.max(0.0,upper*upper-along*along))
+    add(add(sh,mul(n,along)),mul(unit(reject(pole,n)),across))
+}
+
+// The entry take keeps the pass pinched between the right fingers. Reuse
+// the relaxed curl of the other hand relative to its wrist after the pass
+// is put away. Both sets of fingers share a mirrored bind frame.
+priv fn inverse_rigid(m: M) -> M {
+    let r = m_identity()
+    for i in 0..3 {
+        for j in 0..3 { r.a[i*4+j] = m.a[j*4+i] }
+        r.a[4*i+3] = -dot(axis(m,i),vec(m.a[3],m.a[7],m.a[11]))
+    }
+    r
+}
+
+priv fn unpinch(s: Actor,b: M,i: u64,from_left: M,amount: f64) -> M {
+    let mirror = m_mul(from_left,base_at(s,i-19))
+    for k in [1u64,2,3,4,8] { mirror.a[k] = -mirror.a[k] }
+    let relaxed = m_mul(base_at(s,27),mirror)
+    let result = m_zero()
+    for k in 0..12 { result.a[k] = mix(b.a[k],relaxed.a[k],amount) }
+    result
+}
+
+// Joint pins recovered from the recorded armature transforms. The forearm
+// solve in the source take has a slightly different effective axis per arm.
+priv fn shoulder_pin(left: bool) -> P { vec(if left { 0.195 } else { -0.195 },0.0,1.388) }
+priv fn elbow_pin(left: bool) -> P {
+    if left { vec(0.277954,0.004669,1.136368) }
+    else { vec(-0.293091,-0.00415,1.139496) }
+}
+priv fn wrist_pin(left: bool) -> P { vec(if left { 0.264 } else { -0.264 },-0.062,0.845) }
+
+priv fn arm(s: Actor,torso: M,left: bool,amount: f64,lounge: bool,reach: f64,lid: f64) -> Arm {
+    if amount<=0.0 { return Arm { upper: m_identity(),fore: m_identity(),hand: m_identity() } }
+    let first: u64 = if left { 6 } else { 25 }
+    let side: f64 = if left { 1.0 } else { -1.0 }
+    let shoulder = m_mul(torso,base_at(s,first))
+    let forearm = m_mul(torso,base_at(s,first+1))
+    let palm = m_mul(torso,base_at(s,first+2))
+    let sh = m_pointp(shoulder,shoulder_pin(left))
+    let elbow0 = m_pointp(forearm,elbow_pin(left))
+    let wrist0 = m_pointp(palm,wrist_pin(left))
+    let opening = if left || lounge { 0.0 } else { reach }
+    // Anchor the wrists above the knees on the couch and at the calibrated
+    // home keys at the desk. On a closed laptop keep clear of the top shell.
+    let target = if lounge { vec(side*0.155,-0.197,if left { 0.9643 } else { 0.9686 }) }
+        else { vec(side*0.116,-0.300-0.052*smooth(lid,0.55,0.98),1.120013+0.027*(1.0-smooth(lid,0.0,0.26))) }
+    if left && !lounge {
+        target = between(vec(0.181,-0.14,1.15),target,smooth(lid,0.27,0.75))
+    }
+    let back = if lounge { vec(side*0.34,1.0,0.21) }
+        else { vec(side*0.196,1.0,0.055) }
+    let a = 1.69*lid
+    let rise = std.f64.sin(a)
+    back = unit(between(back,vec(-0.165,1.0,0.19-0.235*rise),opening))
+    let normal = unit(reject(vec(0.0,0.0,side),back))
+    let across = cross(back,normal)
+    if opening>0.0 {
+        // Display hinge at (0.008,0.03761,1.56365), 0.4047 to the nominal rim.
+        // The middle fingertip is offset from the wrist in the captured pose.
+        // Keep the middle pad on the rounded aluminium rim as the contact
+        // changes from its upper face to the front edge.
+        let press = -0.00145+0.00165*smooth(lid,0.2,0.59)-0.0013*smooth(lid,0.61,0.81)
+        let lip = vec(-0.155/RIG_SCALE,
+            (1.56365+0.4047*std.f64.cos(a)+0.010+press-2.51)/RIG_SCALE,
+            (0.03761+0.4047*rise-FLOOR_Y+SIT_DROP+0.011+0.4*press)/RIG_SCALE)
+        let tip = add(add(mul(normal,0.033),mul(across,-0.009)),mul(back,-0.168))
+        target = between(target,sub(lip,tip),opening)
+    }
+    let goal = elbow(sh,target,vec(side*0.45,0.52,-1.0),len(sub(elbow0,sh)),len(sub(wrist0,elbow0)))
+    let upper = swing(sh,sub(elbow0,sh),sub(goal,sh),amount)
+    let e = m_pointp(upper,elbow0)
+    let fore = m_mul(swing(e,sub(m_pointp(upper,wrist0),e),sub(target,goal),amount),upper)
+    let w = m_pointp(fore,wrist0)
+    let hand0 = m_mul(fore,palm)
+    let flex = swing(w,axis(hand0,2),back,amount)
+    let h = m_mul(flex,hand0)
+    let orient = swing(w,axis(h,0),unit(reject(normal,unit(axis(h,2)))),amount)
+    Arm { upper,fore,hand: m_mul(orient,m_mul(flex,fore)) }
+}
+
+test "two bone reach preserves length and wrist orientation" {
+    let a = vec(0.2,-0.01,1.42)
+    let b = vec(0.13,-0.35,1.13)
+    let e = elbow(a,b,vec(0.5,0.4,-1.0),0.288,0.296)
+    assert (len(sub(a,e))-0.288).abs()<0.0000001
+    assert (len(sub(b,e))-0.296).abs()<0.0000001
+    let v = vec(0.0,0.0,-1.0)
+    let d = vec(0.0,-1.0,0.0)
+    for i in 0..=60 {
+        let m = swing(e,v,d,i.to_f64()/60.0)
+        let x = sub(m_pointp(m,add(e,v)),e)
+        assert (len(x)-1.0).abs()<0.000001
+        if i==60 { assert len(sub(x,d))<0.000001 }
+    }
+}

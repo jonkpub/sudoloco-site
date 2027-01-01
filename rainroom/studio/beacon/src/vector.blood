@@ -1,0 +1,72 @@
+namespace beacon
+
+// Arithmetic for the light sculpture. Keep full precision while lifting
+// the fingers, then round once when writing the GPU's float attributes.
+priv const PI: f64 = std.f64.PI
+
+@derive(Copy)
+priv struct V {
+    x:f64
+    y:f64
+    z:f64
+}
+priv fn v(x:f64,y:f64,z:f64) -> V { V {x,y,z} }
+priv fn plus(a:V,b:V) -> V { v(a.x+b.x,a.y+b.y,a.z+b.z) }
+priv fn minus(a:V,b:V) -> V { v(a.x-b.x,a.y-b.y,a.z-b.z) }
+priv fn mul(a:V,k:f64) -> V { v(a.x*k,a.y*k,a.z*k) }
+priv fn offset(a:V,b:V,k:f64) -> V { plus(a,mul(b,k)) }
+priv fn dot(a:V,b:V) -> f64 { a.x*b.x+a.y*b.y+a.z*b.z }
+priv fn cross(a:V,b:V) -> V { v(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x) }
+priv fn norm(a:V) -> f64 { std.f64.sqrt(dot(a,a)) }
+priv fn unit(a:V) -> V {
+    let n=norm(a)
+    if n>0.0 { mul(a,1.0/n) } else { a }
+}
+priv fn mix(a:V,b:V,t:f64) -> V { offset(a,minus(b,a),t) }
+priv fn sin(t:f64) -> f64 { std.f64.sin(t) }
+priv fn cos(t:f64) -> f64 { std.f64.cos(t) }
+priv fn square(t:f64) -> f64 { t*t }
+priv fn sat(t:f64) -> f64 { std.num.clamp(t,0.0,1.0) }
+priv fn ease(t:f64,a:f64,b:f64) -> f64 {
+    let x=sat((t-a)/(b-a))
+    x*x*(3.0-2.0*x)
+}
+priv fn beat(t:f64,a:f64,b:f64,c:f64,d:f64) -> f64 { ease(t,a,b)-ease(t,c,d) }
+
+priv fn write_v(mut out:[f32],k:u64,p:V) {
+    out[k]=p.x.to_f32()
+    out[k+1]=p.y.to_f32()
+    out[k+2]=p.z.to_f32()
+}
+priv fn read_v(out:[f32],k:u64) -> V { v(out[k].to_f64(),out[k+1].to_f64(),out[k+2].to_f64()) }
+
+// Three.js Euler order XYZ. Only the yawed shoulder line, vertical axis
+// and one offset of the head require rotation to fill the entire neck.
+priv fn rotate(p:V,a:V) -> V {
+    let x=p.x*cos(a.z)-p.y*sin(a.z)
+    let y=p.y*cos(a.z)+p.x*sin(a.z)
+    let z=p.z*cos(a.y)-x*sin(a.y)
+    v(x*cos(a.y)+p.z*sin(a.y),y*cos(a.x)-z*sin(a.x),z*cos(a.x)+y*sin(a.x))
+}
+
+// Shortest rotation between successive tangents. Equivalently transport a
+// unit quaternion, with its vector and scalar parts left unnormalized.
+priv fn carry(p:V,from:V,to:V) -> V {
+    let axis=cross(from,to)
+    let w=1.0+dot(from,to)
+    if w<0.00000000000001 {
+        let normal=unit(if from.x.abs()>from.z.abs() { v(-from.y,from.x,0.0) } else { v(0.0,-from.z,from.y) })
+        return minus(mul(normal,2.0*dot(normal,p)),p)
+    }
+    let q=cross(axis,p)
+    plus(plus(p,q),mul(cross(axis,q),1.0/w))
+}
+
+test "transport keeps a fingernail's normal perpendicular through a half turn" {
+    let up=v(0.0,1.0,0.0)
+    let next=unit(v(0.12,0.91,0.57))
+    let out=carry(v(1.0,0.0,0.0),up,next)
+    assert dot(out,next).abs()<0.000000001
+    let reverse=carry(out,next,mul(next,-1.0))
+    assert dot(reverse,next).abs()<0.000000001 && (norm(reverse)-1.0).abs()<0.000000001
+}

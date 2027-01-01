@@ -1,0 +1,9 @@
+shoulder 0.00 to 1.50 s at 30 fps. Fastest 3.24 m/s, 75.1°/s. The support can make this move. 1 moment to look at.
+LOOK  0.00 s  move.ends. Still for 0.17 s, moves, still for 0.17 s. Start the move before the cut and leave during it, or hold for a second on purpose.
+laptop: shoulder ease=0.50 samples=46 @ 30 fps, 1.5 s | fov 47.000 -> 44.000 (target 44.000) | start error 11.9 mm 0.33 deg | end error 31.9 mm 0.99 deg | max |roll| 1.77 deg
+shoulder 0.00 to 1.50 s at 30 fps. Fastest 2.84 m/s, 96.1°/s. The support can make this move. 1 moment to look at.
+LOOK  0.00 s  move.ends. Still for 0.17 s, moves, still for 0.17 s. Start the move before the cut and leave during it, or hold for a second on purpose.
+phone: shoulder ease=0.50 samples=46 @ 30 fps, 1.5 s | fov 47.000 -> 41.500 (target 41.500) | start error 11.9 mm 0.33 deg | end error 30.4 mm 0.58 deg | max |roll| 1.38 deg
+shoulder 0.00 to 1.50 s at 30 fps. Fastest 2.34 m/s, 9.3°/s. The support can make this move. 1 moment to look at.
+LOOK  0.00 s  move.ends. Still for 0.17 s, moves, still for 0.17 s. Start the move before the cut and leave during it, or hold for a second on purpose.
+room: shoulder ease=0.50 samples=46 @ 30 fps, 1.5 s | fov 47.000 -> 47.000 (target 47.000) | start error 11.9 mm 0.33 deg | end error 20.4 mm 0.25 deg | max |roll| 0.63 deg

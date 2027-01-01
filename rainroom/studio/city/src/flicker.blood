@@ -1,0 +1,75 @@
+namespace rainroom.city
+
+// tokyo.js flicker(t, i) and its spill() average, for i in 0..6. Pure and
+// deterministic so the batched values match the per-frame JavaScript closures.
+
+priv const PHASE: [f64; 7] = [0.59, 3.14, 1.39, 2.73, 0.0, 4.35, 0.25]
+
+priv fn flicker_value(t: f64, i: u64) -> f64 {
+    let u = t % 5.63
+    if (u > 2.08 && u < 2.16) || (u > 2.25 && u < 2.38) {
+        return 0.012
+    }
+    let phase = (t + PHASE[i]) % 4.91
+    let noise = std.f64.sin(std.f64.floor(t * 24.0) * 76.53 + 37.6 * i.to_f64()) * 398.5
+    let v = noise - std.f64.floor(noise)
+    if phase < 0.63 {
+        return if v < 0.62 { 0.019 } else { 0.34 + 0.6 * v }
+    }
+    if phase < 0.95 || (i == 4u64 && phase > 3.86) {
+        return 0.032
+    }
+    (0.86 + 0.09 * v) * (if i == 4u64 { 0.71 } else { 1.0 })
+}
+
+/// The sign and its spill share a power supply. Keep the damaged
+/// circuits out of phase and dim once per outage, including after a seek.
+@export("arcade_light")
+pub fn arcade_light(t: f64, sign: u32) -> f64 {
+    let id = sign.to_f64()
+    let glow = 0.97+0.065*std.f64.sin(t*2.3+id)
+    let hum = std.f64.max(0.0,std.f64.cos(t*1.92+id))
+    let current = glow-0.19*std.f64.pow(hum,180.0)
+    if sign!=3 && sign!=8 && sign!=18 { return current }
+    let phase = (t+id*1.91)%9.63
+    if phase>=0.39 { return current }
+    let dip = std.f64.sin(std.f64.PI*phase/0.39)
+    current*(1.0-0.68*dip*dip)
+}
+
+test "each faulty arcade sign dims once and recovers without a strobe" {
+    for id in [3u32,8,18] {
+        let t = 9.63*4.0-1.91*id.to_f64()
+        let prev = arcade_light(t-0.1,id)
+        let dips: u32 = 0
+        for i in 0..74 {
+            let now = arcade_light(t-0.1+i.to_f64()/120.0,id)
+            assert (now-prev).abs()<0.07
+            if prev>=0.5 && now<0.5 { dips+=1 }
+            prev = now
+        }
+        assert dips==1 && prev>0.7
+    }
+    for i in 0..600 {
+        assert arcade_light(i.to_f64()/60.0,4)>0.7
+    }
+}
+
+@export("city_lights")
+pub fn city_lights(mut s: CityState, t: f64) {
+    let sum = 0.0
+    for i in 0..7u64 {
+        let f = flicker_value(t, i)
+        s.lights[i] = f
+        sum = sum + f
+    }
+    s.lights[7u64] = sum / 7.0
+}
+
+test "the spill is the mean of the seven circuit flickers" {
+    let s = CityState { fleet: [0.0; 144], lights: [0.0; 8], drops: [0.0; 84] }
+    city_lights(mut s, 12.5)
+    let sum = 0.0
+    for i in 0..7u64 { sum = sum + s.lights[i] }
+    assert std.f64.abs(s.lights[7u64] - sum / 7.0) < 0.000001
+}

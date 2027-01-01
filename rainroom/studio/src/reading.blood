@@ -1,0 +1,145 @@
+namespace studio
+
+// Source content is trusted markup compiled into this binary. The reading
+// pages have no client bundle, account lookup or dependency on the guest.
+priv struct Reading {
+    current: str
+    title: str
+    summary: str
+    content: str
+}
+
+// Launch the native popover from a real button. The original image stays
+// readable in a printout and in browsers without popover support.
+priv fn enlarged_screen(id: str, label: str) -> str {
+    """
+    <div class="enlarged" id="zoom-$id" popover role="dialog" aria-label="$label example">
+      <div><strong>$label · sample data</strong>
+        <button type="button" popovertarget="zoom-$id" popovertargetaction="hide" aria-label="Close enlarged screen">Close <span aria-hidden="true">×</span></button>
+      </div>
+      <img src="/guide/$id.webp" loading="lazy" width="780" height="1688" alt="Enlarged $label screen with sample data">
+    </div>
+    """
+}
+
+priv fn guide_screen(id: str, label: str) -> str {
+    let description = match id {
+        "activity" => "A sample update request shows the command, working directory and Approve, Reply and Decline buttons.",
+        "pair" => "Pair this device sheet with QR Code and Paste options.",
+        "audit" => "Audit history with signature status and separate approved, declined and local fallback entries.",
+        _ => "Quick Shell preview with a sample git status command and a terminal prompt.",
+    }
+    """
+    <figure class="sample">
+      <img src="/guide/$id.webp" width="780" height="1688" loading="lazy" alt="$description">
+      ${enlarged_screen(id, label)}
+      <figcaption>$label · sample data
+        <button type="button" popovertarget="zoom-$id" aria-label="Enlarge $label screen">Enlarge <span aria-hidden="true">⤢</span></button>
+      </figcaption>
+    </figure>
+    """
+}
+
+priv fn reading_page(page: Reading) -> str {
+    let home = page.current=="Home"
+    let controls = if home { reading_controls() } else { "" }
+    let field = if home { r#"<link rel="stylesheet" href="/operator.css">"# } else { "" }
+    let here = if home { " aria-current=\"page\"" } else { "" }
+    // Preserve bookmarks from the original demo at /. Only named camera
+    // positions can transfer to the room; never forward arbitrary fragments.
+    let bookmark = if home {
+        r#"<script>
+        function cameraBookmark(){
+          const views=['floor','laptop','phone','window','Rowan','couch','sink','mobile','art','book','kitchen']
+          if(views.includes(location.hash.slice(1)))location.replace('/demo/'+location.hash)
+        }
+        addEventListener('hashchange',cameraBookmark)
+        cameraBookmark()
+        </script>"#
+    } else { "" }
+    """
+    <!doctype html><html lang="en"><head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>${page.title}</title><meta name="description" content="${page.summary}">
+    <meta name="theme-color" content="#fbf7ed">
+    <meta property="og:title" content="${page.title}"><meta property="og:description" content="${page.summary}">
+    $bookmark
+    <link rel="icon" href="/icon.png"><link rel="stylesheet" href="/reading.css">$field
+    ${turn_host()}
+    </head><body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="masthead"><div class="wrap">
+      <a class="wordmark" href="/" aria-label="SudoLoco home"$here><img src="/icon.png" alt="" width="38" height="38"><span>SudoLoco</span></a>
+      ${navigation(page.current)}
+    </div></header>
+    ${theme_bridge()}
+    <main id="main" tabindex="-1">${page.content}</main>
+    <footer><div class="wrap">
+      <div class="signature">
+        <a class="wordmark" href="/" aria-label="SudoLoco home"><img src="/icon.png" alt="" width="38" height="38">SudoLoco</a>
+        <p>Open source under the <a href="https://github.com/jonkpub/sudoloco/blob/dev/LICENSE">MIT license</a>.</p>
+        <a class="status" href="/security/#limits">Developer preview</a>
+      </div>
+      <nav aria-label="Product"><strong>Product</strong>
+        <a href="/about/">About SudoLoco</a>
+        <a href="/demo/">Rain Room demo</a>
+        <a href="/#questions">Common questions</a>
+        <a href="/security/">Security</a>
+        <a href="/security/#report">Report a vulnerability</a>
+      </nav>
+      <nav aria-label="Guides"><strong>Guides</strong>
+        <a href="/docs/">Getting started</a>
+        <a href="/docs/macos/">macOS</a>
+        <a href="/docs/linux/">Linux</a>
+        <a href="/docs/troubleshooting/">Troubleshooting</a>
+      </nav>
+      <nav aria-label="Development"><strong>Development</strong>
+        <a href="/developers/">Build from source</a>
+        <a href="/developers/cli/">CLI reference</a>
+        <a href="/developers/#contribute">Contributing</a>
+        <a href="https://github.com/jonkpub/sudoloco/tree/dev">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="colophon"><span>SudoLoco &nbsp; / &nbsp; Rain Room</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></div>
+    </div></footer>
+    $controls
+    </body></html>
+    """
+}
+
+priv fn publish_chapter(path: str, html: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("dist/$path")?
+    std.sys.write_text("dist/$path/index.html", html)?
+}
+
+priv fn publish_reading(turns: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.write_text("dist/index.html", overview())?
+    publish_chapter("about", about())?
+    publish_chapter("docs", documentation())?
+    publish_chapter("docs/macos", mac_guide())?
+    publish_chapter("docs/linux", linux_guide())?
+    publish_chapter("docs/troubleshooting", troubleshooting())?
+    publish_chapter("developers", developers())?
+    publish_chapter("developers/cli", cli_reference())?
+    publish_chapter("security", security())?
+    std.sys.write_text("dist/reading.css", "$turns${turn_style()}${reading_style()}${overview_style()}${manual_style()}${paper_style()}")?
+    std.sys.Fs.make_dir_all("dist/guide/field")?
+    for name in ["desk", "phone", "terminal", "pending", "approved", "declined", "draft", "replied"] {
+        for mode in ["on", "off"] {
+            let file = "guide/field/$name-$mode.webp"
+            std.sys.Fs.write("dist/$file", std.sys.Fs.read(file)?)?
+        }
+    }
+    for name in ["neon.svg", "dialring.svg", "sky.svg", "railway.webp", "sudopapi.webp", "operator.webp", "streaks.webp",
+                 "sombrero.svg", "tequila.svg", "taco.svg", "pour.svg",
+                 "openmono-400.woff2", "openmono-500.woff2", "openmono-600.woff2", "openmono-700.woff2", "OFL.txt"] {
+        std.sys.Fs.write("dist/guide/field/$name", std.sys.Fs.read("guide/field/$name")?)?
+    }
+    std.sys.write_text("dist/guide/field/pour.js", pour_player())?
+    std.sys.Fs.write("dist/guide/field/pour.json", std.sys.Fs.read("cinema/pour.json")?)?
+    let score = std.sys.Fs.read_text("cinema/operator.css")?
+    std.sys.write_text("dist/operator.css", "$score${field_style()}${operator_style()}")?
+    std.sys.Fs.make_dir_all("dist/guide")?
+    for name in ["activity", "pair", "audit", "shell", "room"] {
+        std.sys.Fs.write("dist/guide/$name.webp", std.sys.Fs.read("guide/$name.webp")?)?
+    }
+}

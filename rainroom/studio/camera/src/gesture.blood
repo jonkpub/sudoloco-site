@@ -1,0 +1,65 @@
+namespace rainroom.camera
+
+// Capture belongs to the surface that received the down event. Its DOM
+// pointer id stays with the host. Here we decide when a contact becomes a
+// drag, whether the paper owns it and whether the release is still a tap.
+@repr(C)
+pub struct Gesture {
+    x: f64
+    y: f64
+    tolerance: f64
+    action: u32
+    paper: bool
+}
+
+priv const IGNORE: u32 = 0
+priv const TAP: u32 = 1
+priv const ORBIT: u32 = 2
+priv const PAPER: u32 = 3
+
+@export("gesture_size")
+pub fn gesture_size() -> u32 { std.mem.size_of<Gesture>().to_u32() }
+@export("gesture_begin")
+pub fn gesture_begin(mut g: Gesture,x: f64,y: f64,touch: bool,paper: bool) {
+    g = Gesture { x,y,tolerance:if touch { 9.0 } else { 4.5 },action:TAP,paper }
+}
+@export("gesture_move")
+pub fn gesture_move(mut g: Gesture,x: f64,y: f64) -> u32 {
+    if !std.f64.is_finite(x) || !std.f64.is_finite(y) { g.action=IGNORE }
+    if g.action==TAP {
+        let dx = x-g.x
+        let dy = y-g.y
+        if dx*dx+dy*dy>=g.tolerance*g.tolerance {
+            g.action = if g.paper && dx.abs()>dy.abs() { PAPER } else { ORBIT }
+        }
+    }
+    g.action
+}
+
+// -1 or +1: page; 2: tap; 0: no click. Check the final displacement
+// even if the browser coalesced all pointer-move events before release.
+@export("gesture_end")
+pub fn gesture_end(mut g: Gesture,x: f64,y: f64,width: f64) -> i32 {
+    let action = gesture_move(mut g,x,y)
+    g.action = IGNORE
+    if action==PAPER { return paper_swipe(x-g.x,y-g.y,width) }
+    if action==TAP { 2 } else { 0 }
+}
+
+test "a drag returning to its origin never operates a second surface" {
+    let g = Gesture { x:0.0,y:0.0,tolerance:0.0,action:IGNORE,paper:false }
+    gesture_begin(mut g,30.0,40.0,false,false)
+    assert gesture_move(mut g,31.0,41.0)==TAP
+    assert gesture_move(mut g,34.0,43.0)==ORBIT
+    assert gesture_end(mut g,30.0,40.0,960.0)==0
+    assert gesture_end(mut g,30.0,40.0,960.0)==0
+    gesture_begin(mut g,30.0,40.0,true,false)
+    assert gesture_end(mut g,34.0,43.0,960.0)==2
+    gesture_begin(mut g,30.0,40.0,false,false)
+    assert gesture_end(mut g,73.0,43.0,960.0)==0
+    gesture_begin(mut g,80.0,40.0,true,true)
+    assert gesture_end(mut g,28.0,43.0,960.0)==1
+    gesture_begin(mut g,80.0,40.0,true,true)
+    assert gesture_move(mut g,78.0,60.0)==ORBIT
+    assert gesture_end(mut g,0.0,40.0,960.0)==0
+}

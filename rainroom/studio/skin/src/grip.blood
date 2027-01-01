@@ -1,0 +1,212 @@
+namespace skin
+
+// The foreground rig uses the illustrator's axes (-right, -distal, up).
+// Fit the four finger pads, nails, pen lines, thumb web and the sleeve once
+// in millimetres. The carrier is right, top, screen-normal in the phone's
+// frame. The underside of the case is 6.6 mm from its optical bump, the
+// outside buttons are 51 mm from the centreline, all in pattern space.
+@derive(Copy)
+priv struct Pin { x: f64, y: f64, z: f64 }
+
+priv fn pin(x: f64,y: f64,z: f64) -> Pin { Pin { x:x,y:y,z:z } }
+priv fn add(a: Pin,b: Pin) -> Pin { pin(a.x+b.x,a.y+b.y,a.z+b.z) }
+priv fn sub(a: Pin,b: Pin) -> Pin { pin(a.x-b.x,a.y-b.y,a.z-b.z) }
+priv fn mul(a: Pin,w: f64) -> Pin { pin(a.x*w,a.y*w,a.z*w) }
+priv fn project(a: Pin,b: Pin) -> f64 { a.x*b.x+a.y*b.y+a.z*b.z }
+priv fn ortho(a: Pin,b: Pin) -> Pin { pin(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x) }
+priv fn unit(a: Pin) -> Pin { mul(a,1.0/std.f64.sqrt(project(a,a))) }
+priv fn between(a: Pin,b: Pin,w: f64) -> Pin { add(a,mul(sub(b,a),w)) }
+priv fn ramp(x: f64,a: f64,b: f64) -> f64 {
+    let p = std.num.clamp((x-a)/(b-a),0.0,1.0)
+    (3.0-2.0*p)*p*p
+}
+priv fn pad(x: f64,r: f64) -> f64 { 0.5*(x+std.f64.sqrt(x*x+r*r)) }
+priv const SPLAY: f64 = 0.916515138991168
+priv fn flat_hand(p: Pin) -> Pin {
+    pin(450.0-0.4*p.x-SPLAY*p.y,-124.0-SPLAY*p.x+0.4*p.y,818.0-p.z)
+}
+
+priv fn closed_hand(p: Pin,b: Pin) -> Pin {
+    let x = p.x
+    let y = p.y
+    let z = p.z
+    let u = b.x
+    let v = b.y
+    let h = b.z
+    // Release the typing arch. Each distal joint has its own end station.
+    let tip = tween(519.0,532.0,ramp(x,48.0,64.0))-3.0*ramp(x,74.0,88.0)-16.0*ramp(x,89.0,109.0)
+    let digit = ramp(y,410.0,490.0)
+    h -= 3.7+8.6*ramp(u,-6.0,59.0)+digit*(15.0+3.0*ramp(y-tip,-37.0,-5.0))
+        +8.3*ramp(x,56.0,45.0)*ramp(y,446.0,510.0)
+    u += 9.0*ramp(u,14.0,90.0)-2.0*ramp(x,79.0,54.0)*digit
+    let curl = ramp(-u,32.0,70.0)*(1.0-0.4*ramp(x,92.0,115.0))
+    u += curl*(0.42*(h-4.0)+3.1)
+    h += curl*8.0
+    // Oppose the thumb high on the rail. Use a rotating cross section at
+    // the saddle and the interphalangeal joint; nail and pad follow the
+    // same arc. All distances in this frame are in pattern millimetres.
+    let q = 0.64*(44.0-x)+0.768*(y-400.0)
+    let r = 0.768*(x-44.0)+0.64*(y-400.0)
+    let a = z-802.0+0.204*q
+    let cut = 0.748*r+0.664*a
+    let web = ramp(q,1.0,32.0)
+    let root = ramp(q,-73.0,-2.0)
+    let thumb = root*ramp(cut,47.0-12.0*web,3.0+18.8*web)*ramp(r,50.0,23.0)
+        *ramp(a,40.0,18.0)*ramp(q,72.0,60.0)
+    if thumb>0.0 {
+        let target = rail_point(q,r,a)
+        u = tween(u,target.x,thumb)
+        v = tween(v,target.y,thumb)
+        h = tween(h,target.z,thumb)
+    }
+    // The thumb is supported by the full thenar pad. Carry the light
+    // over its arc, and let the lower edge roll into the wrist crease.
+    let across = (u-70.0)/26.5
+    let axial = (v+25.0)/31.0
+    let mound = 24.8-8.4*across*across-6.5*axial*axial
+    let lit = ramp(h,-8.0,13.5)*ramp(u,46.0,57.0)*ramp(u,99.0,87.0)
+    let arch = ramp(v,-76.0,-44.0)*ramp(v,21.0,-4.0)
+    h = tween(h,mound,0.74*lit*arch)
+    u += ramp(u,64.0,83.0)*(1.8*ramp(v,-51.0,-26.0)*ramp(v,7.0,-18.0)-2.1*ramp(v,-34.0,-61.0)*ramp(v,-110.0,-58.0))
+    // A slight seat at the base of the wrist takes the weight off the
+    // cuff and keeps its inside edge under the canvas.
+    let distal = ramp(q,-35.0,-83.0)*ramp(q,-151.0,-98.0)*ramp(u,36.0,57.0)
+    u -= 3.8*distal
+    v += 5.2*distal
+    // Ease the pad around the rolled stainless edge. The dorsal contour
+    // and nail remain free of the pressure applied at the contact patch.
+    let side = ramp(h,2.4,9.0)
+    let ball = ramp(q,27.0,42.0)*thumb
+    u += pad(51.26-u,0.65)*side*ramp(u,25.0,47.0)*(1.0-ball)
+    u -= pad(u+51.26,0.65)*ramp(h,2.4,11.25)*ramp(u,-29.0,-45.0)
+    h -= pad(h-6.36,0.57)*ramp(u.abs(),52.0,49.4)*(1.0-ball)
+    if ball>0.0 {
+        let contact = 49.30+2.08*ramp(v,45.0,37.0)
+        u += ball*pad(contact-u,1.7)
+    }
+    pin(u,v,h)
+}
+
+priv fn open_hand(g: Pin) -> Pin {
+    // Lower a curved distal pad under the edge. A flat height clamp
+    // crushed whole fingertip triangles into the same plane as the case.
+    // Preserve thickness under the supporting ridge until the hand closes.
+    let over = std.f64.max(0.0,-g.x-57.0)
+    let crest = 22.0-0.08*over*over-0.4*std.f64.max(0.0,57.0+g.x)
+    let skim = g.z-pad(g.z-5.9,1.7)*ramp(g.x,0.0,-30.0)
+    let z = tween(skim,5.9+g.z-crest,0.30*ramp(g.x,-42.0,-53.0))-5.0*ramp(g.x,-41.0,-68.0)
+    let splay = 7.5*ramp(g.z,6.0,19.0)*ramp(g.x,32.0,59.0)*ramp(g.y,-45.0,-8.0)
+    pin(g.x+splay-2.0*ramp(g.x,-45.0,-68.0)*(z-3.0)/9.0,g.y,z)
+}
+
+priv const FIT_SIZE: u64 = 16
+priv fn write_pin(mut cache: [f32],i: u64,p: Pin) {
+    cache[i] = p.x.to_f32()
+    cache[i+1] = p.y.to_f32()
+    cache[i+2] = p.z.to_f32()
+}
+priv fn read_pin(cache: [f32],i: u64) -> Pin {
+    pin(cache[i].to_f64(),cache[i+1].to_f64(),cache[i+2].to_f64())
+}
+
+// Only the right hand needs storage. Use the compact clip's neutral sample
+// so the first and last millimetre of a pickup match a released keyboard.
+@export("grip_floats")
+pub fn grip_floats(s: Skin) -> u32 {
+    let size: u64 = 0
+    for i in 0..s.count.to_u64() {
+        if s.parts[i].side==SIDE_R { size += s.parts[i].n.to_u64()*FIT_SIZE }
+    }
+    size.to_u32()
+}
+
+@export("grip_fit")
+pub fn grip_fit(s: Skin,mut cache: [f32]) -> bool {
+    if cache.len()!=grip_floats(s).to_u64() || cache.len()==0 || s.rest==0 || s.delta==0 { return false }
+    let base: u64 = 0
+    let matrix = [0.0f64;17]
+    let reading = lifted(1.0,0.0,mut matrix)
+    provide { std.Unsafe } {
+        let rest = std.ffi.Ptr.from_raw<f32>(s.rest)
+        let delta = std.ffi.Ptr.from_raw<i16>(s.delta)
+        for i in 0..s.count.to_u64() {
+            let part = s.parts[i]
+            if part.side!=SIDE_R { continue }
+            for j in 0..part.n.to_u64() {
+                let k = part.k.to_u64()+3*j
+                let d = part.base.to_u64()+3*j
+                let p = pin(-1000.0*rest.read_at(k).to_f64()-0.01*delta.read_at(d).to_f64(),
+                    -1000.0*rest.read_at(k+1).to_f64()-0.01*delta.read_at(d+1).to_f64(),
+                    1000.0*rest.read_at(k+2).to_f64()+0.01*delta.read_at(d+2).to_f64())
+                let b = flat_hand(p)
+                let g = closed_hand(p,b)
+                write_pin(mut cache,base,b)
+                write_pin(mut cache,base+3,open_hand(g))
+                write_pin(mut cache,base+6,g)
+                let along = 0.438*(p.x-109.0)-0.885*(p.y-353.0)-0.175*(p.z-813.0)
+                cache[base+9] = ramp(along,-32.0,24.0).to_f32()
+                cache[base+10] = ramp(along+0.18*std.f64.max(p.z-835.0,0.0),32.0,235.0).to_f32()
+                let joint = p.z-775.0-0.88*(p.y-95.0)
+                cache[base+11] = ramp(joint,-68.0,93.0).to_f32()
+                fit_contact(reading,mut cache,base)
+                base += FIT_SIZE
+            }
+        }
+    }
+    true
+}
+
+test "the index stays under the handset and a curled fingertip clears its rail" {
+    let back = pin(39.49,510.0,782.21)
+    let g = closed_hand(back,flat_hand(back))
+    assert g.z<6.6 && g.y>40.0
+    let thumb = pin(18.59,445.92,781.27)
+    let t = closed_hand(thumb,flat_hand(thumb))
+    assert t.y>42.0 && t.y<49.0 && t.x>48.94 && t.x<50.0 && t.z>19.0
+    assert open_hand(g).z<=g.z
+}
+
+// The knit can bear on the palm rest and the desk lip even while the
+// fingers are still. Ease the underside over those two edges; preserve the
+// full upper silhouette, the watch, and the original keyboard calibration.
+priv const F_CUFF: u32 = 8
+priv fn drape_height(y: f64) -> f64 {
+    let back = 2510.0+1570.0*y
+    let base = 4.15-0.87*std.f64.max(0.0,back-2045.0)
+    let key = 28.25-0.74*std.f64.max(0.0,back-1980.0)
+    (1180.0+std.f64.max(base,key))/1570.0
+}
+@export("grip_desk")
+pub fn grip_desk(s: Skin,dirty: u32) {
+    if s.pos==0 || (dirty & (SLEEVE_R | RIGHT))==0 { return }
+    provide { std.Unsafe } {
+        let v = std.ffi.MutPtr.from_raw<f32>(s.pos)
+        let edge = std.ffi.MutPtr.from_raw<f32>(s.outer)
+        for i in 0..s.count.to_u64() {
+            let part = s.parts[i]
+            if part.side!=SIDE_R || (part.mask & dirty)==0 { continue }
+            let coat = (part.flags & F_ELBOW)!=0
+            // Cuff trim travels rigidly with the palm; only that trim
+            // and the coat touch the desk. Hand surfaces use ink/contours.
+            if !coat && (part.flags & F_CUFF)==0 { continue }
+            for j in 0..part.n.to_u64() {
+                let k = part.k.to_u64()+3*j
+                let z = v.read_at(k+2).to_f64()
+                if z>0.787 { continue }
+                let h = drape_height(v.read_at(k+1).to_f64())
+                if z>h+0.009 { continue }
+                let dz = pad(h-z,0.0012)*ramp(z-h,0.009,0.001)
+                v.write_at(k+2,(z+dz).to_f32())
+                if coat && (part.flags & F_OUTER)!=0 && !s.holding {
+                    edge.write_at(k+2,(edge.read_at(k+2).to_f64()+dz).to_f32())
+                }
+            }
+        }
+    }
+}
+
+test "sleeve rests above the keyboard then drops beyond the table edge" {
+    assert drape_height((1975.0-2510.0)/1570.0)>1.208/1.57
+    assert drape_height((2039.0-2510.0)/1570.0)>1.184/1.57
+    assert drape_height((2100.0-2510.0)/1570.0)<1.15/1.57
+}

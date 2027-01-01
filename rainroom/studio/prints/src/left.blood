@@ -1,0 +1,383 @@
+namespace prints
+
+// Plate I — "Hold the Line"
+// A weary midnight bear stands in its own private rain cloud, slippers on,
+// holding a bright corded receiver while the rotary base waits on the side
+// table. Flat vermilion wall, one celestial-yellow disc of lamplight, an empty
+// cyan puddle, and a crooked miniature of Plate II on the wall.
+
+priv fn left_svg() -> str {
+    let defs = ""
+    let b = ""
+    left_room(mut b, mut defs)
+    left_disc(mut b, mut defs)
+    left_wall_art(mut b)
+    left_table(mut b)
+    left_phone(mut b)
+    left_cloud(mut b, mut defs)
+    left_umbrella(mut b)
+    left_puddle(mut b)
+    left_bear(mut b)
+    left_slippers(mut b)
+    left_cord(mut b)
+    left_receiver(mut b)
+    left_rain(mut b)
+    chop(mut b, 836.0, 1152.0, -5.0)
+    grain_overlay(mut b, 0x51A7C0DEu64)
+    svg_wrap(defs, b)
+}
+
+priv fn left_room(mut b: str, mut defs: str) {
+    b.push("<rect width=\"880\" height=\"1200\" fill=\"${VERM}\" stroke=\"none\"/>")
+    // absorbed deep vermilion screen toward the top-right corner
+    clip_add(mut defs, "lWall", "M0 0 H880 V930 H0 Z")
+    halftone(mut b, "lWall", 566.0, 0.0, 880.0, 260.0, 11.0, 30.0, 880.0, 0.0, 560.0, 260.0, 3.1, 0.0, VERM_DEEP, 0.55)
+
+    // sage floor with a hand-cut horizon
+    let floor_d = smooth("0,938 120,935 260,940 420,936 580,933 720,938 880,934 892,1212 -8,1212")
+    fill_only(mut b, floor_d, SAGE)
+    clip_add(mut defs, "lFloor", floor_d)
+    halftone(mut b, "lFloor", 0.0, 936.0, 880.0, 1090.0, 10.0, 24.0, 0.0, 936.0, 0.0, 1072.0, 3.0, 0.12, INK, 0.13)
+
+    // cream baseboard band, slightly wavy
+    let band = smooth("0,912 120,915 260,910 420,914 580,911 730,915 880,910 880,938 730,941 580,937 420,940 260,936 120,941 0,938")
+    shape(mut b, band, CREAM)
+    // baseboard pin line
+    stroke_cwo(mut b, stream("0,923 130,926 270,921 430,925 590,922 740,926 880,921"), 1.8, INK, 0.55)
+}
+
+priv fn left_disc(mut b: str, mut defs: str) {
+    let disc = blob_d(438.0, 448.0, 312.0, 312.0, 0.007, 26, 0x0D15C001u64)
+    // off-register orange plate peeking out bottom-right
+    b.push("<g transform=\"translate(8 9)\">")
+    fill_only(mut b, disc, ORANGE)
+    b.push("</g>")
+    fill_only(mut b, disc, YELLOW)
+    clip_add(mut defs, "lDisc", disc)
+    halftone(mut b, "lDisc", 126.0, 136.0, 752.0, 762.0, 11.0, 30.0, 438.0, 430.0, 690.0, 730.0, 0.3, 3.1, ORANGE, 0.55)
+    // pale paper dots hugging the upper rim
+    halftone(mut b, "lDisc", 180.0, 150.0, 700.0, 350.0, 13.0, 30.0, 438.0, 448.0, 438.0, 136.0, 0.25, 2.1, CREAM, 0.6)
+}
+
+priv fn left_wall_art(mut b: str) {
+    // a small crooked picture: the sister plate in miniature (local coords, origin at frame centre)
+    open_tf(mut b, "translate(112 166) rotate(-6)")
+    b.push("<rect x=\"-56\" y=\"-68\" width=\"112\" height=\"136\" rx=\"3\" fill=\"${INK}\" stroke=\"none\"/>")
+    b.push("<rect x=\"-45\" y=\"-57\" width=\"90\" height=\"114\" fill=\"${CYAN}\" stroke=\"none\"/>")
+    // mini yellow moon low in the cyan sky
+    fill_only(mut b, blob_d(6.0, -2.0, 21.0, 21.0, 0.03, 10, 0x0A11u64), YELLOW)
+    // mini laundry line with two pegged crescents and a star
+    stroke_w(mut b, stream("-43,-42 -20,-34 8,-36 43,-48"), 2.2)
+    shape_w(mut b, crescent_at(-26.0, -26.0, 7.0, 0.46, -20.0, 8), YELLOW, 1.8)
+    shape_w(mut b, crescent_at(-2.0, -24.0, 8.0, 0.46, 24.0, 8), YELLOW, 1.8)
+    fill_only(mut b, sparkle_d(28.0, -28.0, 7.0, 0.2, 4, 0.0), CREAM)
+    fill_only(mut b, ellipse_d(-32.0, -48.0, 1.8, 1.8), CREAM)
+    fill_only(mut b, ellipse_d(30.0, -54.0, 1.6, 1.6), CREAM)
+    // mini rooftops with two lit windows
+    fill_only(mut b, line_poly("-45,28 -26,16 -12,24 10,12 45,28 45,57 -45,57"), INK)
+    fill_only(mut b, ellipse_d(12.0, 38.0, 4.5, 5.5), YELLOW)
+    fill_only(mut b, ellipse_d(-28.0, 42.0, 3.5, 4.5), CREAM)
+    close_g(mut b)
+    // nail
+    fill_only(mut b, ellipse_d(104.0, 84.0, 4.0, 4.0), INK)
+}
+
+priv fn left_table(mut b: str) {
+    // pedestal column
+    let ped = smooth("676,896 666,1010 670,1128 742,1128 742,1010 736,896")
+    shape(mut b, ped, INK)
+    stroke_cwo(mut b, stream("692,930 686,1010 690,1094"), 4.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("706,944 702,1000 706,1074"), 2.8, SAGE, 0.38)
+    // pedestal foot
+    shape(mut b, blob_d(706.0, 1138.0, 78.0, 16.0, 0.03, 14, 0xBA5E01u64), INK)
+    stroke_cwo(mut b, stream("652,1138 676,1128 712,1126 746,1132"), 2.8, SAGE, 0.45)
+    // table rim (yellow band)
+    let rim = "M 588 878 C 588 895 648 905 706 905 C 764 905 824 895 824 878 L 824 897 C 824 914 764 924 706 924 C 648 924 588 914 588 897 Z"
+    shape(mut b, rim, YELLOW)
+    // warm underside shadow on the rim
+    stroke_cwo(mut b, stream("606,908 650,917 706,920 764,917 808,907"), 2.4, ORANGE, 0.95)
+    // table top
+    shape(mut b, blob_d(706.0, 878.0, 117.0, 25.0, 0.02, 16, 0x70B1E0u64), CREAM)
+    stroke_cwo(mut b, stream("612,872 654,862 712,860 768,866"), 2.6, SAGE_DEEP, 0.65)
+}
+
+priv fn left_phone(mut b: str) {
+    // two empty cradle prongs on top
+    shape(mut b, smooth("650,802 648,788 660,778 678,780 686,796 682,804"), ORANGE)
+    shape(mut b, smooth("738,802 742,784 758,776 774,782 778,800 770,806"), ORANGE)
+    // body
+    let body = smooth("646,866 632,850 638,818 654,798 676,792 748,792 770,798 790,818 796,848 782,866 762,871 668,872")
+    shape(mut b, body, ORANGE)
+    // glossy top-left reflection
+    stroke_cwo(mut b, stream("648,828 658,808 674,798 694,796"), 3.2, CREAM, 0.85)
+    stroke_cwo(mut b, stream("650,842 654,836"), 3.2, CREAM, 0.85)
+    // cradle saddle line
+    stroke_w(mut b, stream("654,812 704,820 786,810"), 2.8)
+    // dial
+    shape(mut b, blob_d(718.0, 846.0, 25.0, 25.0, 0.025, 14, 0x0D1A1u64), CREAM)
+    stroke_w(mut b, ellipse_d(718.0, 846.0, 15.0, 15.0), 2.2)
+    fill_only(mut b, ellipse_d(718.0, 846.0, 4.8, 4.8), INK)
+    for k in 0..8 {
+        let a = TAU * k.to_f64() / 8.0 + 0.38
+        let hx = 718.0 + std.f64.cos(a) * 10.2
+        let hy = 846.0 + std.f64.sin(a) * 10.2
+        fill_only(mut b, ellipse_d(hx, hy, 2.1, 2.1), INK)
+    }
+    // dial indicator
+    stroke_cw(mut b, stream("736,828 738,832"), 2.4, YELLOW_DEEP)
+    // cord jack
+    fill_only(mut b, ellipse_d(641.0, 858.0, 5.0, 5.0), INK)
+    // rubber feet
+    fill_only(mut b, ellipse_d(664.0, 870.0, 7.0, 3.2), INK)
+    fill_only(mut b, ellipse_d(760.0, 869.0, 7.0, 3.2), INK)
+    // a small maker's tick on the base
+    stroke_w(mut b, stream("770,846 778,852"), 2.4)
+    stroke_w(mut b, stream("776,840 784,846"), 2.4)
+}
+
+priv fn left_cloud(mut b: str, mut defs: str) {
+    let cl = smooth("292,194 272,168 282,138 310,124 324,98 360,84 392,100 424,76 466,82 488,110 518,116 540,144 530,176 548,202 536,230 506,236 488,254 452,258 428,246 398,260 362,252 340,238 306,234 286,216")
+    shape(mut b, cl, CYAN)
+    clip_add(mut defs, "lCloud", cl)
+    halftone(mut b, "lCloud", 270.0, 150.0, 560.0, 264.0, 6.5, 18.0, 0.0, 262.0, 0.0, 176.0, 2.9, 0.15, CYAN_DEEP, 0.72)
+    // puffed lobe creases
+    stroke_w(mut b, stream("332,142 346,124 372,120"), 2.8)
+    stroke_w(mut b, stream("462,108 486,118 498,140"), 2.8)
+    stroke_w(mut b, stream("300,178 314,162 334,162"), 2.6)
+    stroke_w(mut b, stream("404,232 424,220 446,226"), 2.4)
+    // cream highlight strokes on the crown
+    stroke_cw(mut b, stream("352,102 376,96 398,106"), 3.2, CREAM)
+    stroke_cw(mut b, stream("438,90 462,92 478,106"), 3.2, CREAM)
+    stroke_cw(mut b, stream("332,184 352,174 376,176"), 2.8, CREAM)
+    // fat raindrop under the belly waiting to fall
+    shape_w(mut b, smooth("400,264 406,273 400,284 394,273"), CYAN_DEEP, 2.4)
+}
+
+priv fn left_umbrella(mut b: str) {
+    // folded umbrella leaning in the corner, furled cyan canopy
+    let canopy = smooth("72,1094 60,1044 64,984 82,914 102,854 118,814 134,820 136,862 126,932 108,1002 94,1062")
+    shape(mut b, canopy, CYAN)
+    // fold seams
+    stroke_w(mut b, stream("80,1076 74,1010 86,940 104,874 118,834"), 2.6)
+    stroke_w(mut b, stream("92,1060 92,990 106,920 122,856"), 2.6)
+    stroke_cwo(mut b, stream("72,1044 70,990 86,922 104,866"), 2.6, CREAM, 0.9)
+    // keeper strap
+    shape(mut b, smooth("96,904 114,894 128,890 132,902 116,912 100,920"), YELLOW)
+    fill_only(mut b, ellipse_d(114.0, 904.0, 4.0, 3.2), INK)
+    // ferrule tip
+    stroke_w(mut b, stream("72,1094 64,1110 60,1118"), 4.0)
+    // handle shaft and crook
+    stroke_cw(mut b, stream("124,820 130,796 142,780 158,778 168,790 164,804 154,808"), 14.0, INK)
+    stroke_cw(mut b, stream("124,820 130,796 142,780 158,778 168,790 164,804 154,808"), 8.0, YELLOW)
+}
+
+priv fn left_puddle(mut b: str) {
+    let pud = blob_d(392.0, 1070.0, 214.0, 34.0, 0.06, 18, 0x0DD1E5u64)
+    shape(mut b, pud, CYAN)
+    // ripple strokes and rings
+    stroke_cw(mut b, stream("222,1072 256,1062 292,1068"), 2.8, CREAM)
+    stroke_cw(mut b, stream("470,1084 508,1076 548,1082"), 2.8, CREAM)
+    stroke_cw(mut b, ellipse_d(552.0, 1076.0, 22.0, 5.0), 2.4, CREAM)
+    stroke_cw(mut b, ellipse_d(228.0, 1080.0, 18.0, 4.2), 2.4, CREAM)
+    stroke_cwo(mut b, stream("300,1088 360,1092 420,1088"), 2.6, INK, 0.65)
+    stroke_cwo(mut b, stream("520,1090 560,1088 590,1084"), 2.4, INK, 0.6)
+}
+
+priv fn left_bear(mut b: str) {
+    // torso
+    let body = smooth("348,468 300,500 254,548 226,632 208,742 204,850 216,940 246,988 320,1000 382,974 410,998 470,996 520,958 542,888 556,800 540,700 528,608 500,540 462,492 410,468")
+    shape(mut b, body, INK)
+    // soft belly tone
+    shape_op(mut b, smooth("300,640 342,596 420,590 484,640 496,760 470,880 400,930 320,900 280,800"), "#2C2627", 0.55)
+    // legs
+    shape(mut b, smooth("236,900 222,960 228,1012 254,1036 310,1040 340,1018 344,960 330,900"), INK)
+    shape(mut b, smooth("408,900 396,960 404,1014 436,1034 494,1028 520,996 512,930 484,884"), INK)
+    // round tail pom peeking off the right hip
+    shape(mut b, blob_d(566.0, 818.0, 25.0, 23.0, 0.05, 11, 0x7A11u64), INK)
+    stroke_cwo(mut b, stream("552,808 564,802 576,806"), 2.8, SAGE, 0.6)
+    stroke_cwo(mut b, stream("558,826 568,830 578,824"), 2.6, SAGE, 0.45)
+
+    // shaggy silhouette tufts, kept short so they read as fur not twigs
+    stroke_w(mut b, stream("258,550 246,546 238,534"), 7.5)
+    stroke_w(mut b, stream("226,648 214,646 206,636"), 7.5)
+    stroke_w(mut b, stream("207,758 196,757 187,747"), 7.5)
+    stroke_w(mut b, stream("206,860 195,868 190,880"), 7.5)
+    stroke_w(mut b, stream("232,946 219,954 213,966"), 7.5)
+    stroke_w(mut b, stream("538,676 550,673 558,662"), 7.5)
+    stroke_w(mut b, stream("552,782 564,788 569,800"), 7.5)
+    stroke_w(mut b, stream("536,882 548,890 552,902"), 7.5)
+
+    // sage fur ticks that give the black mass some form
+    stroke_cwo(mut b, stream("272,600 259,640 256,680"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("244,700 235,742 233,784"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("232,822 235,860 245,894"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("282,884 292,912 312,932"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("352,932 368,944 388,950"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("452,930 470,916 480,894"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("506,860 514,828 512,790"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("520,760 514,726 502,696"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("488,640 476,612 458,590"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("330,600 350,580 376,574"), 2.4, SAGE, 0.4)
+    stroke_cwo(mut b, stream("420,560 440,574 452,594"), 2.4, SAGE, 0.4)
+
+    // left arm hanging, paw resting on the hip
+    shape(mut b, smooth("264,548 300,566 296,634 268,700 238,742 202,726 194,682 210,622 236,574"), INK)
+    shape(mut b, smooth("198,716 240,738 284,776 316,796 326,826 306,850 272,842 236,812 198,772 182,738"), INK)
+    stroke_cwo(mut b, stream("266,584 254,630 246,680"), 2.6, SAGE, 0.5)
+    stroke_cwo(mut b, stream("226,760 246,788 276,810"), 2.4, SAGE, 0.45)
+    shape(mut b, blob_d(300.0, 826.0, 31.0, 27.0, 0.04, 12, 0xFA01u64), INK)
+    stroke_cw(mut b, stream("292,810 302,824 300,840"), 2.6, CREAM)
+    stroke_cw(mut b, stream("308,812 318,826 316,842"), 2.6, CREAM)
+    stroke_cw(mut b, stream("280,816 286,828 284,840"), 2.6, CREAM)
+
+    // Carry the silhouette up under the jaw. The tiny light strokes on
+    // the left shoulder follow the nap where the neck meets the coat.
+    shape(mut b, smooth("298,513 321,470 343,415 363,376 428,391 450,443 449,489 489,534 414,547 343,539"), INK)
+    stroke_cwo(mut b,stream("327,474 344,458 361,456"),3.1,SAGE,0.54)
+    stroke_cwo(mut b,stream("335,480 352,466 366,465"),2.3,SAGE,0.5)
+    stroke_cwo(mut b,stream("373,456 403,470 435,470"),3.3,SAGE,0.61)
+    // ears behind the head
+    shape(mut b, blob_d(342.0, 294.0, 35.0, 35.0, 0.03, 12, 0xEA12u64), INK)
+    shape(mut b, blob_d(506.0, 284.0, 33.0, 33.0, 0.03, 12, 0xEA13u64), INK)
+    // head
+    let head = smooth("420,268 470,274 506,302 522,346 516,392 532,414 508,430 486,448 448,458 406,454 368,444 344,416 330,378 336,334 362,292")
+    shape(mut b, head, INK)
+    // inner ears
+    shape(mut b, blob_d(344.0, 298.0, 17.0, 18.0, 0.05, 10, 0xEA14u64), ORANGE)
+    stroke_cwo(mut b, stream("336,304 344,294 354,298"), 2.4, INK, 0.85)
+    shape(mut b, blob_d(506.0, 288.0, 15.0, 16.0, 0.05, 10, 0xEA15u64), ORANGE)
+    stroke_cwo(mut b, stream("499,294 506,285 515,288"), 2.4, INK, 0.85)
+
+    // cheek tufts and a cowlick
+    stroke_w(mut b, stream("340,398 324,408 317,422"), 7.0)
+    stroke_w(mut b, stream("524,400 539,411 545,426"), 7.0)
+    stroke_w(mut b, stream("420,268 424,250 438,243 448,251"), 6.0)
+    stroke_cwo(mut b, stream("392,286 408,278 428,276"), 3.0, SAGE, 0.55)
+    stroke_cwo(mut b, stream("452,280 472,285 486,298"), 3.0, SAGE, 0.55)
+
+    // muzzle
+    let muzzle = smooth("414,398 424,372 456,360 490,364 512,382 518,404 508,426 482,440 448,440 424,424")
+    shape(mut b, muzzle, CREAM)
+    stroke_cwo(mut b, stream("432,378 448,368 468,366"), 2.6, SAGE_DEEP, 0.6)
+    // nose
+    shape(mut b, smooth("468,372 482,364 498,370 502,380 490,392 482,396 474,390 466,380"), INK)
+    stroke_cwo(mut b, stream("476,372 482,370 488,373"), 2.4, CREAM, 0.9)
+    // deadpan mouth
+    stroke_w(mut b, stream("482,396 482,403 477,406"), 3.0)
+    stroke_w(mut b, stream("464,407 480,404 498,409"), 3.0)
+    stroke_w(mut b, stream("478,424 486,426"), 2.4)
+    // whisker freckles
+    fill_only(mut b, ellipse_d(448.0, 404.0, 1.7, 1.7), INK)
+    fill_only(mut b, ellipse_d(440.0, 414.0, 1.7, 1.7), INK)
+    fill_only(mut b, ellipse_d(450.0, 420.0, 1.7, 1.7), INK)
+    fill_only(mut b, ellipse_d(498.0, 420.0, 1.7, 1.7), INK)
+    fill_only(mut b, ellipse_d(506.0, 412.0, 1.6, 1.6), INK)
+
+    // heavy-lidded eyes
+    shape_w(mut b, smooth("386,352 398,348 414,344 426,348 422,357 410,363 396,361"), CREAM, 2.6)
+    fill_only(mut b, ellipse_d(412.0, 355.0, 5.6, 6.6), INK)
+    fill_only(mut b, ellipse_d(414.0, 352.4, 1.8, 1.8), CREAM)
+    stroke_cw(mut b, stream("384,347 400,343 420,338 430,342"), 3.2, SAGE)
+    stroke_cw(mut b, stream("390,326 404,321 419,327"), 3.4, SAGE)
+    stroke_cwo(mut b, stream("392,369 406,374 421,367"), 2.4, SAGE, 0.75)
+
+    shape_w(mut b, smooth("440,344 452,339 468,334 481,338 477,347 465,354 450,352"), CREAM, 2.6)
+    fill_only(mut b, ellipse_d(466.0, 346.6, 5.6, 6.4), INK)
+    fill_only(mut b, ellipse_d(468.0, 344.2, 1.8, 1.8), CREAM)
+    stroke_cw(mut b, stream("438,340 454,336 472,330 484,333"), 3.2, SAGE)
+    stroke_cw(mut b, stream("444,318 458,311 475,317"), 3.4, SAGE)
+    stroke_cwo(mut b, stream("446,362 460,367 475,360"), 2.4, SAGE, 0.75)
+}
+
+priv fn left_slippers(mut b: str) {
+    // ---- left bunny slipper ----
+    shape(mut b, smooth("238,1000 224,972 200,946 178,938 170,950 190,976 214,1004"), YELLOW)
+    shape(mut b, smooth("252,1000 266,978 286,962 300,962 304,974 286,990 268,1008"), YELLOW)
+    shape(mut b, smooth("232,998 220,972 198,950 180,946 174,954 192,976 214,1002"), CREAM)
+    fill_op(mut b, smooth("226,994 214,974 196,958 186,958 198,976 216,996"), ORANGE, 0.9)
+    shape(mut b, smooth("238,1038 250,1014 296,1002 350,1008 366,1028 360,1052 320,1062 268,1060"), YELLOW)
+    shape(mut b, smooth("212,1024 218,1002 240,992 264,1000 272,1020 264,1040 240,1048 220,1042"), YELLOW)
+    stroke_cw(mut b, stream("268,1012 298,1005 332,1010 350,1020"), 3.0, CREAM)
+    stroke_cwo(mut b, stream("262,1022 296,1016 326,1020"), 2.2, YELLOW_DEEP, 0.9)
+    fill_only(mut b, ellipse_d(226.0, 1018.0, 2.8, 3.4), INK)
+    fill_only(mut b, ellipse_d(243.0, 1012.0, 2.6, 3.2), INK)
+    shape_w(mut b, smooth("214,1028 221,1023 227,1028 221,1035"), ORANGE, 2.4)
+    stroke_w(mut b, stream("221,1035 220,1041 214,1043"), 2.4)
+    stroke_w(mut b, stream("220,1041 227,1043 231,1038"), 2.4)
+    // ---- right bunny slipper ----
+    shape(mut b, smooth("412,992 426,966 450,940 472,932 480,944 460,970 436,998"), YELLOW)
+    shape(mut b, smooth("426,1000 448,984 476,972 490,978 486,992 460,1002 438,1012"), YELLOW)
+    shape(mut b, smooth("418,992 430,970 452,946 468,940 472,948 456,970 434,996"), CREAM)
+    fill_op(mut b, smooth("422,992 436,974 456,954 466,954 458,970 438,994"), ORANGE, 0.9)
+    shape(mut b, smooth("402,1036 418,1010 462,998 512,1006 530,1026 524,1048 484,1058 428,1056"), YELLOW)
+    shape(mut b, smooth("382,1018 388,996 410,986 434,994 442,1014 434,1034 410,1042 390,1036"), YELLOW)
+    stroke_cw(mut b, stream("436,1008 462,1001 494,1004 518,1016"), 3.0, CREAM)
+    stroke_cwo(mut b, stream("448,1018 478,1012 506,1018"), 2.2, YELLOW_DEEP, 0.9)
+    fill_only(mut b, ellipse_d(398.0, 1012.0, 2.6, 3.2), INK)
+    fill_only(mut b, ellipse_d(414.0, 1016.0, 2.8, 3.4), INK)
+    shape_w(mut b, smooth("383,1022 390,1017 396,1022 390,1029"), ORANGE, 2.4)
+    stroke_w(mut b, stream("390,1029 390,1035 384,1037"), 2.4)
+    stroke_w(mut b, stream("390,1035 397,1037 401,1032"), 2.4)
+}
+
+priv fn left_cord(mut b: str) {
+    // receiver -> looping coils beside the bear -> puddle-side floor loops -> jack
+    let cord = stream("588,470 604,496 612,530 602,564 620,600 648,630 654,664 636,694 610,708 592,728 600,746 624,746 640,730 634,710 614,704 598,718 600,740 618,754 638,764 636,790 618,806 598,800 590,780 604,764 626,770 634,794 622,820 606,842 602,872 612,904 630,934 642,966 636,1000 614,1024 584,1038 560,1024 564,1000 592,992 626,1000 658,1020 684,1046 714,1056 738,1042 742,1016 720,1000 692,1006 668,1028 648,1052 620,1058 592,1044 574,1018 572,986 586,960 606,938 620,908 626,884 638,866 642,860")
+    stroke_cw(mut b, cord, 10.5, INK)
+    stroke_cw(mut b, cord, 5.4, YELLOW)
+}
+
+priv fn left_receiver(mut b: str) {
+    // raised arm, upper and forearm
+    shape(mut b, smooth("514,538 578,548 630,578 656,610 650,644 620,660 580,646 542,624 512,594 498,562"), INK)
+    shape(mut b, smooth("600,668 652,660 666,600 658,520 654,448 640,416 610,414 588,438 590,520 592,590"), INK)
+    stroke_cwo(mut b, stream("650,630 640,560 636,470"), 2.8, SAGE, 0.5)
+    stroke_cwo(mut b, stream("626,644 654,634 664,610"), 2.6, SAGE, 0.5)
+    // shoulder highlight tick
+    stroke_cwo(mut b, stream("540,556 566,570 586,590"), 2.6, SAGE, 0.5)
+    // handset handle
+    shape(mut b, smooth("566,326 606,330 638,360 646,396 628,428 604,446 590,424 606,396 602,366 568,350"), ORANGE)
+    // earpiece cup (local coords around the cup centre)
+    open_tf(mut b, "translate(552 330) rotate(-20)")
+    shape(mut b, blob_d(0.0, 0.0, 31.0, 35.0, 0.03, 12, 0xCA01u64), ORANGE)
+    shape_w(mut b, blob_d(0.0, 0.0, 18.0, 22.0, 0.03, 10, 0xCA02u64), CREAM, 2.8)
+    fill_only(mut b, ellipse_d(-8.0, -10.0, 5.4, 1.9), INK)
+    fill_only(mut b, ellipse_d(4.0, -4.0, 5.4, 1.9), INK)
+    fill_only(mut b, ellipse_d(-5.0, 5.0, 5.4, 1.9), INK)
+    close_g(mut b)
+    // mouthpiece cup
+    open_tf(mut b, "translate(582 438) rotate(22)")
+    shape(mut b, blob_d(0.0, 0.0, 31.0, 34.0, 0.03, 12, 0xCA03u64), ORANGE)
+    shape_w(mut b, blob_d(0.0, 0.0, 17.0, 21.0, 0.03, 10, 0xCA04u64), CREAM, 2.8)
+    fill_only(mut b, ellipse_d(-7.0, -8.0, 5.2, 1.9), INK)
+    fill_only(mut b, ellipse_d(4.0, -1.0, 5.2, 1.9), INK)
+    fill_only(mut b, ellipse_d(-5.0, 8.0, 5.2, 1.9), INK)
+    close_g(mut b)
+    // paw wrapped around the handle
+    shape(mut b, blob_d(624.0, 392.0, 37.0, 33.0, 0.04, 12, 0x9A01u64), INK)
+    stroke_cw(mut b, stream("602,381 622,376 642,383"), 3.0, CREAM)
+    stroke_cw(mut b, stream("599,393 622,388 646,396"), 3.0, CREAM)
+    stroke_cw(mut b, stream("605,406 626,403 642,410"), 3.0, CREAM)
+    stroke_cwo(mut b, stream("640,372 654,380 660,394"), 2.6, SAGE, 0.55)
+}
+
+priv fn left_rain(mut b: str) {
+    // slanted drops in deep cyan and cream, landing on crown and shoulders
+    let cyan_drops = "300,266,24 326,268,20 360,292,18 398,276,22 432,296,20 466,278,22 498,266,24 522,288,20 282,330,22 552,378,16 268,392,16 300,410,14"
+    for tok in cyan_drops.split(" ") {
+        let c = tok.split(",")
+        stroke_cw(mut b, "M ${n1(fnum(c[0]))} ${n1(fnum(c[1]))} l -5 ${n1(fnum(c[2]))}", 4.6, CYAN_DEEP)
+    }
+    let cream_drops = "312,280,16 344,272,14 382,284,18 414,278,20 448,284,16 482,298,18 510,284,16 548,376,14 262,430,12"
+    for tok in cream_drops.split(" ") {
+        let c = tok.split(",")
+        stroke_cwo(mut b, "M ${n1(fnum(c[0]))} ${n1(fnum(c[1]))} l -4 ${n1(fnum(c[2]))}", 3.6, CREAM, 0.95)
+    }
+    // tiny splashes where drops land on the crown and shoulders
+    let splash = "364,312 406,304 450,314"
+    for p in pts(splash) {
+        stroke_cw(mut b, "M ${n1(p.x - 5.0)} ${n1(p.y)} l 3 4 l 4 -5", 2.4, CYAN)
+    }
+    fill_only(mut b, ellipse_d(568.0, 392.0, 3.0, 3.8), CYAN)
+    fill_only(mut b, ellipse_d(286.0, 374.0, 3.0, 3.6), CYAN)
+}
